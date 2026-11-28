@@ -3147,9 +3147,9 @@ async def main():
                 s.add(AppSetting(setting_key=f'secret_koshelev_owner:{code}',setting_value=str(u.id)))
                 await s.commit()
             await m.answer(
-                '🤫 <b>Ты нашёл секрет Кошелева!</b>\\n\\n'
-                'Твой личный промокод — активируй его командой:\\n'
-                f'/promo <b>{html.escape(code)}</b>\\n\\n'
+                '🤫 <b>Ты нашёл секрет Кошелева!</b>\n\n'
+                'Твой личный промокод — активируй его командой:\n'
+                f'/promo <b>{html.escape(code)}</b>\n\n'
                 '🎁 Награда: <b>10 000 🪙 · 100 💎 · 2 500 XP · 1 карточка 85+ OVR</b>',
                 parse_mode='HTML'
             )
