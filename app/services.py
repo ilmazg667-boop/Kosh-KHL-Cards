@@ -172,13 +172,24 @@ async def auto_best_lineup(session,user_id):
         missing=[pos for pos in POSITIONS if pos not in chosen]
         raise ValueError('Не хватает карточек для полного состава. Нет позиций: '+', '.join(missing)+'.')
     changed=False
+    targets={item.id:pos for pos,item in chosen.items()}
+    # Clear outgoing slots in a separate flush before assigning incoming cards.
+    # Otherwise PostgreSQL may update the lower card ID first and hit
+    # uq_equipped_slot while the previous occupant is still in that slot.
     for oc in owned:
-        target=next((pos for pos,item in chosen.items() if item.id==oc.id),'')
+        target=targets.get(oc.id,'')
         if oc.slot!=target:
             if oc.locked:
                 raise ValueError('Нельзя изменить состав: одна из карточек заблокирована.')
+            if oc.slot:
+                oc.slot=''
+                changed=True
+    if changed:
+        await session.flush()
+    for oc in owned:
+        target=targets.get(oc.id,'')
+        if oc.slot!=target:
             oc.slot=target
-            changed=True
     if changed:
         await session.commit()
     return changed
@@ -192,7 +203,10 @@ async def equip_card(session,user_id,owned_id,slot):
     card=await session.get(Card,oc.card_id)
     if card.position!=slot: raise ValueError(f'На позицию {slot} подходит только карточка той же позиции. Эта карточка: {card.position}.')
     existing=await session.scalar(select(OwnedCard).where(OwnedCard.user_id==user_id,OwnedCard.slot==slot).with_for_update())
-    if existing and existing.id!=oc.id: existing.slot=''
+    if existing and existing.id!=oc.id:
+        existing.slot=''
+        # Release the unique slot before assigning it to the selected card.
+        await session.flush()
     oc.slot=slot
     try: await session.commit()
     except IntegrityError:
