@@ -1,4 +1,4 @@
-import asyncio, csv, os, random, shlex, html, time, hashlib
+import asyncio, csv, os, random, shlex, html, time, hashlib, secrets
 import aiohttp
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
@@ -3115,6 +3115,45 @@ async def main():
         except ValueError:
             await m.answer('Введите целое число (без букв) или отправьте /canceladmin для отмены.')
 
+    @dp.message(lambda m: (m.text or '').strip().casefold() == 'кошелев')
+    async def secret_koshelev(m:Message):
+        if not m.from_user:
+            return
+        user_key=f'secret_koshelev_user:{m.from_user.id}'
+        async with Session() as s:
+            u=await s.scalar(select(User).where(User.id==m.from_user.id).with_for_update())
+            if not u:
+                await m.answer('Сначала запустите бота командой /start.')
+                return
+            setting=await s.get(AppSetting,user_key)
+            code=(setting.setting_value or '').strip().upper() if setting else ''
+            promo=await s.get(PromoCode,code) if code else None
+            if not promo or not promo.active:
+                card=await s.scalar(select(Card).where(Card.active.is_(True),Card.ovr>=85).order_by(func.random()).limit(1))
+                if not card:
+                    await m.answer('Пока нет доступных карточек с рейтингом 85+. Попробуйте позже.')
+                    return
+                while True:
+                    code='KOSH'+secrets.token_hex(4).upper()
+                    if not await s.get(PromoCode,code):
+                        break
+                promo=PromoCode(code=code,reward_coins=10000,reward_gems=100,reward_xp=2500,
+                    reward_card_ids=[card.id],max_uses=1,uses_count=0,active=True)
+                s.add(promo)
+                if setting:
+                    setting.setting_value=code
+                else:
+                    s.add(AppSetting(setting_key=user_key,setting_value=code))
+                s.add(AppSetting(setting_key=f'secret_koshelev_owner:{code}',setting_value=str(u.id)))
+                await s.commit()
+            await m.answer(
+                '🤫 <b>Ты нашёл секрет Кошелева!</b>\\n\\n'
+                'Твой личный промокод — активируй его командой:\\n'
+                f'/promo <b>{html.escape(code)}</b>\\n\\n'
+                '🎁 Награда: <b>10 000 🪙 · 100 💎 · 2 500 XP · 1 карточка 85+ OVR</b>',
+                parse_mode='HTML'
+            )
+
     @dp.message(F.text=='🎟 Промокоды')
     async def promo_section(m:Message):
         await m.answer('🎟 ПРОМОКОДЫ\nЧтобы активировать код, отправьте команду:\n/promo ВАШ_КОД')
@@ -3130,6 +3169,10 @@ async def main():
             if not u:
                 await m.answer('Сначала запустите бота командой /start.'); return
             promo=await s.scalar(select(PromoCode).where(PromoCode.code==code).with_for_update())
+            owner_setting=await s.get(AppSetting,f'secret_koshelev_owner:{code}')
+            if owner_setting and owner_setting.setting_value!=str(u.id):
+                await m.answer('❌ Этот секретный промокод принадлежит другому игроку.')
+                return
             if not promo or not promo.active or (promo.max_uses and promo.uses_count>=promo.max_uses):
                 await m.answer('❌ Промокод не найден, отключён или лимит активаций исчерпан.'); return
             used=await s.scalar(select(PromoRedemption.id).where(PromoRedemption.promo_code==code,PromoRedemption.user_id==u.id))
