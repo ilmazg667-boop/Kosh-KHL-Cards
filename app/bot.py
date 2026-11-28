@@ -36,10 +36,10 @@ def keyboard():
         ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
         ('👤 Профиль','profile'),('🎟 Промокоды','promo'),
-        ('✉️ Написать админу','support'),('❔ Помощь','help')
+        ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
-    kb.adjust(2,2,2,2,2,2,2,1,1)
+    kb.adjust(2,2,2,2,2,2,2,2,1)
     return kb.as_markup()
 MOSCOW=ZoneInfo('Europe/Moscow')
 def format_msk(value, naive_is_utc=True):
@@ -541,6 +541,10 @@ async def main():
         kb.adjust(1)
         await m.answer('Выберите тип сообщения:',reply_markup=kb.as_markup())
 
+    async def bug_report_start(m:Message):
+        support_steps[m.from_user.id]={'category':'bug','step':'body'}
+        await m.answer('🐞 Опишите найденную ошибку одним сообщением. По возможности укажите, что вы делали и что ожидали увидеть. Не отправляйте пароли или коды. Для отмены отправьте /cancelmessage.')
+
     @dp.callback_query(F.data.startswith('support_type:'))
     async def support_choose_type(c:CallbackQuery):
         category=c.data.split(':',1)[1]
@@ -580,7 +584,7 @@ async def main():
         if not state or state.get('step')!='privacy':
             await c.answer('Начните отправку заново.',show_alert=True); return
         anonymous=c.data.endswith(':1')
-        labels={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение'}
+        labels={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение','bug':'Ошибка / баг'}
         async with Session() as s:
             item=SupportMessage(user_id=c.from_user.id,category=state['category'],body=state['body'],anonymous=anonymous)
             s.add(item); await s.commit(); await s.refresh(item)
@@ -3723,7 +3727,7 @@ async def main():
         # Acknowledge the Telegram callback immediately; section rendering may do DB work.
         await c.answer()
         handlers={
-            'team':team,'play':play,'matches':matches,'support':support_start,'cards':collection,
+            'team':team,'play':play,'matches':matches,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,
             'daily':daily,'tournament':tournament,'clans':clan,'battlepass':battlepass,
             'profile':profile,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
