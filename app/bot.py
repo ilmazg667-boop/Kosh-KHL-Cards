@@ -2168,7 +2168,7 @@ async def main():
                     count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id))
                     lines.append(f'{idx}. 🛡 <b>{html.escape(cl.name)}</b>\n   ⚔️ {cl.points or 0} очков · ⭐ {cl.rating or 0} · 👥 {count}/25')
                 if not clans: lines.append('Пока нет созданных кланов.')
-                await c.message.answer('\n'.join(lines))
+                await c.message.answer('\n'.join(lines,parse_mode='HTML')
             elif action=='battle':
                 if not member: await c.answer('Сначала вступите в клан.',show_alert=True); return
                 await c.message.answer(await weekly_clan_battle_text(s),parse_mode='HTML',reply_markup=clan_battle_keyboard())
