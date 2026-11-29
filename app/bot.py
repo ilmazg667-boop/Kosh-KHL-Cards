@@ -13,7 +13,7 @@ from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
-    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession)
+    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match
@@ -77,6 +77,27 @@ def auction_countdown(value):
     return ' '.join(parts)
 
 def admin(uid): return uid in ADMIN_IDS
+
+async def notify_auction_players(bot, owner_id, auction_id, player_name, ovr, start_price, ends_at):
+    """Send new-auction announcements to registered players except the card owner."""
+    async with Session() as session:
+        player_ids=(await session.scalars(select(User.id).where(User.id != owner_id, User.is_banned.is_(False)))).all()
+    message=(f'🔨 <b>НАЧАЛСЯ НОВЫЙ АУКЦИОН!</b>\\n'
+             f'🃏 {html.escape(player_name)} · {ovr} OVR\\n'
+             f'🆔 Аукцион: #{auction_id}\\n'
+             f'💰 Стартовая цена: {start_price:,} 🪙\\n'
+             f'⏳ Завершение: {format_msk(ends_at)} МСК\\n'
+             f'Откройте /auctions, чтобы посмотреть лот и сделать ставку.')
+    sent=0
+    for player_id in player_ids:
+        try:
+            await bot.send_message(player_id,message,parse_mode='HTML')
+            sent+=1
+        except Exception:
+            pass
+        if sent and sent % 25 == 0:
+            await asyncio.sleep(1)
+
 
 _LINEUP_STATS_CACHE = {}
 _TEAM_PLACEHOLDER_CACHE = {}
@@ -4563,7 +4584,13 @@ async def main():
             admin_auction_steps.pop(m.from_user.id,None)
             try: await m.bot.send_message(owner_id,'🔨 Ваша карточка одобрена и выставлена на аукцион!')
             except Exception: pass
-            await m.answer('✅ Аукцион запущен. Все параметры сохранены.',reply_markup=admin_back_keyboard())
+            async with Session() as notify_session:
+                auction=await notify_session.get(Auction,state['auction_id'])
+                owned=await notify_session.get(OwnedCard,auction.owned_card_id) if auction else None
+                card=await notify_session.get(Card,owned.card_id) if owned else None
+                if auction and card:
+                    await notify_auction_players(m.bot,owner_id,auction.id,card.player_name,card.ovr,auction.start_price,auction.ends_at)
+            await m.answer('✅ Аукцион запущен. Игрокам отправлены уведомления (владелец исключён).',reply_markup=admin_back_keyboard())
 
     @dp.message(Command('auction_queue'))
     async def auction_queue(m):
@@ -4592,7 +4619,11 @@ async def main():
             await audit(s,m.from_user.id,'auction_create',aid); await s.commit()
             try: await m.bot.send_message(a.owner_id,f'🔨 Ваша карточка выставлена на аукцион #{aid}.')
             except Exception: pass
-        await m.answer('Аукцион запущен.')
+            oc=await s.get(OwnedCard,a.owned_card_id)
+            card=await s.get(Card,oc.card_id) if oc else None
+            if card:
+                await notify_auction_players(m.bot,a.owner_id,a.id,card.player_name,card.ovr,a.start_price,a.ends_at)
+        await m.answer('Аукцион запущен. Игрокам отправлены уведомления (владелец исключён).')
 
     @dp.message(Command('auction_cancel'))
     async def auction_cancel(m):
@@ -4884,73 +4915,77 @@ async def main():
         except Exception:
             await c.bot.send_message(c.from_user.id,'Не удалось открыть раздел. Попробуйте ещё раз.')
 
+
     @dp.message(Command('guessphoto'))
     async def guessphoto_start(m:Message):
-        if m.chat.type!='private':
-            await m.answer('Игра доступна только в личном чате с ботом.'); return
+        if m.chat.type not in ('group','supergroup'):
+            await m.answer('🏒 Режим «Угадай хоккеиста» доступен только в общих чатах. Добавьте бота в группу и запустите /guessphoto там.'); return
         async with Session() as s:
             setting=await s.get(AppSetting,'guessphoto_enabled')
             if not setting or setting.setting_value!='1':
                 await m.answer('Сейчас режим «Угадай хоккеиста по фото» выключен.'); return
             user=await s.get(User,m.from_user.id)
             if not user:
-                await m.answer('Сначала зарегистрируйтесь командой /start.'); return
+                await m.answer('Сначала зарегистрируйтесь в личном чате с ботом командой /start.'); return
             if user.is_banned:
                 await m.answer('Заблокированные аккаунты не могут участвовать.'); return
-            previous=await s.get(GuessPhotoSession,m.from_user.id)
-            if previous: await s.delete(previous)
+            existing=await s.get(GuessPhotoGroupSession,m.chat.id)
+            if existing:
+                await m.answer('В этом чате уже идёт общая загадка. Все участники угадывают одну фотографию!'); return
             player=await s.scalar(select(GuessPhotoPlayer).where(GuessPhotoPlayer.active.is_(True)).order_by(func.random()).limit(1))
             if not player:
                 await m.answer('Пока нет доступных фотографий.'); return
-            s.add(GuessPhotoSession(user_id=m.from_user.id,player_id=player.id,attempts=0))
+            s.add(GuessPhotoGroupSession(chat_id=m.chat.id,player_id=player.id,attempts_by_user={},started_by=m.from_user.id))
             await s.commit()
             photo_id=player.photo_file_id
-        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\nНапишите имя и фамилию игрока. У вас есть 3 попытки.')
+        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\\nОдна общая загадка для всего чата. У каждого участника свои 3 попытки. Первый правильный ответ приносит 500 монет!')
 
     @dp.message(Command('guessphoto_skip'))
     async def guessphoto_skip(m:Message):
-        if m.chat.type!='private': return
+        if m.chat.type not in ('group','supergroup'):
+            await m.answer('Эта команда работает только в общем чате.'); return
         async with Session() as s:
-            game=await s.get(GuessPhotoSession,m.from_user.id)
+            game=await s.get(GuessPhotoGroupSession,m.chat.id)
             if not game:
-                await m.answer('Нет активной загадки. Начните командой /guessphoto.'); return
+                await m.answer('В этом чате сейчас нет активной загадки. Запустите /guessphoto.'); return
             player=await s.get(GuessPhotoPlayer,game.player_id)
             await s.delete(game)
             await s.commit()
-        await m.answer('Правильный ответ: '+(player.player_name if player else 'неизвестен')+'. Новая загадка: /guessphoto')
+        await m.answer('⏭ Загадка пропущена. Правильный ответ: '+(player.player_name if player else 'неизвестен')+'. Новая общая загадка: /guessphoto')
 
-    @dp.message(lambda m: m.chat.type=='private' and m.text and not m.text.startswith('/'))
+    @dp.message(lambda m: m.chat.type in ('group','supergroup') and m.text and not m.text.startswith('/'))
     async def guessphoto_player_guess_handler(m:Message):
         async with Session() as s:
-            game=await s.get(GuessPhotoSession,m.from_user.id)
+            game=await s.scalar(select(GuessPhotoGroupSession).where(GuessPhotoGroupSession.chat_id==m.chat.id).with_for_update())
             if not game: return
             player=await s.get(GuessPhotoPlayer,game.player_id)
             if not player:
                 await s.delete(game)
                 await s.commit()
-                await m.answer('Загадка больше недоступна. Начните заново: /guessphoto')
+                await m.answer('Загадка больше недоступна. Запустите новую: /guessphoto')
                 return
+            user=await s.get(User,m.from_user.id)
+            if not user or user.is_banned:
+                await m.answer('Для участия сначала зарегистрируйтесь в личном чате с ботом командой /start.'); return
+            attempts=dict(game.attempts_by_user or {})
+            used=int(attempts.get(str(m.from_user.id),0))
+            if used>=3:
+                await m.answer('У вас закончились 3 попытки. Дождитесь следующей общей загадки.'); return
             normalize=lambda value:' '.join(''.join(ch for ch in str(value or '').casefold() if ch.isalnum() or ch.isspace()).split())
             answer=normalize(m.text)
             expected=normalize(player.player_name)
             if answer==expected or (len(expected.split())>1 and expected.split()[-1]==answer):
-                user=await s.get(User,m.from_user.id)
-                if user and not user.is_banned:
-                    user.coins+=500
-                    s.add(EconomyLedger(user_id=user.id,currency='coins',amount=500,reason='guess_photo_correct',reference_id=player.id))
+                user.coins+=500
+                s.add(EconomyLedger(user_id=user.id,currency='coins',amount=500,reason='guess_photo_correct',reference_id=player.id))
                 await s.delete(game)
                 await s.commit()
-                await m.answer('Верно! Это '+player.player_name+'. Награда: 500 монет. Новая загадка: /guessphoto')
+                await m.answer('🎉 Верно, '+html.escape(m.from_user.full_name)+'! Это '+html.escape(player.player_name)+'. Вам начислено 500 монет. Новую общую загадку можно начать командой /guessphoto.')
                 return
-            game.attempts+=1
-            remaining=3-game.attempts
-            if remaining<=0:
-                await s.delete(game)
-                await s.commit()
-                await m.answer('Попытки закончились. Правильный ответ: '+player.player_name+'. Попробуйте ещё раз: /guessphoto')
-            else:
-                await s.commit()
-                await m.answer('Не угадали. Осталось попыток: '+str(remaining)+'. Для пропуска: /guessphoto_skip')
+            used+=1
+            attempts[str(m.from_user.id)]=used
+            game.attempts_by_user=attempts
+            await s.commit()
+            await m.answer('❌ Не угадали. Осталось ваших попыток: '+str(3-used)+'. Общая загадка остаётся активной для остальных участников.')
 
     worker_task=None
     if os.getenv('RUN_MATCH_WORKER','1').strip().lower() not in ('0','false','no','off'):
