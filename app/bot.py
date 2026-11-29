@@ -516,7 +516,7 @@ async def main():
                             referral_inviter_id=inviter_id
                             referral_status='✅ Реферал засчитан! Проведите 5 полностью завершённых матчей, и вы получите 2 случайные карточки OVR 75+. Пригласивший получит свою награду после выполнения вами условия.'
                             referral_notice=(f'🏒 По вашей реферальной ссылке пришёл новый игрок: '
-                                f'<b>{html.escape(m.from_user.full_name)}</b> (ID <code>{m.from_user.id}</code>).\\n'
+                                f'<b>{html.escape(m.from_user.full_name)}</b> (ID <code>{m.from_user.id}</code>).\ n'
                                 f'Реферал засчитан. Когда игрок завершит 5 матчей, вы получите 10 000 🪙, 25 💎 и бесплатный пак.')
             await ensure_daily_tournament_participants(s)
             await s.commit()
@@ -527,7 +527,7 @@ async def main():
                 try:
                     await m.bot.send_message(referral_inviter_id,referral_notice,parse_mode='HTML')
                 except Exception:
-                    logger.exception('Could not send referral join notification to inviter %s',referral_inviter_id)
+                    pass
             welcome='Добро пожаловать в Kosh KHL Cards!\\nСтартовый набор: 20 💎 · 5000 🪙 · команда из 6 карточек.' if new else 'С возвращением в Kosh KHL Cards!'
             await send_main_menu(m,f'🏒 KOSH KHL CARDS\\n\\n{welcome}\\n\\nВыберите раздел в меню.',reply_markup=keyboard())
 
