@@ -2577,6 +2577,69 @@ async def main():
                 kb.button(text='➕ Создать конкурс',callback_data='adm:contests:create')
                 kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('\n'.join(lines)[:3900],reply_markup=kb.as_markup(),parse_mode='HTML')
+            elif len(action)>3 and action[2]=='participants':
+                cid=action[3]
+                page=max(0,int(action[4])) if len(action)>4 else 0
+                page_size=20
+                async with Session() as sdb:
+                    row=await sdb.get(AppSetting,f'contest_history:{cid}')
+                    if not row:
+                        await c.answer('Конкурс не найден.',show_alert=True); return
+                    data=json.loads(row.setting_value or '{}')
+                    ids=list(dict.fromkeys(int(x) for x in data.get('participants',[])))
+                    total=len(ids)
+                    page_count=max(1,(total+page_size-1)//page_size)
+                    page=min(page,page_count-1)
+                    page_ids=ids[page*page_size:(page+1)*page_size]
+                    users=(await sdb.scalars(select(User).where(User.id.in_(page_ids)))).all() if page_ids else []
+                    users_by_id={u.id:u for u in users}
+                lines=[f'👥 <b>УЧАСТНИКИ КОНКУРСА #{html.escape(cid)}</b>',f'Всего участников: <b>{total}</b>',f'Страница {page+1}/{page_count}','']
+                for index,uid in enumerate(page_ids,page*page_size+1):
+                    user=users_by_id.get(uid)
+                    nickname=(' '.join(x for x in (user.first_name,user.last_name) if x).strip() if user else '') or 'Игрок'
+                    username=('@'+user.username if user and user.username else 'нет username')
+                    lines.append(f'{index}. {html.escape(username)} · {html.escape(nickname)} · ID <code>{uid}</code>')
+                if not page_ids:
+                    lines.append('Участников пока нет.')
+                kb=InlineKeyboardBuilder()
+                if page>0: kb.button(text='⬅️ Назад',callback_data=f'adm:contests:participants:{cid}:{page-1}')
+                if page+1<page_count: kb.button(text='Вперёд ➡️',callback_data=f'adm:contests:participants:{cid}:{page+1}')
+                kb.button(text='⬅️ К конкурсу',callback_data=f'adm:contests:detail:{cid}')
+                kb.button(text='⬅️ К истории',callback_data='adm:contests:history')
+                kb.adjust(2,1,1)
+                await c.message.answer('\n'.join(lines)[:3900],reply_markup=kb.as_markup(),parse_mode='HTML')
+            elif len(action)>3 and action[2]=='delete':
+                cid=action[3]
+                async with Session() as sdb:
+                    row=await sdb.get(AppSetting,f'contest_history:{cid}')
+                    if not row:
+                        await c.answer('Конкурс не найден.',show_alert=True); return
+                    data=json.loads(row.setting_value or '{}')
+                    if data.get('status')=='active':
+                        await c.answer('Удалять можно только завершённые конкурсы.',show_alert=True); return
+                kb=InlineKeyboardBuilder()
+                kb.button(text='🗑 Да, удалить историю',callback_data=f'adm:contests:delete_confirm:{cid}')
+                kb.button(text='Отмена',callback_data=f'adm:contests:detail:{cid}')
+                kb.adjust(1)
+                await c.message.answer(f'⚠️ <b>Удалить историю конкурса #{html.escape(cid)}?</b>\n\nБудут удалены запись конкурса, список участников и результаты. Начисленные игрокам награды и их аккаунты не изменятся. Действие необратимо.',reply_markup=kb.as_markup(),parse_mode='HTML')
+            elif len(action)>3 and action[2]=='delete_confirm':
+                cid=action[3]
+                async with Session() as sdb:
+                    row=await sdb.get(AppSetting,f'contest_history:{cid}')
+                    if not row:
+                        await c.answer('История уже удалена или конкурс не найден.',show_alert=True); return
+                    data=json.loads(row.setting_value or '{}')
+                    if data.get('status')=='active':
+                        await c.answer('Удалять можно только завершённые конкурсы.',show_alert=True); return
+                    await sdb.delete(row)
+                    await audit(sdb,c.from_user.id,'contest_history_delete',int(cid) if cid.isdigit() else 0,f"participants={len(data.get('participants',[]))}")
+                    await sdb.commit()
+                await c.answer('История конкурса удалена.')
+                kb=InlineKeyboardBuilder()
+                kb.button(text='📚 К истории конкурсов',callback_data='adm:contests:history')
+                kb.button(text='⬅️ В админ-панель',callback_data='adm:home')
+                kb.adjust(1)
+                await c.message.answer(f'🗑 История конкурса #{html.escape(cid)} удалена. Награды и данные игроков сохранены.',reply_markup=kb.as_markup())
             elif len(action)>3 and action[2]=='detail':
                 cid=action[3]
                 async with Session() as s:
@@ -2608,7 +2671,12 @@ async def main():
                         lines.append(f"{win.get('place')}. {html.escape(person['username'])} · {html.escape(person['nickname'])} · ID <code>{uid}</code>"+(f" — {html.escape(str(reward))}" if reward else ''))
                 elif data.get('status')=='active': lines.append('Победители будут выбраны автоматически после окончания.')
                 else: lines.append('Победителей нет — никто не участвовал.')
-                kb=InlineKeyboardBuilder(); kb.button(text='⬅️ К истории конкурсов',callback_data='adm:contests:history'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+                kb=InlineKeyboardBuilder()
+                kb.button(text=f'👥 Посмотреть участников ({len(ids)})',callback_data=f'adm:contests:participants:{cid}:0')
+                kb.button(text='⬅️ К истории конкурсов',callback_data='adm:contests:history')
+                if data.get('status')!='active':
+                    kb.button(text='🗑 Удалить историю конкурса',callback_data=f'adm:contests:delete:{cid}')
+                kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('\n'.join(lines)[:3900],reply_markup=kb.as_markup(),parse_mode='HTML')
             else:
                 kb=InlineKeyboardBuilder()
