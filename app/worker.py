@@ -7,8 +7,8 @@ from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
 from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite
-from .game import simulate, team_power, chemistry, league_for_rating, PACKS, rarity_pick
-from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers
+from .game import simulate, team_power, chemistry, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
+from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
 logger=logging.getLogger('kosh.match_worker')
@@ -209,14 +209,25 @@ async def progress_referral_match(session, invitee_id):
     invitee=await session.get(User,invitee_id,with_for_update=True)
     if not inviter or not invitee:
         return None
-    catalogue=(await session.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo'))).all()
+    cfg=await session.get(PackConfig,'Обычный')
+    pack_data={'odds':cfg.odds} if cfg else PACKS['Обычный']
+    rarity=rarity_pick(adjust_pack_odds('Обычный',pack_data['odds']))
+    catalogue=(await session.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo',pack_card_exclusion()))).all()
+    catalogue=unique_player_cards(catalogue)
     if not catalogue:
         return None
+    pack_pool=[card for card in catalogue if card.rarity==rarity]
+    if not pack_pool:
+        rarity_rank={value:index for index,value in enumerate(('Обычный','Редкий','Элитный','Сверхредкий','Эпический','Мифический','Легендарный','Хроматический','Легенда','Икона'))}
+        lower=[card for card in catalogue if rarity_rank.get(card.rarity,-1)<rarity_rank.get(rarity,0)]
+        pack_pool=[card for card in lower if card.rarity==max((item.rarity for item in lower),key=lambda value:rarity_rank.get(value,-1))] if lower else []
+    if not pack_pool:
+        pack_pool=catalogue
     newcomer_pool=[card for card in catalogue if int(card.ovr or 0)>=75]
     if len(newcomer_pool)<2:
         return None
-    # The inviter's free standard pack is granted as one random card, without charging currency.
-    inviter_card=random.choice(catalogue)
+    # The inviter receives the result of one free standard pack, with normal rarity odds and no currency charge.
+    inviter_card=random.choice(pack_pool)
     session.add(OwnedCard(user_id=inviter.id,card_id=inviter_card.id,slot=''))
     newcomer_cards=random.sample(newcomer_pool,2)
     for card in newcomer_cards:
