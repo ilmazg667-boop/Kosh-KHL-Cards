@@ -3493,27 +3493,20 @@ async def main():
                     if minutes<1 or minutes>43200:
                         await m.answer('Длительность должна быть от 1 минуты до 30 дней.'); return
                     created=now(); ends=created+timedelta(minutes=minutes)
+                    cid=str(int(created.timestamp()*1000))
                     data['ends_at']=ends.astimezone(timezone.utc).isoformat()
-                    state['step']='places'
-                    await m.answer('🏅 Сколько победителей получат выбранный приз? Введите число от 1 до 10.')
-                elif step=='places':
-                    places=int(m.text.strip())
-                    if places<1 or places>10: await m.answer('Укажите от 1 до 10 победителей.'); return
-                    data['places']=places
-                    created=now(); cid=str(int(created.timestamp()*1000))
                     payload={'contest_id':cid,'reward_type':data['prize_type'],'reward_amount':data.get('amount'),
                         'reward_card_id':data.get('card_id'),'reward_label':data['reward_label'],
-                        'places':places,'status':'active','created_at':created.isoformat(),'ends_at':data['ends_at'],
+                        'places':1,'status':'active','created_at':created.isoformat(),'ends_at':data['ends_at'],
                         'admin_id':m.from_user.id,'admin_name':m.from_user.full_name,'participants':[],'winners':[]}
-                    duration_minutes=int((datetime.fromisoformat(data['ends_at'])-created).total_seconds()//60)
                     announcement=(f"🎉 <b>НОВЫЙ КОНКУРС!</b>\n\n"
-                        f"🎁 <b>Приз каждому из {places} победителей:</b> {html.escape(data['reward_label'])}\n"
-                        f"⏳ <b>Длительность:</b> {duration_minutes} мин.\n"
-                        f"🏁 <b>Завершение:</b> {format_msk(datetime.fromisoformat(data['ends_at']))} МСК\n\n"
+                        f"🎁 <b>Приз:</b> {html.escape(data['reward_label'])}\n"
+                        f"⏳ <b>Длительность:</b> {raw}\n"
+                        f"🏁 <b>Завершение:</b> {format_msk(ends)} МСК\n\n"
                         "Для участия просто напишите: <b>Участвую</b>")
                     async with Session() as s:
                         s.add(AppSetting(setting_key=f'contest_history:{cid}',setting_value=json.dumps(payload,ensure_ascii=False)))
-                        await audit(s,m.from_user.id,'contest_create',int(cid),f"{data['prize_type']}:{data.get('amount') or data.get('card_id')} ends={data['ends_at']} places={places}")
+                        await audit(s,m.from_user.id,'contest_create',int(cid),f"{data['prize_type']}:{data.get('amount') or data.get('card_id')} ends={data['ends_at']}")
                         await s.commit()
                     sent=failed=0; last_id=0
                     while True:
@@ -3526,7 +3519,7 @@ async def main():
                             await asyncio.sleep(0.05)
                         last_id=ids[-1]
                     admin_steps.pop(m.from_user.id,None)
-                    await m.answer(f"✅ Конкурс создан!\nПриз: {data['reward_label']}\nID: {cid}\nРассылка: доставлено {sent}, ошибок {failed}.",reply_markup=admin_keyboard())
+                    await m.answer(f"✅ Конкурс создан!\nПриз: {data['reward_label']}\nДлительность: {raw}\nID: {cid}\nРассылка: доставлено {sent}, ошибок {failed}.",reply_markup=admin_keyboard())
                 return
             if kind=='tournament_prize' and step=='amounts':
                 parts=m.text.replace(',',' ').split()
