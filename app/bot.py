@@ -2406,7 +2406,7 @@ async def main():
     admin_auction_steps={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Бан с причиной и сроком','adm:wiz:ban'),('📋 Список заблокированных','adm:banned'),('🎲 Раздача имущества бана','adm:wiz:banloot'),('🗑 Удалить данные игрока','adm:wiz:deleteuser'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -2487,7 +2487,15 @@ async def main():
         if not admin(c.from_user.id):
             await c.answer('⛔ Нет доступа',show_alert=True); return
         action=c.data.split(':')
-        if action[1]=='banned':
+        if action[1]=='bans':
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🚫 Заблокировать игрока',callback_data='adm:wiz:ban')
+            kb.button(text='📋 Список заблокированных',callback_data='adm:banned')
+            kb.button(text='🎲 Раздать имущество забаненного',callback_data='adm:wiz:banloot')
+            kb.button(text='🗑 Удалить данные игрока',callback_data='adm:wiz:deleteuser')
+            kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
+            await c.message.answer('🚫 <b>УПРАВЛЕНИЕ БАНАМИ</b>\n\nВыберите действие. Здесь собраны блокировка, список забаненных, раздача их имущества и удаление игровых данных.',reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1]=='banned':
             async with Session() as s:
                 users=(await s.scalars(select(User).where(User.is_banned.is_(True)).order_by(User.id))).all()
             if not users:
@@ -2805,30 +2813,38 @@ async def main():
 
         elif action[1]=='messages':
             async with Session() as s:
-                rows=(await s.scalars(select(SupportMessage).where(SupportMessage.status!='answered').order_by(SupportMessage.created_at.desc()).limit(25))).all()
+                rows=(await s.scalars(select(SupportMessage).where(SupportMessage.status!='answered').order_by(SupportMessage.created_at.desc()).limit(20))).all()
                 unread=await s.scalar(select(func.count(SupportMessage.id)).where(SupportMessage.status=='new')) or 0
-            lines=[f'📩 СООБЩЕНИЯ ИГРОКОВ · новых: {unread}']
+                users={u.id:u for u in (await s.scalars(select(User).where(User.id.in_([x.user_id for x in rows if not x.anonymous])))).all()} if rows else {}
+            lines=[f'📩 <b>ВХОДЯЩИЕ СООБЩЕНИЯ</b>\nНовых: <b>{unread}</b> · В списке: {len(rows)}\nНажмите на обращение, чтобы открыть его и ответить.']
             kb=InlineKeyboardBuilder()
             for item in rows:
-                title={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение','bug':'Ошибка / баг'}.get(item.category,item.category)
-                who='анонимно' if item.anonymous else f'ID {item.user_id}'
-                lines.append(f'\n#{item.id} · {title} · {who} · {item.status}')
-                kb.button(text=f'Открыть #{item.id}',callback_data=f'adm:message:{item.id}')
-            kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(2,1)
-            await c.message.answer('\n'.join(lines) if rows else 'Сообщений пока нет.',reply_markup=kb.as_markup())
+                title={'suggestion':'💡 Предложение','complaint':'⚠️ Жалоба','request':'✉️ Обращение','bug':'🐞 Ошибка / баг'}.get(item.category,item.category)
+                user=users.get(item.user_id)
+                who='анонимно' if item.anonymous else ((user.first_name or user.username or 'Игрок') if user else 'Игрок')+f' · ID {item.user_id}'
+                preview=' '.join((item.body or '').split())
+                if len(preview)>75: preview=preview[:72]+'...'
+                status='🆕 Новое' if item.status=='new' else '👀 Просмотрено'
+                lines.append(f'\n<b>#{item.id} · {title}</b>\n👤 {html.escape(who)} · {status}\n{html.escape(preview)}')
+                kb.button(text=f'Открыть #{item.id} · {title.split(" ",1)[0]}',callback_data=f'adm:message:{item.id}')
+            kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
+            await c.message.answer('\n'.join(lines) if rows else '📭 <b>Новых обращений нет.</b> Все сообщения обработаны.',reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='message':
             mid=int(action[2])
             async with Session() as s:
                 item=await s.get(SupportMessage,mid)
                 if not item:
                     await c.answer('Сообщение не найдено.',show_alert=True); return
-                title={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение','bug':'Ошибка / баг'}.get(item.category,item.category)
-                who='анонимно' if item.anonymous else f'{item.user_id}'
+                title={'suggestion':'💡 Предложение','complaint':'⚠️ Жалоба','request':'✉️ Обращение','bug':'🐞 Ошибка / баг'}.get(item.category,item.category)
+                user=await s.get(User,item.user_id) if not item.anonymous else None
+                who='анонимно' if item.anonymous else f'{user.first_name or "Игрок"}'+(f' (@{user.username})' if user and user.username else '')+f' · ID {item.user_id}'
+                created=format_msk(item.created_at) if getattr(item,'created_at',None) else 'время неизвестно'
                 kb=InlineKeyboardBuilder()
                 kb.button(text='✍️ Ответить игроку',callback_data=f'adm:reply:{mid}')
-                kb.button(text='⬅️ К сообщениям',callback_data='adm:messages'); kb.adjust(1)
+                kb.button(text='📩 К списку сообщений',callback_data='adm:messages')
+                kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
                 item.status='read'; await s.commit()
-            await c.message.answer(f'📩 Сообщение #{mid}\nТип: {title}\nОт: {who}\n\n{item.body}',reply_markup=kb.as_markup())
+            await c.message.answer(f'📩 <b>ОБРАЩЕНИЕ #{mid}</b>\n━━━━━━━━━━━━━━\n🏷 Тип: {title}\n👤 От: {html.escape(who)}\n🕒 Дата: {created}\n\n<b>Текст игрока:</b>\n{html.escape(item.body or "")}',reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='reply':
             mid=int(action[2])
             async with Session() as s:
