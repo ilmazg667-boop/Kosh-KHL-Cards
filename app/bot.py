@@ -3577,11 +3577,11 @@ async def main():
                     data['current_place']=place+1
                     state['step']='place_prize_type'
                     kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
-                    await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\\n\\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
+                    await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\n\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
                 else:
                     state['step']='duration'
-                    prize_lines='\\n'.join(f"{p['place']} место — {html.escape(p['label'])}" for p in data['prizes'])
-                    await c.message.answer(f'✅ Все призы настроены:\\n{prize_lines}\\n\\n⏳ Теперь укажите длительность конкурса: например 30м, 2ч, 3д или 1д12ч.',parse_mode='HTML')
+                    prize_lines='\n'.join(f"{p['place']} место — {html.escape(p['label'])}" for p in data['prizes'])
+                    await c.message.answer(f'✅ Все призы настроены:\n{prize_lines}\n\n⏳ Теперь укажите длительность конкурса: например 30м, 2ч, 3д или 1д12ч.',parse_mode='HTML')
             elif state.get('kind')=='promo':
                 if len(state['data']['card_ids'])<state['data']['cards_count']:
                     state.update(step='cards',league='',club='')
