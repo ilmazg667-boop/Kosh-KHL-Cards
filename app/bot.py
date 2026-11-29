@@ -516,7 +516,7 @@ async def main():
                             referral_inviter_id=inviter_id
                             referral_status='✅ Реферал засчитан! Проведите 5 полностью завершённых матчей, и вы получите 2 случайные карточки OVR 75+. Пригласивший получит свою награду после выполнения вами условия.'
                             referral_notice=(f'🏒 По вашей реферальной ссылке пришёл новый игрок: '
-                                f'<b>{html.escape(m.from_user.full_name)}</b> (ID <code>{m.from_user.id}</code>).\ n'
+                                f'<b>{html.escape(m.from_user.full_name)}</b> (ID <code>{m.from_user.id}</code>).\n'
                                 f'Реферал засчитан. Когда игрок завершит 5 матчей, вы получите 10 000 🪙, 25 💎 и бесплатный пак.')
             await ensure_daily_tournament_participants(s)
             await s.commit()
