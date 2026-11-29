@@ -289,6 +289,15 @@ class EconomyLedger(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ReferralInvite(Base):
+    __tablename__ = 'referral_invites'
+    invitee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    inviter_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    matches_count: Mapped[int] = mapped_column(Integer, default=0)
+    reward_claimed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PromoCode(Base):
     __tablename__ = 'promo_codes'
     code: Mapped[str] = mapped_column(String(40), primary_key=True)
