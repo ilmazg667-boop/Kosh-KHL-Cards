@@ -2374,11 +2374,11 @@ async def main():
             reward=await claim_daily(s,u)
             if reward is None: await m.answer('🎁 Вы уже забрали ежедневную награду. Возвращайтесь завтра!')
             else:
-                coins,gems,bonus=reward
-                text=f'🎉 ЕЖЕДНЕВНЫЙ БОНУС\n\n🪙 +{coins} монет'
-                if gems: text+=f'\n💎 +{gems} алмаз(а)'
-                if bonus: text+='\n✨ Бонус дня! Дополнительная награда выпала случайно.'
-                text+='\n\nЗаглядывайте завтра — награда снова будет другой!'
+                coins,gems,bonus,reward_name=reward
+                text=f'🎁 <b>{reward_name}</b>\\n\\n🪙 +{coins:,} монет'.replace(',',' ')
+                if gems: text+=f'\\n💎 +{gems} кристаллов'
+                if bonus: text+='\\n\\n✨ Редкая удача! Вам выпал ежедневный джекпот!'
+                text+='\\n\\nЗаглядывайте завтра — вас ждёт новый случайный набор наград!'
                 await m.answer(text)
 
     @dp.message(F.text=='🏆 Рейтинг')
