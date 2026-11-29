@@ -544,8 +544,8 @@ async def main():
                     await m.bot.send_message(referral_inviter_id,referral_notice,parse_mode='HTML')
                 except Exception:
                     pass
-            welcome='Добро пожаловать в Kosh KHL Cards!\\nСтартовый набор: 20 💎 · 5000 🪙 · команда из 6 карточек.' if new else 'С возвращением в Kosh KHL Cards!'
-            await send_main_menu(m,f'🏒 KOSH KHL CARDS\\n\\n{welcome}\\n\\nВыберите раздел в меню.',reply_markup=keyboard())
+            welcome='Добро пожаловать в Kosh KHL Cards!\nСтартовый набор: 20 💎 · 5000 🪙 · команда из 6 карточек.' if new else 'С возвращением в Kosh KHL Cards!'
+            await send_main_menu(m,f'🏒 KOSH KHL CARDS\n\n{welcome}\n\nВыберите раздел в меню.',reply_markup=keyboard())
 
 
     support_steps={}
@@ -3721,9 +3721,9 @@ async def main():
             await audit(s,m.from_user.id,'ban',uid,reason); await s.commit()
         admin_name=html.escape(m.from_user.full_name or 'Администратор')
         admin_username='@'+html.escape(m.from_user.username) if m.from_user.username else 'не указан'
-        notice=('🚫 <b>Ваш аккаунт заблокирован</b>\\n\\n'
-                f'👮 Администратор: <b>{admin_name}</b> ({admin_username})\\n'
-                f'📝 Причина: {html.escape(reason)}\\n⏳ Срок: <b>бессрочно</b>')
+        notice=('🚫 <b>Ваш аккаунт заблокирован</b>\n\n'
+                f'👮 Администратор: <b>{admin_name}</b> ({admin_username})\n'
+                f'📝 Причина: {html.escape(reason)}\n⏳ Срок: <b>бессрочно</b>')
         try:
             await m.bot.send_message(uid,notice,parse_mode='HTML')
             delivered=True
@@ -3769,8 +3769,8 @@ async def main():
             await s.commit()
         admin_name=html.escape(c.from_user.full_name or 'Администратор')
         admin_username='@'+html.escape(c.from_user.username) if c.from_user.username else 'не указан'
-        notice=('🔓 <b>Ваш аккаунт разблокирован!</b>\\n\\n'
-                f'👮 Разблокировал: <b>{admin_name}</b> ({admin_username})\\n'
+        notice=('🔓 <b>Ваш аккаунт разблокирован!</b>\n\n'
+                f'👮 Разблокировал: <b>{admin_name}</b> ({admin_username})\n'
                 'Теперь вы снова можете пользоваться ботом и играть. Удачи на льду! 🏒')
         try:
             await c.bot.send_message(uid,notice,parse_mode='HTML')
@@ -3793,8 +3793,8 @@ async def main():
             await audit(s,m.from_user.id,'unban',uid,old_reason); await s.commit()
         admin_name=html.escape(m.from_user.full_name or 'Администратор')
         admin_username='@'+html.escape(m.from_user.username) if m.from_user.username else 'не указан'
-        notice=('🔓 <b>Ваш аккаунт разблокирован!</b>\\n\\n'
-                f'👮 Разблокировал: <b>{admin_name}</b> ({admin_username})\\n'
+        notice=('🔓 <b>Ваш аккаунт разблокирован!</b>\n\n'
+                f'👮 Разблокировал: <b>{admin_name}</b> ({admin_username})\n'
                 'Теперь вы снова можете пользоваться ботом и играть. Удачи на льду! 🏒')
         try:
             await m.bot.send_message(uid,notice,parse_mode='HTML')
