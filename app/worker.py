@@ -643,15 +643,15 @@ async def close_old_clan_tournaments(session,bot):
                 if not user: continue
                 user.coins=_counter(user.coins)+coins
                 user.gems=_counter(user.gems)+gems
-                message=f'🏆 Клан «{clan.name}» занял {place}-е место в недельной битве! Ваш приз: {coins:,} 🪙 и {gems} 💎.'.replace(',',' ')
+                message=(f'🏆 <b>ИТОГИ НЕДЕЛЬНОЙ БИТВЫ КЛАНОВ</b>\n🛡 Клан «{html.escape(clan.name)}» занял <b>{place}-е место</b>!\n🎁 Ваша награда: <b>{coins:,} 🪙</b> и <b>{gems} 💎</b>.').replace(',',' ')
                 if place==1:
                     card=await award_pack_card(session,user.id,'Премиум')
-                    if card: message+=f'\n🎁 Пак «Премиум» открыт автоматически: {card.player_name} · {card.ovr} OVR · {card.rarity}.'
+                    if card: message+=f'\n🎟 <b>Бонус:</b> премиум-пак открыт автоматически!\n🃏 {html.escape(card.player_name)} · {card.ovr} OVR · {html.escape(card.rarity)}.'
                 notifications.append((user.id,message))
         old.status='completed'; old.rewarded_at=now()
     await session.commit()
     for user_id,message in notifications:
-        await send(bot,user_id,message)
+        await send(bot,user_id,message,parse_mode='HTML')
 
 async def expire_challenges(session,bot):
     from .models import Match, User
