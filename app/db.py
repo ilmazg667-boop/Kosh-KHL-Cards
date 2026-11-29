@@ -4,7 +4,11 @@ from sqlalchemy import event
 from .config import DATABASE_URL
 
 connect_args = {'check_same_thread': False} if DATABASE_URL.startswith('sqlite') else {}
-engine = create_async_engine(DATABASE_URL, echo=False, pool_pre_ping=True, connect_args=connect_args)
+engine_options = {'echo': False, 'pool_pre_ping': True, 'connect_args': connect_args}
+if not DATABASE_URL.startswith('sqlite'):
+    # Keep interactive Telegram callbacks from queuing behind a tiny default pool.
+    engine_options.update(pool_size=10, max_overflow=20, pool_timeout=10, pool_recycle=1800)
+engine = create_async_engine(DATABASE_URL, **engine_options)
 if DATABASE_URL.startswith('sqlite'):
     @event.listens_for(engine.sync_engine, 'connect')
     def _enable_sqlite_foreign_keys(dbapi_connection, connection_record):
