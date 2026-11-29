@@ -3724,12 +3724,38 @@ async def main():
             count=len(data['participants'])
         await m.answer(f'✅ Вы участвуете в конкурсе!\nУчастников сейчас: {count}. Удачи! 🎉')
 
+    @dp.message(lambda m: m.from_user and m.from_user.id in admin_steps and admin_steps[m.from_user.id].get('kind')=='guessphoto_add' and bool(m.photo))
+    async def guessphoto_upload_handler(m:Message):
+        if not admin(m.from_user.id): return
+        state=admin_steps.get(m.from_user.id) or {}
+        if state.get('step')!='photo' or not state.get('player_name'):
+            await m.answer('Сначала укажите имя игрока командой /guessphoto_add.'); return
+        photo_id=m.photo[-1].file_id
+        player_name=state['player_name']
+        async with Session() as s:
+            player=GuessPhotoPlayer(player_name=player_name,photo_file_id=photo_id,active=True,created_by=m.from_user.id)
+            s.add(player)
+            await s.flush()
+            pid=player.id
+            await audit(s,m.from_user.id,'guessphoto_added',pid,player_name)
+            await s.commit()
+        admin_steps.pop(m.from_user.id,None)
+        await m.answer('Загадка #'+str(pid)+' добавлена: '+player_name+'. Посмотреть статистику: /guessphoto_stats',reply_markup=admin_keyboard())
+
     @dp.message(lambda m: m.from_user.id in admin_steps)
     async def admin_wizard_input(m:Message):
         state=admin_steps.get(m.from_user.id)
         if not state or not admin(m.from_user.id) or not m.text: return
         kind=state['kind']; step=state['step']
         try:
+            if kind=='guessphoto_add' and step=='name':
+                player_name=' '.join(m.text.strip().split())
+                if len(player_name)<3 or len(player_name)>120:
+                    await m.answer('Имя должно содержать от 3 до 120 символов.'); return
+                state['player_name']=player_name
+                state['step']='photo'
+                await m.answer('Имя сохранено: '+player_name+'. Теперь отправьте фотографию как фото, не файлом.')
+                return
             if kind=='contest_create':
                 data=state.setdefault('data',{})
                 if step=='places_count':
