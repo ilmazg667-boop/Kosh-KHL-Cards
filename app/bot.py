@@ -2494,9 +2494,60 @@ async def main():
             kb.button(text='🚫 Заблокировать игрока',callback_data='adm:wiz:ban')
             kb.button(text='📋 Список заблокированных',callback_data='adm:banned')
             kb.button(text='🎲 Раздать имущество забаненного',callback_data='adm:wiz:banloot')
+            kb.button(text='📊 История и статус раздач',callback_data='adm:giveaways')
             kb.button(text='🗑 Удалить данные игрока',callback_data='adm:wiz:deleteuser')
             kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🚫 <b>УПРАВЛЕНИЕ БАНАМИ</b>\n\nВыберите действие. Здесь собраны блокировка, список забаненных, раздача их имущества и удаление игровых данных.',reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1]=='giveaways':
+            async with Session() as s:
+                current_setting=await s.get(AppSetting,'ban_loot_giveaway')
+                current={}
+                if current_setting and current_setting.setting_value:
+                    try: current=json.loads(current_setting.setting_value)
+                    except Exception: current={}
+                history=(await s.scalars(
+                    select(AppSetting).where(AppSetting.setting_key.like('ban_loot_giveaway_history:%'))
+                    .order_by(desc(AppSetting.updated_at)).limit(10)
+                )).all()
+            lines=['📊 <b>РАЗДАЧИ ИМУЩЕСТВА</b>']
+            if current:
+                participants=len(set(current.get('participants',[])))
+                started=current.get('started_at')
+                ends=current.get('ends_at')
+                finished=current.get('finished_at')
+                fmt=lambda value: format_msk(datetime.fromisoformat(value)) if value else '—'
+                status={'registration':'🟢 Регистрация идёт','drawing':'🟡 Распределение','finished':'✅ Завершена'}.get(current.get('status'),'—')
+                lines += ['', '<b>Последняя раздача / текущая</b>',f'Статус: {status}',
+                    f'Начало: {fmt(started)} МСК',f'Плановое окончание: {fmt(ends)} МСК',
+                    f'Фактическое завершение: {fmt(finished)} МСК',
+                    f'Зарегистрировано: <b>{participants}</b>',
+                    f'Игрок ID: <code>{current.get("banned_user_id","—")}</code>',
+                    f'Администратор ID: <code>{current.get("admin_id","—")}</code>']
+                result=current.get('result')
+                if isinstance(result,dict):
+                    lines += [f'Выдано карточек: {result.get("cards",0)}',
+                        f'Выдано монет: {result.get("coins",0)} 🪙',
+                        f'Выдано алмазов: {result.get("gems",0)} 💎']
+                elif result=='no_participants':
+                    lines.append('Итог: участников не было, имущество осталось у владельца.')
+            else:
+                lines += ['', 'Раздач пока не было.']
+            if history:
+                lines += ['', '<b>Предыдущие раздачи</b>']
+                for item in history:
+                    try: data=json.loads(item.setting_value or '{}')
+                    except Exception: continue
+                    if data.get('giveaway_id')==current.get('giveaway_id'): continue
+                    result=data.get('result') if isinstance(data.get('result'),dict) else {}
+                    started=data.get('started_at')
+                    finished=data.get('finished_at')
+                    lines.append(
+                        f'\n• {format_msk(datetime.fromisoformat(started)) if started else "—"} — '
+                        f'{len(set(data.get("participants",[])))} участн. · '
+                        f'{result.get("cards",0)} карт. · {result.get("coins",0)} 🪙 · {result.get("gems",0)} 💎'
+                        f'\n  Завершена: {format_msk(datetime.fromisoformat(finished)) if finished else "не завершена"} МСК'
+                    )
+            await c.message.answer('\n'.join(lines)[:4000],reply_markup=admin_back_keyboard(),parse_mode='HTML')
         elif action[1]=='banned':
             async with Session() as s:
                 users=(await s.scalars(select(User).where(User.is_banned.is_(True)).order_by(User.id))).all()
@@ -3082,9 +3133,12 @@ async def main():
             if not cards and not coins and not gems:
                 await c.answer('Выбранных активов для раздачи нет.',show_alert=True); return
             started=now()
-            payload={'status':'registration','banned_user_id':uid,'cards':include_cards,'currency':include_currency,'owned_card_ids':[x.id for x in cards],'coins':coins,'gems':gems,'participants':[],'started_at':started.isoformat(),'ends_at':(started+timedelta(minutes=10)).isoformat(),'admin_id':c.from_user.id}
-            if setting: setting.setting_value=json.dumps(payload,ensure_ascii=False)
-            else: s.add(AppSetting(setting_key='ban_loot_giveaway',setting_value=json.dumps(payload,ensure_ascii=False)))
+            giveaway_id=str(int(started.timestamp()*1000))
+            payload={'giveaway_id':giveaway_id,'status':'registration','banned_user_id':uid,'cards':include_cards,'currency':include_currency,'owned_card_ids':[x.id for x in cards],'coins':coins,'gems':gems,'participants':[],'started_at':started.isoformat(),'ends_at':(started+timedelta(minutes=10)).isoformat(),'finished_at':None,'admin_id':c.from_user.id}
+            serialized=json.dumps(payload,ensure_ascii=False)
+            if setting: setting.setting_value=serialized
+            else: s.add(AppSetting(setting_key='ban_loot_giveaway',setting_value=serialized))
+            s.add(AppSetting(setting_key=f'ban_loot_giveaway_history:{giveaway_id}',setting_value=serialized))
             await audit(s,c.from_user.id,'ban_loot_giveaway_started',uid,f'cards={include_cards};currency={include_currency};owned_cards={len(cards)};coins={coins};gems={gems}')
             recipients=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
             await s.commit()
