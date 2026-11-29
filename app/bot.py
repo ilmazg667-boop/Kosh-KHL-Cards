@@ -1,6 +1,6 @@
 import asyncio, csv, os, random, shlex, html, time, hashlib, secrets
 import aiohttp
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from aiogram import Bot, Dispatcher, F
@@ -171,7 +171,15 @@ def pve_keyboard():
 
 async def active_user(session,tg):
     u,_=await get_or_create_user(session,tg)
-    if u.is_banned: raise ValueError('Ваш аккаунт заблокирован.')
+    if u.is_banned and u.ban_until is not None:
+        until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until.tzinfo is None else u.ban_until
+        if until <= now():
+            u.is_banned=False; u.ban_reason=''; u.ban_until=None
+            await session.commit()
+    if u.is_banned:
+        reason=f' Причина: {html.escape(u.ban_reason)}.' if u.ban_reason else ''
+        expiry=f' До: {format_msk(u.ban_until)} МСК.' if u.ban_until else ' Бан бессрочный.'
+        raise ValueError('Ваш аккаунт заблокирован.'+reason+expiry)
     return u
 
 async def owned_card_text(session,oc):
@@ -520,7 +528,14 @@ async def main():
                                 f'Реферал засчитан. Когда игрок завершит 5 матчей, вы получите 10 000 🪙, 25 💎 и бесплатный пак.')
             await ensure_daily_tournament_participants(s)
             await s.commit()
-            if u.is_banned: await m.answer('Ваш аккаунт заблокирован.'); return
+            if u.is_banned:
+                until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until and u.ban_until.tzinfo is None else u.ban_until
+                if until and until <= now():
+                    u.is_banned=False; u.ban_reason=''; u.ban_until=None; await s.commit()
+                else:
+                    reason=f'\nПричина: {html.escape(u.ban_reason)}' if u.ban_reason else ''
+                    expiry=f'\nДо: {format_msk(u.ban_until)} МСК' if u.ban_until else '\nБлокировка бессрочная'
+                    await m.answer('🚫 Ваш аккаунт заблокирован.'+reason+expiry); return
             if referral_status:
                 await m.answer(referral_status)
             if referral_notice and referral_inviter_id:
@@ -766,8 +781,14 @@ async def main():
     async def render_collection(target, uid, league=None, position=None, rarity=None, page=0):
         async with Session() as s:
             u=await s.get(User,uid)
-            if not u or u.is_banned:
+            if not u:
                 await target.answer('Аккаунт недоступен.'); return
+            if u.is_banned:
+                until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until and u.ban_until.tzinfo is None else u.ban_until
+                if until and until <= now():
+                    u.is_banned=False; u.ban_reason=''; u.ban_until=None; await s.commit()
+                else:
+                    await target.answer('Аккаунт заблокирован.'); return
             conditions=[OwnedCard.user_id==uid]
             if league: conditions.append(Card.league==league)
             if position: conditions.append(Card.position==position)
@@ -2385,7 +2406,7 @@ async def main():
     admin_auction_steps={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Блокировка','adm:wiz:ban'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Бан с причиной и сроком','adm:wiz:ban'),('🎲 Раздать имущество бана','adm:wiz:banloot'),('🗑 Удалить данные игрока','adm:wiz:deleteuser'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -2547,7 +2568,7 @@ async def main():
         elif action[1]=='wiz':
             kind=action[2]
             admin_steps[c.from_user.id]={'kind':kind,'step':'user'}
-            prompt={'givecoins':'💰 Введите Telegram ID игрока. Баланс монет будет изменён на указанную сумму.','givegems':'💎 Введите Telegram ID игрока. Баланс алмазов будет изменён на указанную сумму.','givecard':'🃏 Введите числовой Telegram ID игрока, которому нужно выдать карточку.','givepremium':'🎟 Введите Telegram ID игрока, которому нужно выдать Premium Pass.','givebpxp':'⭐ Введите Telegram ID игрока, которому нужно начислить уровни Battle Pass.','ban':'🚫 Введите Telegram ID игрока, которого нужно заблокировать.'}.get(kind,'Неизвестное действие.')
+            prompt={'givecoins':'💰 Введите Telegram ID игрока. Баланс монет будет изменён на указанную сумму.','givegems':'💎 Введите Telegram ID игрока. Баланс алмазов будет изменён на указанную сумму.','givecard':'🃏 Введите числовой Telegram ID игрока, которому нужно выдать карточку.','givepremium':'🎟 Введите Telegram ID игрока, которому нужно выдать Premium Pass.','givebpxp':'⭐ Введите Telegram ID игрока, которому нужно начислить уровни Battle Pass.','ban':'🚫 Введите Telegram ID игрока, которого нужно заблокировать. Далее укажите причину и срок.', 'banloot':'🎲 Введите Telegram ID забаненного игрока, имущество которого раздать случайным игрокам.', 'deleteuser':'🗑 Введите Telegram ID игрока, чьи данные нужно полностью удалить.'}.get(kind,'Неизвестное действие.')
             await c.message.answer(prompt+'\n'+('Шаг 1 из 1.' if kind=='ban' else 'Шаг 1 из 4.' if kind=='givecard' else 'Шаг 1 из 2.')+' Отмена: /canceladmin')
         elif action[1]=='tournaments':
             async with Session() as s:
@@ -2956,6 +2977,35 @@ async def main():
                 await c.message.answer(f'✅ Карточка {player_name} · {ovr} OVR (шаблон #{card_id}) выдана игроку {target_id}.',reply_markup=admin_keyboard())
         await c.answer()
 
+    @dp.callback_query(F.data.startswith('admdelete:'))
+    async def admin_delete_player_callback(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('⛔ Нет доступа.',show_alert=True); return
+        action=c.data.split(':')
+        if action[1]=='cancel':
+            await c.message.edit_text('Удаление отменено.'); await c.answer(); return
+        if action[1]!='confirm':
+            await c.answer('Неизвестное действие.',show_alert=True); return
+        uid=int(action[2])
+        from sqlalchemy import delete, or_
+        player_columns={'user_id','player_id','owner_id','inviter_id','invitee_id','sender_id','receiver_id','bidder_id','home_user_id','away_user_id','challenger_id','opponent_id','creator_id','participant_id','target_user_id'}
+        preserved={'cards','pack_configs','tournament_prize_configs','seasons','promo_codes','audit_logs','app_settings','chemistry_pairs','users'}
+        try:
+            async with Session() as s:
+                if not await s.get(User,uid):
+                    await c.answer('Игрок не найден.',show_alert=True); return
+                for table in reversed(Base.metadata.sorted_tables):
+                    if table.name in preserved: continue
+                    clauses=[table.c[name]==uid for name in player_columns if name in table.c]
+                    if clauses: await s.execute(delete(table).where(or_(*clauses)))
+                await s.execute(delete(User).where(User.id==uid))
+                await audit(s,c.from_user.id,'delete_player',uid,'Полное удаление данных игрока из админ-панели')
+                await s.commit()
+        except Exception as e:
+            print(f'Ошибка удаления игрока {uid}: {e}')
+            await c.answer('Ошибка удаления. Транзакция отменена.',show_alert=True); return
+        await c.message.edit_text(f'🗑 Все данные игрока {uid} удалены.'); await c.answer('Удалено.')
+
     @dp.message(Command('canceladmin'))
     async def cancel_admin_wizard(m):
         if not admin(m.from_user.id): return
@@ -3132,11 +3182,67 @@ async def main():
                     state['step']='amount'
                     await m.answer('Шаг 2 из 2. Сколько уровней Battle Pass начислить? Каждый следующий уровень требует больше XP.')
                 elif kind=='ban':
+                    state['step']='reason'
+                    await m.answer('Шаг 2 из 3. Укажите причину блокировки (до 500 символов).')
+                elif kind=='banloot':
                     async with Session() as s:
-                        target=await s.get(User,uid); target.is_banned=True
-                        await audit(s,m.from_user.id,'ban',uid); await s.commit()
+                        target=await s.get(User,uid)
+                        if not target.is_banned:
+                            await m.answer('Игрок не заблокирован. Раздача доступна только для забаненного аккаунта.'); return
+                        recipients=(await s.scalars(select(User).where(User.id!=uid,User.is_banned.is_(False)))).all()
+                        if not recipients:
+                            await m.answer('Нет доступных игроков для раздачи.'); return
+                        cards=(await s.scalars(select(OwnedCard).where(OwnedCard.user_id==uid))).all()
+                        card_recipients=[]
+                        for owned in cards:
+                            receiver=random.choice(recipients); owned.user_id=receiver.id; owned.slot=''; owned.locked=False
+                            card_recipients.append(receiver.id)
+                        coins,gems=target.coins,target.gems
+                        currency_recipient=None
+                        if coins or gems:
+                            receiver=random.choice(recipients); receiver.coins+=coins; receiver.gems+=gems; currency_recipient=receiver.id
+                        target.coins=0; target.gems=0
+                        await audit(s,m.from_user.id,'ban_loot_distribute',uid,f'cards={len(cards)};coins={coins};gems={gems};currency_recipient={currency_recipient};card_recipients={card_recipients}')
+                        await s.commit()
                     admin_steps.pop(m.from_user.id,None)
-                    await m.answer(f'🚫 Игрок {uid} заблокирован.',reply_markup=admin_keyboard())
+                    await m.answer(f'🎲 Имущество игрока {uid} распределено случайным образом.\n🃏 Карточек: {len(cards)}\n🪙 Монет: {coins}\n💎 Алмазов: {gems}\nПолучатель валюты: {currency_recipient or "не было"}.',reply_markup=admin_keyboard())
+                elif kind=='deleteuser':
+                    kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить ВСЕ данные',callback_data=f'admdelete:confirm:{uid}'); kb.button(text='❌ Отмена',callback_data='admdelete:cancel'); kb.adjust(1)
+                    admin_steps.pop(m.from_user.id,None)
+                    await m.answer(f'⚠️ Подтвердите полное удаление игрока {uid}. Будут удалены его аккаунт, карточки, валюта, матчи, история, прогресс и связанные записи. Операция необратима.',reply_markup=kb.as_markup())
+            elif kind=='ban' and step=='reason':
+                reason=m.text.strip()
+                if not reason or len(reason)>500:
+                    await m.answer('Причина должна содержать от 1 до 500 символов.'); return
+                state['reason']=reason; state['step']='duration'
+                await m.answer('Шаг 3 из 3. Срок бана: например 30м, 12ч, 7д или «навсегда».')
+            elif kind=='ban' and step=='duration':
+                raw=m.text.strip().lower()
+                if raw in ('навсегда','навечно','постоянно','перманентно'):
+                    until=None; duration_label='бессрочно'
+                else:
+                    import re
+                    match=re.fullmatch(r'(\\d+)(м|мин|ч|д|дн)',raw)
+                    if not match:
+                        await m.answer('Формат срока: 30м, 12ч, 7д или «навсегда».'); return
+                    amount=int(match.group(1)); unit=match.group(2)
+                    minutes=amount*{'м':1,'мин':1,'ч':60,'д':1440,'дн':1440}[unit]
+                    if minutes<1 or minutes>525600:
+                        await m.answer('Срок должен быть от 1 минуты до 365 дней.'); return
+                    until=now()+timedelta(minutes=minutes); duration_label=raw
+                uid=state['uid']; reason=state['reason']
+                async with Session() as s:
+                    target=await s.get(User,uid)
+                    if not target:
+                        await m.answer('Игрок не найден.'); admin_steps.pop(m.from_user.id,None); return
+                    target.is_banned=True; target.ban_reason=reason; target.ban_until=until
+                    await audit(s,m.from_user.id,'ban',uid,f'{reason}; until={until.isoformat() if until else "permanent"}')
+                    await s.commit()
+                admin_steps.pop(m.from_user.id,None)
+                try: await m.bot.send_message(uid,f'🚫 Ваш аккаунт заблокирован.\\nПричина: {html.escape(reason)}\\nСрок: {duration_label}.',parse_mode='HTML')
+                except Exception: pass
+                await m.answer(f'🚫 Игрок {uid} заблокирован. Причина: {reason}. Срок: {duration_label}.',reply_markup=admin_keyboard())
+                return
             elif step=='amount':
                 amount=int(m.text.strip())
                 if amount==0: raise ValueError()
