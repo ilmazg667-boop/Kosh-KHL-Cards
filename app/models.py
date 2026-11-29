@@ -23,6 +23,8 @@ class User(Base):
     games: Mapped[int] = mapped_column(Integer, default=0)
     daily_claimed: Mapped[str] = mapped_column(String(10), default='')
     is_banned: Mapped[bool] = mapped_column(Boolean, default=False)
+    ban_reason: Mapped[str] = mapped_column(String(500), default='')
+    ban_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (CheckConstraint('coins >= 0'), CheckConstraint('gems >= 0'))
 
