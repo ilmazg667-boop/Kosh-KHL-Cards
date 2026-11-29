@@ -35,7 +35,7 @@ def keyboard():
         ('🏆 Топы','tops'),('🎁 Ежедневная награда','daily'),
         ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
-        ('👤 Профиль','profile'),('🎟 Промокоды','promo'),
+        ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
@@ -2365,6 +2365,72 @@ async def main():
             except ValueError as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
 
+    ACHIEVEMENTS = [
+        ('first_match','🏒 Первый матч','Сыграть первый матч','games',1,1000,2),
+        ('games_10','🏒 Начинающий хоккеист','Сыграть 10 матчей','games',10,3000,5),
+        ('games_50','🏒 Ветеран льда','Сыграть 50 матчей','games',50,10000,12),
+        ('games_100','🏒 Легенда арены','Сыграть 100 матчей','games',100,25000,25),
+        ('first_win','🥇 Первая победа','Одержать первую победу','wins',1,1500,3),
+        ('wins_10','🥇 Победная серия','Одержать 10 побед','wins',10,7000,10),
+        ('wins_50','🏆 Чемпион','Одержать 50 побед','wins',50,20000,20),
+        ('rating_1000','⭐ Признание','Достичь рейтинга 1000','rating',1000,5000,8),
+        ('rating_3000','👑 Суперзвезда','Достичь рейтинга 3000','rating',3000,20000,25),
+        ('cards_10','🃏 Коллекционер','Собрать 10 карточек','cards',10,3000,5),
+        ('cards_30','🃏 Большая коллекция','Собрать 30 карточек','cards',30,10000,12),
+        ('cards_60','💎 Хранитель коллекции','Собрать 60 карточек','cards',60,25000,25),
+    ]
+
+    async def achievements(m):
+        async with Session() as s:
+            try: u=await active_user(s,m.from_user)
+            except ValueError as e: await m.answer(str(e)); return
+            owned_count=await s.scalar(select(func.count(OwnedCard.id)).where(OwnedCard.user_id==u.id)) or 0
+            stats={'games':int(u.games or 0),'wins':int(u.wins or 0),'rating':int(u.rating or 0),'cards':int(owned_count)}
+            lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━','Выполняйте игровые цели и забирайте награды. Каждую награду можно получить только один раз.']
+            kb=InlineKeyboardBuilder()
+            completed=0
+            for key,title,description,stat,goal,coins,gems in ACHIEVEMENTS:
+                q=await s.scalar(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.quest_key=='achievement_'+key,QuestProgress.period_key=='all'))
+                value=min(goal,stats[stat]); claimed=bool(q and q.claimed)
+                if claimed: completed+=1
+                status='🎁 Награда получена' if claimed else ('✅ Выполнено — заберите награду' if value>=goal else '🔄 В процессе')
+                lines.append(f'\n{title}\n{description}: <b>{value}/{goal}</b>\nНаграда: {coins:,} 🪙 · {gems} 💎\n{status}'.replace(',',' '))
+                if value>=goal and not claimed:
+                    kb.button(text=f'🎁 Забрать: {title}',callback_data=f'achievementclaim:{key}')
+            lines.insert(3,f'Получено: <b>{completed}/{len(ACHIEVEMENTS)}</b>')
+            kb.button(text='🔄 Обновить',callback_data='player:achievements')
+            kb.adjust(1)
+            await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data.startswith('achievementclaim:'))
+    async def achievement_claim(c:CallbackQuery):
+        key=c.data.split(':',1)[1]
+        item=next((x for x in ACHIEVEMENTS if x[0]==key),None)
+        if not item:
+            await c.answer('Достижение не найдено.',show_alert=True); return
+        _,title,description,stat,goal,coins,gems=item
+        async with Session() as s:
+            try:
+                u=await active_user(s,c.from_user)
+                u=await s.scalar(select(User).where(User.id==c.from_user.id).with_for_update())
+                owned_count=await s.scalar(select(func.count(OwnedCard.id)).where(OwnedCard.user_id==u.id)) or 0
+                current={'games':int(u.games or 0),'wins':int(u.wins or 0),'rating':int(u.rating or 0),'cards':int(owned_count)}[stat]
+                if current<goal:
+                    await c.answer('Достижение ещё не выполнено.',show_alert=True); return
+                q=await s.scalar(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.quest_key=='achievement_'+key,QuestProgress.period_key=='all').with_for_update())
+                if q and q.claimed:
+                    await c.answer('Награда уже получена.',show_alert=True); return
+                if not q:
+                    q=QuestProgress(user_id=u.id,quest_key='achievement_'+key,period_key='all',progress=goal,claimed=False)
+                    s.add(q)
+                q.claimed=True
+                u.coins+=coins; u.gems+=gems
+                await s.commit()
+            except ValueError as e:
+                await c.answer(str(e),show_alert=True); return
+        await c.answer('Награда получена!')
+        await c.message.answer(f'🏅 <b>{title}</b>\n\n🎉 Вы получили {coins:,} 🪙 и {gems} 💎!'.replace(',',' '),parse_mode='HTML')
+
     @dp.message(Command('daily'))
     @dp.message(F.text=='🎁 Ежедневная награда')
     async def daily(m):
@@ -4590,7 +4656,7 @@ async def main():
             'team':team,'play':play,'matches':matches,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
             'daily':daily,'tournament':tournament,'clans':clan,'battlepass':battlepass,
-            'profile':profile,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
+            'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
         handler=handlers.get(action)
         if not handler and action!='home':
