@@ -36,3 +36,7 @@
 ### Next
 
 Run the auction integration suite in a project environment after `pip install -r requirements.txt`, then add concurrency tests using PostgreSQL for simultaneous bids/settlement.
+
+## 2026-11-29 — Daily reward message formatting
+
+- Fixed escaped newline sequences in the daily reward notification so Telegram displays proper line breaks between the reward title, currency amounts, jackpot message, and closing text.
