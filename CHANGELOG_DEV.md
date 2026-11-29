@@ -1,3 +1,9 @@
+## 2026-11-29 — Daily reward variety
+
+- Reworked the daily reward into four randomly selected bundles: Full Wallet (1,200–2,200 coins and 1–2 crystals), Crystal Reserve (500–1,000 coins and 4–7 crystals), Daily Contract (2,200–3,400 coins), and Daily Jackpot (3,000–5,000 coins and 5–10 crystals).
+- Set bundle odds to 42%, 28%, 22%, and 8%, respectively; the jackpot now has a distinct celebration message.
+- Updated the daily reward notification to show the bundle name and exact rewards. The once-per-day claim restriction remains in place.
+
 ## 2026-11-29 — Public leaderboards
 
 - Added a dedicated 🏆 Топы section to the main menu with separate top-15 lists for clans, coins, crystals, and player rating.
