@@ -684,11 +684,15 @@ async def main():
         async with Session() as s:
             try: await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
-            rows=(await s.scalars(select(ReferralInvite).where(ReferralInvite.inviter_id==c.from_user.id))).all()
-            total=len(rows); completed=sum(1 for row in rows if row.reward_claimed)
-            pending=sum(1 for row in rows if not row.reward_claimed)
-            bot_info=await c.bot.get_me()
-            link=f'https://t.me/{bot_info.username}?start=ref_{c.from_user.id}'
+            total=await s.scalar(select(func.count(ReferralInvite.invitee_id)).where(ReferralInvite.inviter_id==c.from_user.id)) or 0
+            completed=await s.scalar(select(func.count(ReferralInvite.invitee_id)).where(ReferralInvite.inviter_id==c.from_user.id,ReferralInvite.reward_claimed.is_(True))) or 0
+            pending=total-completed
+            bot_username=getattr(c.bot,'_cached_username',None)
+            if not bot_username:
+                bot_info=await c.bot.get_me()
+                bot_username=bot_info.username
+                c.bot._cached_username=bot_username
+            link=f'https://t.me/{bot_username}?start=ref_{c.from_user.id}'
             text_value=(f'🏒 <b>Реферальная программа Kosh KHL Cards</b>\n\n'
                 f'🔗 Ваша ссылка:\n<code>{link}</code>\n\n'
                 f'👥 Приглашено игроков: <b>{total}</b>\n'
@@ -723,12 +727,10 @@ async def main():
                 oc.slot=''; await s.commit()
                 await send_team_art(c.message,s,c.from_user.id,bot=c.bot,replace_message=True,team_name=u.team_name)
             elif action=='choose':
-                cards=(await s.scalars(select(OwnedCard).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False)).order_by(OwnedCard.id.desc()).limit(100))).all()
+                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos).order_by(OwnedCard.id.desc()).limit(100))).all()
                 kb=InlineKeyboardBuilder(); count=0
-                for oc in cards:
-                    card=await s.get(Card,oc.card_id)
-                    if card and card.position==pos:
-                        kb.button(text=f'{card.player_name} · {card.ovr} OVR'+(f' · сейчас {oc.slot}' if oc.slot else ''),callback_data=f'teamequip:{oc.id}:{pos}'); count+=1
+                for oc,card in rows:
+                    kb.button(text=f'{card.player_name} · {card.ovr} OVR'+(f' · сейчас {oc.slot}' if oc.slot else ''),callback_data=f'teamequip:{oc.id}:{pos}'); count+=1
                 kb.button(text='⬅️ Назад к команде',callback_data='player:team'); kb.adjust(1)
                 prompt=f'Выберите карточку на позицию {pos}:' if count else f'Нет доступных карточек на позицию {pos}. Откройте паки или снимите блокировку с карточки.'
                 try:
@@ -793,18 +795,16 @@ async def main():
             if league: conditions.append(Card.league==league)
             if position: conditions.append(Card.position==position)
             if rarity: conditions.append(Card.rarity==rarity)
-            query=select(OwnedCard).join(Card,Card.id==OwnedCard.card_id).where(*conditions)
+            query=select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(*conditions)
             total=await s.scalar(select(func.count(OwnedCard.id)).join(Card,Card.id==OwnedCard.card_id).where(*conditions)) or 0
-            cards=(await s.scalars(query.order_by(OwnedCard.id.desc()).offset(page*8).limit(8))).all()
+            cards=(await s.execute(query.order_by(OwnedCard.id.desc()).offset(page*8).limit(8))).all()
             active=[]
             if league: active.append(f'лига: {league}')
             if position: active.append(f'позиция: {position}')
             if rarity: active.append(f'редкость: {rarity_label(rarity)}')
             lines=[f'🃏 МОИ КАРТОЧКИ · {", ".join(active) if active else "все карточки"} · стр. {page+1} · всего {total}']
             kb=InlineKeyboardBuilder()
-            for oc in cards:
-                card=await s.get(Card,oc.card_id)
-                if not card: continue
+            for oc,card in cards:
                 lines.append(f'\n{card.player_name} · {card.position} · {card.ovr} OVR · {rarity_label(card.rarity)}'+(f' · Состав: {oc.slot}' if oc.slot else '')+(' · 🔒 занята' if oc.locked else ''))
                 if not oc.locked: kb.button(text=f'🃏 {card.player_name} · {card.ovr}',callback_data=f'cardmenu:{oc.id}')
             kb.button(text='🔎 Фильтр',callback_data='collection:filter')
