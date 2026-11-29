@@ -2499,55 +2499,84 @@ async def main():
             kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🚫 <b>УПРАВЛЕНИЕ БАНАМИ</b>\n\nВыберите действие. Здесь собраны блокировка, список забаненных, раздача их имущества и удаление игровых данных.',reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='giveaways':
+            if len(action)>2 and action[2]=='detail':
+                giveaway_id=action[3] if len(action)>3 else ''
+                async with Session() as s:
+                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
+                    if not item:
+                        await c.answer('Раздача не найдена.',show_alert=True); return
+                    try: data=json.loads(item.setting_value or '{}')
+                    except Exception: data={}
+                    participant_ids=list(dict.fromkeys(data.get('participants',[])))
+                    result=data.get('result') if isinstance(data.get('result'),dict) else {}
+                    all_ids=set(int(x) for x in participant_ids)
+                    all_ids.update(int(x) for x in result.get('card_wins',{}))
+                    all_ids.update(int(x) for x in result.get('currency_wins',{}))
+                    users=(await s.scalars(select(User).where(User.id.in_(all_ids)))).all() if all_ids else []
+                    user_names={u.id:(' '.join(x for x in (u.first_name,u.last_name) if x).strip() or (('@'+u.username) if u.username else str(u.id))) for u in users}
+                fmt=lambda value: format_msk(datetime.fromisoformat(value)) if value else '—'
+                status={'registration':'🟢 Регистрация идёт','drawing':'🟡 Распределение','finished':'✅ Завершена'}.get(data.get('status'),'—')
+                lines=['🎲 <b>ПОДРОБНОСТИ РАЗДАЧИ</b>',f'ID: <code>{html.escape(giveaway_id)}</code>',
+                    f'Статус: {status}',f'Начало: {fmt(data.get("started_at"))} МСК',
+                    f'Плановое окончание: {fmt(data.get("ends_at"))} МСК',
+                    f'Фактическое окончание: {fmt(data.get("finished_at"))} МСК',
+                    f'Зарегистрировано: <b>{len(participant_ids)}</b>',
+                    f'Забаненный игрок ID: <code>{data.get("banned_user_id","—")}</code>',
+                    f'Администратор ID: <code>{data.get("admin_id","—")}</code>']
+                if isinstance(data.get('result'),dict):
+                    lines += ['', '<b>ИТОГИ</b>',f'Карточек распределено: {result.get("cards",0)}',
+                        f'Монет: {result.get("coins",0)} 🪙',f'Алмазов: {result.get("gems",0)} 💎']
+                    card_wins=result.get('card_wins',{})
+                    if card_wins:
+                        lines += ['', '<b>КТО КАКИЕ КАРТОЧКИ ВЫИГРАЛ</b>']
+                        for uid,won_cards in card_wins.items():
+                            lines.append(f'\n👤 {html.escape(user_names.get(int(uid),str(uid)))} · ID <code>{uid}</code>')
+                            for card in won_cards:
+                                lines.append(f'  🃏 {html.escape(str(card.get("player_name","Карточка")))} · {html.escape(str(card.get("club","—")))} · {html.escape(str(card.get("position","—")))} · OVR {card.get("ovr","—")} · {html.escape(str(card.get("rarity","—")))}')
+                    currency_wins=result.get('currency_wins',{})
+                    if currency_wins:
+                        lines += ['', '<b>ПОЛУЧЕННАЯ ВАЛЮТА</b>']
+                        for uid,amounts in currency_wins.items():
+                            lines.append(f'👤 {html.escape(user_names.get(int(uid),str(uid)))} · ID <code>{uid}</code>: {html.escape(", ".join(map(str,amounts)))}')
+                elif data.get('result')=='no_participants':
+                    lines += ['', 'Участников не было — имущество осталось у владельца.']
+                kb=InlineKeyboardBuilder()
+                kb.button(text='⬅️ К списку раздач',callback_data='adm:giveaways')
+                kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer('\n'.join(lines)[:4000],reply_markup=kb.as_markup(),parse_mode='HTML')
+                return
             async with Session() as s:
+                rows=(await s.scalars(
+                    select(AppSetting).where(AppSetting.setting_key.like('ban_loot_giveaway_history:%'))
+                    .order_by(desc(AppSetting.updated_at)).limit(20)
+                )).all()
                 current_setting=await s.get(AppSetting,'ban_loot_giveaway')
                 current={}
                 if current_setting and current_setting.setting_value:
                     try: current=json.loads(current_setting.setting_value)
                     except Exception: current={}
-                history=(await s.scalars(
-                    select(AppSetting).where(AppSetting.setting_key.like('ban_loot_giveaway_history:%'))
-                    .order_by(desc(AppSetting.updated_at)).limit(10)
-                )).all()
-            lines=['📊 <b>РАЗДАЧИ ИМУЩЕСТВА</b>']
-            if current:
-                participants=len(set(current.get('participants',[])))
-                started=current.get('started_at')
-                ends=current.get('ends_at')
-                finished=current.get('finished_at')
-                fmt=lambda value: format_msk(datetime.fromisoformat(value)) if value else '—'
-                status={'registration':'🟢 Регистрация идёт','drawing':'🟡 Распределение','finished':'✅ Завершена'}.get(current.get('status'),'—')
-                lines += ['', '<b>Последняя раздача / текущая</b>',f'Статус: {status}',
-                    f'Начало: {fmt(started)} МСК',f'Плановое окончание: {fmt(ends)} МСК',
-                    f'Фактическое завершение: {fmt(finished)} МСК',
-                    f'Зарегистрировано: <b>{participants}</b>',
-                    f'Игрок ID: <code>{current.get("banned_user_id","—")}</code>',
-                    f'Администратор ID: <code>{current.get("admin_id","—")}</code>']
-                result=current.get('result')
-                if isinstance(result,dict):
-                    lines += [f'Выдано карточек: {result.get("cards",0)}',
-                        f'Выдано монет: {result.get("coins",0)} 🪙',
-                        f'Выдано алмазов: {result.get("gems",0)} 💎']
-                elif result=='no_participants':
-                    lines.append('Итог: участников не было, имущество осталось у владельца.')
-            else:
-                lines += ['', 'Раздач пока не было.']
-            if history:
-                lines += ['', '<b>Предыдущие раздачи</b>']
-                for item in history:
-                    try: data=json.loads(item.setting_value or '{}')
-                    except Exception: continue
-                    if data.get('giveaway_id')==current.get('giveaway_id'): continue
-                    result=data.get('result') if isinstance(data.get('result'),dict) else {}
-                    started=data.get('started_at')
-                    finished=data.get('finished_at')
-                    lines.append(
-                        f'\n• {format_msk(datetime.fromisoformat(started)) if started else "—"} — '
-                        f'{len(set(data.get("participants",[])))} участн. · '
-                        f'{result.get("cards",0)} карт. · {result.get("coins",0)} 🪙 · {result.get("gems",0)} 💎'
-                        f'\n  Завершена: {format_msk(datetime.fromisoformat(finished)) if finished else "не завершена"} МСК'
-                    )
-            await c.message.answer('\n'.join(lines)[:4000],reply_markup=admin_back_keyboard(),parse_mode='HTML')
+            entries=[]
+            for item in rows:
+                try: data=json.loads(item.setting_value or '{}')
+                except Exception: continue
+                if data.get('giveaway_id'): entries.append(data)
+            if current.get('giveaway_id') and all(x.get('giveaway_id')!=current.get('giveaway_id') for x in entries):
+                entries.insert(0,current)
+            kb=InlineKeyboardBuilder()
+            lines=['📊 <b>ИСТОРИЯ РАЗДАЧ</b>','Выберите раздачу, чтобы открыть подробную информацию:']
+            for data in entries[:20]:
+                gid=str(data.get('giveaway_id'))
+                started=data.get('started_at')
+                date_label=format_msk(datetime.fromisoformat(started)) if started else 'Дата неизвестна'
+                result=data.get('result') if isinstance(data.get('result'),dict) else {}
+                count=len(set(data.get('participants',[])))
+                status='🟢' if data.get('status')=='registration' else ('✅' if data.get('status')=='finished' else '🟡')
+                lines.append(f'\n{status} {date_label} · {count} участн. · {result.get("cards",0)} карт.')
+                kb.button(text=f'{status} {date_label} · {count} уч.',callback_data=f'adm:giveaways:detail:{gid}')
+            if not entries:
+                lines += ['', 'Раздач пока нет.']
+            kb.button(text='⬅️ В управление банами',callback_data='adm:bans'); kb.adjust(1)
+            await c.message.answer('\n'.join(lines)[:3900],reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='banned':
             async with Session() as s:
                 users=(await s.scalars(select(User).where(User.is_banned.is_(True)).order_by(User.id))).all()
