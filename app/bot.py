@@ -2446,35 +2446,33 @@ async def main():
             if mode=='cat':
                 if value not in ACHIEVEMENT_GROUPS:
                     await c.answer('Категория не найдена.',show_alert=True); return
-                group_title,group_desc=ACHIEVEMENT_GROUPS[value]
                 items=[a for a in ACHIEVEMENTS if a[7]==value]
-                done=sum(1 for a in items if stats[a[3]]>=a[4])
-                kb=InlineKeyboardBuilder()
-                lines=[f'<b>{group_title.upper()}</b>',group_desc,'']
-                for item in items:
-                    key,title,description,stat,goal,coins,gems,_=item
-                    current=min(goal,stats[stat]); pct=min(100,int(current/goal*100))
-                    lines.append(f'{title} — {pct}%')
-                    kb.button(text=f'{"✅" if current>=goal else "🔒"} {title}',callback_data=f'achievementnav:page:{key}')
-                lines.append(f'\n<b>Выполнено: {done} из {len(items)}</b>')
-                kb.button(text='⬅️ Все категории',callback_data='player:achievements')
-                kb.adjust(1)
-                await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
-            elif mode=='page':
+                if not items:
+                    await c.answer('В этой категории пока нет достижений.',show_alert=True); return
+                # Open the first achievement immediately; players browse the rest with arrows.
+                value=items[0][0]
+                mode='page'
+            if mode=='page':
                 item=next((a for a in ACHIEVEMENTS if a[0]==value),None)
                 if not item:
                     await c.answer('Достижение не найдено.',show_alert=True); return
                 key,title,description,stat,goal,coins,gems,group=item
+                items=[a for a in ACHIEVEMENTS if a[7]==group]
+                index=next(i for i,a in enumerate(items) if a[0]==key)
                 current=min(goal,stats[stat]); pct=min(100,int(current/goal*100))
                 bar='🟩'*(pct//10)+'⬜'*(10-pct//10)
                 global_counts=await achievement_global_counts(s)
                 q=await s.scalar(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.quest_key=='achievement_'+key,QuestProgress.period_key=='all'))
                 claimed=bool(q and q.claimed)
-                lines=[f'<b>{title}</b>','━━━━━━━━━━━━━━',description,f'\n{bar}',f'<b>{pct}%</b> · {current}/{goal}',f'👥 Выполнили игроки: <b>{global_counts.get(key,0)}</b>',f'🎁 Награда: <b>{coins:,}</b> 🪙 · <b>{gems}</b> 💎'.replace(',',' '),('✅ Награда уже получена' if claimed else ('🎉 Цель выполнена! Заберите награду.' if current>=goal else '🔒 Продолжайте играть!'))]
+                group_title=ACHIEVEMENT_GROUPS[group][0]
+                lines=[f'<b>{group_title} · {index+1}/{len(items)}</b>',f'<b>{title}</b>','━━━━━━━━━━━━━━',description,f'\n{bar}',f'<b>{pct}%</b> · {current}/{goal}',f'👥 Выполнили игроки: <b>{global_counts.get(key,0)}</b>',f'🎁 Награда: <b>{coins:,}</b> 🪙 · <b>{gems}</b> 💎'.replace(',',' '),('✅ Награда уже получена' if claimed else ('🎉 Цель выполнена! Заберите награду.' if current>=goal else '🔒 Продолжайте играть!'))]
                 kb=InlineKeyboardBuilder()
                 if current>=goal and not claimed: kb.button(text='🎁 Забрать награду',callback_data=f'achievementclaim:{key}')
-                kb.button(text='⬅️ К достижениям группы',callback_data=f'achievementnav:cat:{group}')
-                kb.button(text='🏅 Все достижения',callback_data='player:achievements')
+                nav=[]
+                if index>0: nav.append(InlineKeyboardButton(text='⬅️ Предыдущее',callback_data=f'achievementnav:page:{items[index-1][0]}'))
+                if index<len(items)-1: nav.append(InlineKeyboardButton(text='Следующее ➡️',callback_data=f'achievementnav:page:{items[index+1][0]}'))
+                if nav: kb.row(*nav)
+                kb.button(text='📂 К категориям',callback_data='player:achievements')
                 kb.adjust(1)
                 await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
             else:
