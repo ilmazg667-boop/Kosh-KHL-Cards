@@ -2409,7 +2409,7 @@ async def main():
         async with Session() as s:
             try: await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-        await m.answer('🏆 <b>ТОПЫ ИГРОКОВ И КЛАНОВ</b>\\nВыберите рейтинг:',parse_mode='HTML',reply_markup=tops_keyboard())
+        await m.answer('🏆 <b>ТОПЫ ИГРОКОВ И КЛАНОВ</b>\nВыберите рейтинг:',parse_mode='HTML',reply_markup=tops_keyboard())
 
     @dp.callback_query(F.data.startswith('tops:'))
     async def tops_category(c:CallbackQuery):
@@ -2438,7 +2438,7 @@ async def main():
             else:
                 await c.answer('Неизвестный рейтинг.',show_alert=True); return
             if len(lines)<=3: lines.append('Пока здесь нет участников.')
-            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=tops_keyboard())
+            await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=tops_keyboard())
         await c.answer()
 
     @dp.message(Command('season'))
