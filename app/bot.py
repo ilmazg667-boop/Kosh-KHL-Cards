@@ -2812,10 +2812,15 @@ async def main():
                 state['data']['current_prize_type']=prize_type
                 state['step']='place_prize_value'
                 place=state['data'].get('current_place',1)
-                prompts={'card':'Введите ID карточки из каталога.',
+                prompts={'card':'Выберите карточку по лиге, команде и игроку.',
                          'coins':'Введите количество монет.',
                          'gems':'Введите количество кристаллов.'}
-                await c.message.answer(f"🎁 <b>Награда за {place} место</b>\n{prompts[prize_type]}\nДля отмены: /canceladmin",parse_mode='HTML')
+                if prize_type=='card':
+                    state['step']='cards'
+                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+                    await c.message.answer(f"🎁 <b>Награда за {place} место</b>\nВыберите категорию карточки:\nДля отмены: /canceladmin",parse_mode='HTML',reply_markup=kb.as_markup())
+                else:
+                    await c.message.answer(f"🎁 <b>Награда за {place} место</b>\n{prompts[prize_type]}\nДля отмены: /canceladmin",parse_mode='HTML')
             elif len(action)>2 and action[2]=='history':
                 async with Session() as s:
                     rows=(await s.scalars(select(AppSetting).where(
@@ -3465,7 +3470,7 @@ async def main():
         if not admin(c.from_user.id):
             await c.answer('Нет доступа.',show_alert=True); return
         state=admin_steps.get(c.from_user.id)
-        if not state or state.get('kind') not in ('givecard','promo') or (state.get('kind')=='promo' and state.get('step') not in ('cards','league','team','player','exclusive_player','retired_player','nfa_player')):
+        if not state or state.get('kind') not in ('givecard','promo','contest_create') or (state.get('kind') in ('promo','contest_create') and state.get('step') not in ('cards','league','team','player','exclusive_player','retired_player','nfa_player')):
             await c.answer('Начните выбор карточек заново из админ-меню.',show_alert=True); return
         parts=c.data.split(':')
         action=parts[1] if len(parts)>1 else ''
@@ -3556,12 +3561,28 @@ async def main():
                     ids=state['data'].setdefault('card_ids',[])
                     if card.id in ids: await c.answer('Эта карточка уже выбрана. Выберите другую.',show_alert=True); return
                     ids.append(card.id)
+                elif state.get('kind')=='contest_create':
+                    pass
                 else:
                     s.add(OwnedCard(user_id=target.id,card_id=card.id,slot=''))
                     await audit(s,c.from_user.id,'givecard',target.id,str(card.id)); await s.commit()
                 target_id=target.id if target else None; player_name=card.player_name; card_id=card.id; ovr=card.ovr
                 card_details='\n'.join([f'📍 Позиция: {card.position}']+([f'🏒 Команда: {card.club}'] if card.league not in ('Завершил карьеру','Завершили карьеру') else [])+[f'🏆 Лига: {card.league}',f'🏷️ Редкость: {rarity_label(card.rarity)}',f'🌍 Страна: {card.country}']+([f'📅 Сезон: {card.season}'] if card.season else []))
-            if state.get('kind')=='promo':
+            if state.get('kind')=='contest_create':
+                data=state.setdefault('data',{})
+                place=int(data.get('current_place',1))
+                prize={'place':place,'type':'card','card_id':card_id,'label':f'🃏 {player_name} · {ovr} OVR'}
+                data.setdefault('prizes',[]).append(prize)
+                if place<int(data.get('places',1)):
+                    data['current_place']=place+1
+                    state['step']='place_prize_type'
+                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
+                    await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\\n\\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
+                else:
+                    state['step']='duration'
+                    prize_lines='\\n'.join(f"{p['place']} место — {html.escape(p['label'])}" for p in data['prizes'])
+                    await c.message.answer(f'✅ Все призы настроены:\\n{prize_lines}\\n\\n⏳ Теперь укажите длительность конкурса: например 30м, 2ч, 3д или 1д12ч.',parse_mode='HTML')
+            elif state.get('kind')=='promo':
                 if len(state['data']['card_ids'])<state['data']['cards_count']:
                     state.update(step='cards',league='',club='')
                     kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
@@ -3588,12 +3609,28 @@ async def main():
                     ids=state['data'].setdefault('card_ids',[])
                     if card.id in ids: await c.answer('Эта карточка уже выбрана. Выберите другую.',show_alert=True); return
                     ids.append(card.id)
+                elif state.get('kind')=='contest_create':
+                    pass
                 else:
                     s.add(OwnedCard(user_id=target.id,card_id=card.id,slot=''))
                     await audit(s,c.from_user.id,'givecard',target.id,str(card.id)); await s.commit()
                 target_id=target.id if target else None; player_name=card.player_name; card_id=card.id; ovr=card.ovr
                 card_details='\n'.join([f'📍 Позиция: {card.position}',f'🏒 Команда: {card.club}',f'🏆 Лига: {card.league}',f'🏷️ Редкость: {rarity_label(card.rarity)}',f'🌍 Страна: {card.country}']+([f'📅 Сезон: {card.season}'] if card.season else []))
-            if state.get('kind')=='promo':
+            if state.get('kind')=='contest_create':
+                data=state.setdefault('data',{})
+                place=int(data.get('current_place',1))
+                prize={'place':place,'type':'card','card_id':card_id,'label':f'🃏 {player_name} · {ovr} OVR'}
+                data.setdefault('prizes',[]).append(prize)
+                if place<int(data.get('places',1)):
+                    data['current_place']=place+1
+                    state['step']='place_prize_type'
+                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
+                    await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\\n\\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
+                else:
+                    state['step']='duration'
+                    prize_lines='\\n'.join(f"{p['place']} место — {html.escape(p['label'])}" for p in data['prizes'])
+                    await c.message.answer(f'✅ Все призы настроены:\\n{prize_lines}\\n\\n⏳ Теперь укажите длительность конкурса: например 30м, 2ч, 3д или 1д12ч.',parse_mode='HTML')
+            elif state.get('kind')=='promo':
                 if len(state['data']['card_ids'])<state['data']['cards_count']:
                     state.update(step='cards',league='',club='')
                     kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
