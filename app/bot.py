@@ -3429,8 +3429,7 @@ async def main():
     async def contest_join(m:Message):
         async with Session() as s:
             active=(await s.scalars(select(AppSetting).where(
-                AppSetting.setting_key >= 'contest_history:',
-                AppSetting.setting_key < 'contest_history;'
+                AppSetting.setting_key.like('contest_history:%')
             ).order_by(desc(AppSetting.setting_key)).limit(50))).all()
             current=None
             for row in active:
