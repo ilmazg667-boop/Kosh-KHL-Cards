@@ -347,8 +347,8 @@ async def finish_match(match_id,bot):
         # Referral rewards are sent after the transaction commits; the claim flag prevents duplicate payouts.
         for reward in locals().get('referral_rewards',[]):
             try:
-                await send(bot,reward['inviter_id'],f"🎁 Реферальная награда!\\n10 000 🪙 · 25 💎 · бесплатный пак: {html.escape(reward['pack_card'])}",parse_mode='HTML')
-                await send(bot,reward['invitee_id'],f"🏒 Вы завершили 5 матчей по приглашению!\\nВаши 2 карточки OVR 75+: {', '.join(html.escape(name) for name in reward['new_cards'])}",parse_mode='HTML')
+                await send(bot,reward['inviter_id'],f"🎁 Реферальная награда!\n10 000 🪙 · 25 💎 · бесплатный пак: {html.escape(reward['pack_card'])}",parse_mode='HTML')
+                await send(bot,reward['invitee_id'],f"🏒 Вы завершили 5 матчей по приглашению!\nВаши 2 карточки OVR 75+: {', '.join(html.escape(name) for name in reward['new_cards'])}",parse_mode='HTML')
             except Exception:
                 logger.exception('Could not send referral reward notification')
         # Send results separately from settlement; failures are retried by the worker without re-awarding.
