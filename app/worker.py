@@ -362,14 +362,27 @@ async def finish_match(match_id,bot):
                 await send(bot,reward['invitee_id'],f"🏒 Вы завершили 5 матчей по приглашению!\nВаши 2 карточки OVR 75+: {', '.join(html.escape(name) for name in reward['new_cards'])}",parse_mode='HTML')
             except Exception:
                 logger.exception('Could not send referral reward notification')
-        # Send results separately from settlement; failures are retried by the worker without re-awarding.
+        # Claim the one-time result notification before sending. If delivery to one
+        # participant fails, the other participant must not receive the same result
+        # again on every worker poll.
+        claimed = await s.scalar(
+            select(Match).where(Match.id==match_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if not claimed or claimed.result_sent:
+            return
+        claimed.result_sent = True
+        await s.commit()
+
         home_ok = await send(bot,m.home_user_id,format_result(m,home,away,for_home=True),parse_mode='HTML')
         away_ok = True
         if away:
             away_ok = await send(bot,m.away_user_id,format_result(m,home,away,for_home=False),parse_mode='HTML')
-        if home_ok and away_ok:
-            m.result_sent = True
-            await s.commit()
+        logger.info(
+            'Match #%s result notification claimed once; home_delivered=%s away_delivered=%s',
+            match_id, home_ok, away_ok
+        )
 
 def format_result(m,home_user,away_user,for_home=True):
     own_goals=m.home_goals if for_home else m.away_goals
