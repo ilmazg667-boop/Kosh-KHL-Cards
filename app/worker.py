@@ -860,7 +860,7 @@ async def process_ban_loot_giveaway(bot):
 
 
 async def process_contests(bot):
-    """Close expired contests, grant the configured prize to random winners, and notify players."""
+    """Close expired contests, assign unique winners by place, and grant each place's reward."""
     completed=[]
     async with Session() as s:
         rows=(await s.scalars(select(AppSetting).where(
@@ -884,49 +884,58 @@ async def process_contests(bot):
                 User.id.in_(participant_ids),User.is_banned.is_(False)
             ).with_for_update())).all() if participant_ids else []
             eligible_ids=[u.id for u in eligible]
-            places=max(1,min(10,int(data.get('places',1))))
-            winner_ids=random.sample(eligible_ids,min(len(eligible_ids),places)) if eligible_ids else []
+            prizes=data.get('prizes') or [{
+                'place':1,'type':data.get('reward_type'),'amount':data.get('reward_amount'),
+                'card_id':data.get('reward_card_id'),'label':data.get('reward_label') or data.get('prize') or 'Приз'
+            }]
+            prizes=sorted(prizes,key=lambda p:int(p.get('place',1)))
+            winner_ids=random.sample(eligible_ids,min(len(eligible_ids),len(prizes))) if eligible_ids else []
             winners=[]
-            reward_type=data.get('reward_type')
-            reward_label=str(data.get('reward_label') or data.get('prize') or 'Приз')
+            reward_by_user={}
             for place,uid in enumerate(winner_ids,1):
+                prize=next((p for p in prizes if int(p.get('place',0))==place),None)
+                if prize is None:
+                    continue
                 user=next((u for u in eligible if u.id==uid),None)
                 if not user:
                     continue
+                reward_type=prize.get('type')
+                reward_label=str(prize.get('label') or 'Приз')
                 if reward_type=='coins':
-                    user.coins+=int(data.get('reward_amount') or 0)
+                    user.coins+=int(prize.get('amount') or 0)
                 elif reward_type=='gems':
-                    user.gems+=int(data.get('reward_amount') or 0)
+                    user.gems+=int(prize.get('amount') or 0)
                 elif reward_type=='card':
-                    card=await s.get(Card,int(data.get('reward_card_id') or 0))
+                    card=await s.get(Card,int(prize.get('card_id') or 0))
                     if card and card.active:
                         s.add(OwnedCard(user_id=uid,card_id=card.id,slot=''))
                     else:
                         reward_label='Карточка недоступна — обратитесь к администратору'
-                winners.append({'place':place,'user_id':uid})
+                winners.append({'place':place,'user_id':uid,'reward_label':reward_label})
+                reward_by_user[uid]=reward_label
             data['status']='finished'
             data['finished_at']=datetime.now(timezone.utc).isoformat()
             data['winners']=winners
             data['winner_count']=len(winners)
             data['eligible_participant_count']=len(eligible_ids)
             row.setting_value=json.dumps(data,ensure_ascii=False)
-            completed.append((data,participant_ids,reward_label))
+            completed.append((data,participant_ids,reward_by_user))
         if completed:
             await s.commit()
-    for data,participant_ids,reward_label in completed:
+    for data,participant_ids,reward_by_user in completed:
         winners={int(x['user_id']):int(x['place']) for x in data.get('winners',[])}
         for uid in participant_ids:
             if uid in winners:
+                label=reward_by_user.get(uid,'Приз')
                 message=(f"🏆 <b>Поздравляем! Вы заняли {winners[uid]} место в конкурсе!</b>\n"
-                         f"🎁 Ваш приз: {html.escape(reward_label)}\n"
+                         f"🎁 Ваш приз: {html.escape(label)}\n"
                          "Награда уже начислена в ваш аккаунт.")
             else:
                 message='🏁 Конкурс завершён. В этот раз вы не выиграли. Спасибо за участие!'
             await send(bot,uid,message,parse_mode='HTML')
-        winner_lines='\n'.join(f"{x['place']}. ID {x['user_id']}" for x in data.get('winners',[])) or 'Победителей нет — никто не участвовал.'
+        winner_lines='\n'.join(f"{x['place']}. ID {x['user_id']} — {html.escape(str(x.get('reward_label') or 'Приз'))}" for x in data.get('winners',[])) or 'Победителей нет — никто не участвовал.'
         await send(bot,int(data.get('admin_id') or 0),
-            f"🏁 Конкурс завершён.\nПриз: {html.escape(reward_label)}\n"
-            f"Участников: {len(participant_ids)}\nПобедители:\n{winner_lines}",parse_mode='HTML')
+            f"🏁 Конкурс завершён.\nУчастников: {len(participant_ids)}\nПобедители:\n{winner_lines}",parse_mode='HTML')
     if completed:
         logger.info('Finalized %s contests',len(completed))
 
