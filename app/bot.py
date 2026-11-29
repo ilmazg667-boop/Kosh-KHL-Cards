@@ -82,6 +82,7 @@ _LINEUP_STATS_CACHE = {}
 _TEAM_PLACEHOLDER_CACHE = {}
 _CARD_PLACEHOLDER_FILE_ID = None
 _CARD_PLACEHOLDER_LOADED = False
+_BOT_USERNAME_CACHE = None
 
 TELEGRAM_POST_URL='https://t.me/bullet_kings_forms/40'
 _TELEGRAM_POST_PHOTO_BYTES=None
@@ -687,11 +688,12 @@ async def main():
             total=await s.scalar(select(func.count(ReferralInvite.invitee_id)).where(ReferralInvite.inviter_id==c.from_user.id)) or 0
             completed=await s.scalar(select(func.count(ReferralInvite.invitee_id)).where(ReferralInvite.inviter_id==c.from_user.id,ReferralInvite.reward_claimed.is_(True))) or 0
             pending=total-completed
-            bot_username=getattr(c.bot,'_cached_username',None)
+            global _BOT_USERNAME_CACHE
+            bot_username=_BOT_USERNAME_CACHE
             if not bot_username:
                 bot_info=await c.bot.get_me()
                 bot_username=bot_info.username
-                c.bot._cached_username=bot_username
+                _BOT_USERNAME_CACHE=bot_username
             link=f'https://t.me/{bot_username}?start=ref_{c.from_user.id}'
             text_value=(f'🏒 <b>Реферальная программа Kosh KHL Cards</b>\n\n'
                 f'🔗 Ваша ссылка:\n<code>{link}</code>\n\n'
