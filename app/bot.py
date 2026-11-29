@@ -591,13 +591,21 @@ async def main():
         support_steps.pop(c.from_user.id,None)
         sender='Анонимный игрок' if anonymous else f'{c.from_user.full_name} · ID {c.from_user.id}'
         notice=f'📩 Новое сообщение #{item.id}\nТип: {labels[state["category"]]}\nОт: {sender}\n\n{state["body"]}'
+        delivered=0
         for admin_id in ADMIN_IDS:
             kb=InlineKeyboardBuilder()
             kb.button(text='📨 Открыть и ответить',callback_data=f'adm:message:{item.id}')
-            try: await c.bot.send_message(admin_id,notice,reply_markup=kb.as_markup())
-            except Exception: pass
-        await c.message.answer('✅ Сообщение отправлено администрации. Спасибо!')
-        await c.answer('Отправлено!')
+            try:
+                await c.bot.send_message(admin_id,notice,reply_markup=kb.as_markup())
+                delivered+=1
+            except Exception:
+                pass
+        if delivered:
+            await c.message.answer(f'✅ Сообщение сохранено и отправлено администрации. Уведомлений доставлено: {delivered}. Спасибо!')
+            await c.answer('Отправлено!')
+        else:
+            await c.message.answer('⚠️ Сообщение сохранено, но уведомление администрации не доставлено. Администраторы смогут найти его в /admin → Сообщения.')
+            await c.answer('Сохранено без уведомления.',show_alert=True)
 
     @dp.message(Command('id'))
     async def show_player_id(m:Message):
@@ -2711,7 +2719,7 @@ async def main():
             lines=[f'📩 СООБЩЕНИЯ ИГРОКОВ · новых: {unread}']
             kb=InlineKeyboardBuilder()
             for item in rows:
-                title={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение'}.get(item.category,item.category)
+                title={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение','bug':'Ошибка / баг'}.get(item.category,item.category)
                 who='анонимно' if item.anonymous else f'ID {item.user_id}'
                 lines.append(f'\n#{item.id} · {title} · {who} · {item.status}')
                 kb.button(text=f'Открыть #{item.id}',callback_data=f'adm:message:{item.id}')
@@ -2723,7 +2731,7 @@ async def main():
                 item=await s.get(SupportMessage,mid)
                 if not item:
                     await c.answer('Сообщение не найдено.',show_alert=True); return
-                title={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение'}.get(item.category,item.category)
+                title={'suggestion':'Предложение','complaint':'Жалоба','request':'Обращение','bug':'Ошибка / баг'}.get(item.category,item.category)
                 who='анонимно' if item.anonymous else f'{item.user_id}'
                 kb=InlineKeyboardBuilder()
                 kb.button(text='✍️ Ответить игроку',callback_data=f'adm:reply:{mid}')
