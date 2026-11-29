@@ -4924,6 +4924,24 @@ async def main():
             await c.bot.send_message(c.from_user.id,'Не удалось открыть раздел. Попробуйте ещё раз.')
 
 
+    GUESSPHOTO_REWARD=500
+
+    def guessphoto_hint_prices():
+        return {
+            'position': max(1, round(GUESSPHOTO_REWARD*0.02)),
+            'first_letter': max(1, round(GUESSPHOTO_REWARD*0.10)),
+            'club': max(1, round(GUESSPHOTO_REWARD*0.10)),
+        }
+
+    def guessphoto_hint_keyboard():
+        prices=guessphoto_hint_prices()
+        kb=InlineKeyboardBuilder()
+        kb.button(text=f'🏒 Позиция — {prices["position"]} 🪙',callback_data='gphint:position')
+        kb.button(text=f'🔤 Первая буква — {prices["first_letter"]} 🪙',callback_data='gphint:first_letter')
+        kb.button(text=f'🏆 Клуб — {prices["club"]} 🪙',callback_data='gphint:club')
+        kb.adjust(1)
+        return kb.as_markup()
+
     @dp.message(Command('guessphoto'))
     async def guessphoto_start(m:Message):
         if m.chat.type not in ('group','supergroup'):
@@ -4946,20 +4964,71 @@ async def main():
             s.add(GuessPhotoGroupSession(chat_id=m.chat.id,player_id=player.id,attempts_by_user={},started_by=m.from_user.id))
             await s.commit()
             photo_id=player.photo_file_id
-        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. Первый правильный ответ приносит 500 монет!')
+        prices=guessphoto_hint_prices()
+        await m.answer_photo(
+            photo=photo_id,
+            caption=('🏒 УГАДАЙ ХОККЕИСТА!\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. '
+                     f'Первый правильный ответ приносит {GUESSPHOTO_REWARD} монет!\n\n'
+                     f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.'),
+            reply_markup=guessphoto_hint_keyboard()
+        )
 
-    @dp.message(Command('guessphoto_skip'))
-    async def guessphoto_skip(m:Message):
-        if m.chat.type not in ('group','supergroup'):
-            await m.answer('Эта команда работает только в общем чате.'); return
+    @dp.callback_query(F.data.startswith('gphint:'))
+    async def guessphoto_hint_callback(c:CallbackQuery):
+        if not c.message or c.message.chat.type not in ('group','supergroup'):
+            await c.answer('Подсказки доступны только в групповом режиме.',show_alert=True); return
+        hint_key=c.data.split(':',1)[1]
+        prices=guessphoto_hint_prices()
+        if hint_key not in prices:
+            await c.answer('Неизвестная подсказка.',show_alert=True); return
         async with Session() as s:
-            game=await s.get(GuessPhotoGroupSession,m.chat.id)
+            game=await s.scalar(select(GuessPhotoGroupSession).where(
+                GuessPhotoGroupSession.chat_id==c.message.chat.id
+            ).with_for_update())
             if not game:
-                await m.answer('В этом чате сейчас нет активной загадки. Запустите /guessphoto.'); return
+                await c.answer('Эта загадка уже завершена.',show_alert=True); return
             player=await s.get(GuessPhotoPlayer,game.player_id)
-            await s.delete(game)
-            await s.commit()
-        await m.answer('⏭ Загадка пропущена. Правильный ответ: '+(player.player_name if player else 'неизвестен')+'. Новая общая загадка: /guessphoto')
+            user=await s.get(User,c.from_user.id)
+            if not player:
+                await c.answer('Загадка больше недоступна.',show_alert=True); return
+            if not user or user.is_banned:
+                await c.answer('Сначала зарегистрируйтесь через /start в личном чате с ботом.',show_alert=True); return
+            attempts=dict(game.attempts_by_user or {})
+            user_state=attempts.get(str(c.from_user.id),0)
+            if isinstance(user_state,dict):
+                purchased=list(user_state.get('hints',[]))
+            else:
+                user_state={'attempts':int(user_state or 0),'hints':[]}
+                purchased=[]
+            already_purchased=hint_key in purchased
+            price=prices[hint_key]
+            if not already_purchased and user.coins < price:
+                await c.answer(f'Недостаточно монет. Нужно {price} 🪙, у вас {user.coins} 🪙.',show_alert=True); return
+            card=None
+            if hint_key in ('position','club'):
+                card=await s.scalar(select(Card).where(
+                    func.lower(Card.player_name)==player.player_name.lower()
+                ).order_by(Card.active.desc(),Card.ovr.desc()).limit(1))
+                if not card:
+                    await c.answer('Для этого хоккеиста пока нет данных о позиции и клубе.',show_alert=True); return
+            if hint_key=='position':
+                hint_text=f'Позиция: {card.position}'
+            elif hint_key=='club':
+                hint_text=f'Клуб: {card.club}'
+            else:
+                first=next((ch for ch in player.player_name if ch.isalpha()),'—')
+                hint_text=f'Первая буква имени: {first.upper()}'
+            if not already_purchased:
+                user.coins-=price
+                s.add(EconomyLedger(user_id=user.id,currency='coins',amount=-price,
+                                    reason='guess_photo_hint_'+hint_key,reference_id=player.id))
+                purchased.append(hint_key)
+                user_state={'attempts':int(user_state.get('attempts',0)),'hints':purchased}
+                attempts[str(c.from_user.id)]=user_state
+                game.attempts_by_user=attempts
+                await s.commit()
+        prefix='Подсказка уже куплена ранее.\n' if already_purchased else f'Списано {price} 🪙.\n'
+        await c.answer(prefix+hint_text,show_alert=True)
 
     @dp.message(lambda m: m.chat.type in ('group','supergroup') and m.text and not m.text.startswith('/'))
     async def guessphoto_player_guess_handler(m:Message):
@@ -4976,19 +5045,24 @@ async def main():
             if not user or user.is_banned:
                 await m.answer('Для участия сначала зарегистрируйтесь в личном чате с ботом командой /start.'); return
             attempts=dict(game.attempts_by_user or {})
-            used=int(attempts.get(str(m.from_user.id),0))
+            user_state=attempts.get(str(m.from_user.id),0)
+            used=int(user_state.get('attempts',0)) if isinstance(user_state,dict) else int(user_state or 0)
             normalize=lambda value:' '.join(''.join(ch for ch in str(value or '').casefold() if ch.isalnum() or ch.isspace()).split())
             answer=normalize(m.text)
             expected=normalize(player.player_name)
             if answer==expected or (len(expected.split())>1 and expected.split()[-1]==answer):
-                user.coins+=500
-                s.add(EconomyLedger(user_id=user.id,currency='coins',amount=500,reason='guess_photo_correct',reference_id=player.id))
+                user.coins+=GUESSPHOTO_REWARD
+                s.add(EconomyLedger(user_id=user.id,currency='coins',amount=GUESSPHOTO_REWARD,reason='guess_photo_correct',reference_id=player.id))
                 await s.delete(game)
                 await s.commit()
-                await m.answer('🎉 Верно, '+html.escape(m.from_user.full_name)+'! Это '+html.escape(player.player_name)+'. Вам начислено 500 монет. Новую общую загадку можно начать командой /guessphoto.')
+                await m.answer('🎉 Верно, '+html.escape(m.from_user.full_name)+'! Это '+html.escape(player.player_name)+'. Вам начислено '+str(GUESSPHOTO_REWARD)+' монет. Новую общую загадку можно начать командой /guessphoto.')
                 return
             used+=1
-            attempts[str(m.from_user.id)]=used
+            if isinstance(user_state,dict):
+                user_state['attempts']=used
+                attempts[str(m.from_user.id)]=user_state
+            else:
+                attempts[str(m.from_user.id)]={'attempts':used,'hints':[]}
             game.attempts_by_user=attempts
             await s.commit()
             await m.answer('❌ Не угадали. Можете пробовать снова — количество попыток не ограничено! Общая загадка остаётся активной для остальных участников.')
