@@ -2688,6 +2688,47 @@ async def main():
         kb.button(text='⬅️ Назад в админ-меню',callback_data='adm:home')
         return kb.as_markup()
 
+    @dp.message(Command('guessphoto_add'))
+    async def guessphoto_add(m:Message):
+        if not admin(m.from_user.id): return
+        admin_steps[m.from_user.id]={'kind':'guessphoto_add','step':'name'}
+        await m.answer('Отправьте имя и фамилию хоккеиста текстом. Затем загрузите фотографию как фото. Для отмены: /canceladmin')
+
+    @dp.message(Command('guessphoto_on'))
+    async def guessphoto_on(m:Message):
+        if not admin(m.from_user.id): return
+        async with Session() as s:
+            count=await s.scalar(select(func.count(GuessPhotoPlayer.id)).where(GuessPhotoPlayer.active.is_(True))) or 0
+            if not count:
+                await m.answer('Сначала добавьте хотя бы одного игрока: /guessphoto_add.'); return
+            setting=await s.get(AppSetting,'guessphoto_enabled')
+            if setting: setting.setting_value='1'
+            else: s.add(AppSetting(setting_key='guessphoto_enabled',setting_value='1'))
+            await audit(s,m.from_user.id,'guessphoto_enabled',0,'on')
+            await s.commit()
+        await m.answer('Режим включён. Игроки могут начать командой /guessphoto.')
+
+    @dp.message(Command('guessphoto_off'))
+    async def guessphoto_off(m:Message):
+        if not admin(m.from_user.id): return
+        async with Session() as s:
+            setting=await s.get(AppSetting,'guessphoto_enabled')
+            if setting: setting.setting_value='0'
+            else: s.add(AppSetting(setting_key='guessphoto_enabled',setting_value='0'))
+            await audit(s,m.from_user.id,'guessphoto_enabled',0,'off')
+            await s.commit()
+        await m.answer('Режим выключен.')
+
+    @dp.message(Command('guessphoto_stats'))
+    async def guessphoto_stats(m:Message):
+        if not admin(m.from_user.id): return
+        async with Session() as s:
+            total=await s.scalar(select(func.count(GuessPhotoPlayer.id))) or 0
+            active=await s.scalar(select(func.count(GuessPhotoPlayer.id)).where(GuessPhotoPlayer.active.is_(True))) or 0
+            setting=await s.get(AppSetting,'guessphoto_enabled')
+            enabled=bool(setting and setting.setting_value=='1')
+        await m.answer('Загадок: '+str(total)+'\\nАктивных: '+str(active)+'\\nРежим: '+('включён' if enabled else 'выключен'))
+
     @dp.message(Command('admin'))
     async def admin_help(m):
         if not admin(m.from_user.id):
