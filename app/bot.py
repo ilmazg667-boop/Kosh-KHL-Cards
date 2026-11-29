@@ -3437,9 +3437,12 @@ async def main():
                     f'📝 Причина: {html.escape(reason)}\n'
                     '⏳ Срок бана: <b>бессрочно</b>'
                 )
-                try: await m.bot.send_message(uid,notice,parse_mode='HTML')
-                except Exception: pass
-                await m.answer(f'🚫 Игрок {uid} заблокирован. Причина: {reason}. Срок: {duration_label}.',reply_markup=admin_keyboard())
+                try:
+                    await m.bot.send_message(uid,notice,parse_mode='HTML')
+                    delivered=True
+                except Exception:
+                    delivered=False
+                await m.answer(f'🚫 Игрок {uid} заблокирован. Причина: {reason}. Срок: {duration_label}. Уведомление '+('отправлено игроку.' if delivered else 'не удалось доставить — игрок должен открыть бота.'),reply_markup=admin_keyboard())
                 return
             elif step=='amount':
                 amount=int(m.text.strip())
@@ -3711,8 +3714,22 @@ async def main():
         async with Session() as s:
             u=await s.get(User,uid)
             if not u: await m.answer('Игрок не найден.'); return
-            u.is_banned=True; await audit(s,m.from_user.id,'ban',uid); await s.commit()
-        await m.answer('Игрок заблокирован.')
+            u.is_banned=True
+            u.ban_reason=u.ban_reason or 'Решение администрации'
+            u.ban_until=None
+            reason=u.ban_reason
+            await audit(s,m.from_user.id,'ban',uid,reason); await s.commit()
+        admin_name=html.escape(m.from_user.full_name or 'Администратор')
+        admin_username='@'+html.escape(m.from_user.username) if m.from_user.username else 'не указан'
+        notice=('🚫 <b>Ваш аккаунт заблокирован</b>\\n\\n'
+                f'👮 Администратор: <b>{admin_name}</b> ({admin_username})\\n'
+                f'📝 Причина: {html.escape(reason)}\\n⏳ Срок: <b>бессрочно</b>')
+        try:
+            await m.bot.send_message(uid,notice,parse_mode='HTML')
+            delivered=True
+        except Exception:
+            delivered=False
+        await m.answer('🚫 Игрок заблокирован. Уведомление игроку '+('отправлено.' if delivered else 'не доставлено (игрок должен открыть бота).'))
 
     @dp.message(Command('banned'))
     async def banned_list(m):
@@ -3744,10 +3761,23 @@ async def main():
                 await c.answer('Игрок не найден.',show_alert=True); return
             if not u.is_banned:
                 await c.answer('Игрок уже разблокирован.',show_alert=True); return
+            old_reason=u.ban_reason or ''
             u.is_banned=False
-            await audit(s,c.from_user.id,'unban',uid)
+            u.ban_reason=''
+            u.ban_until=None
+            await audit(s,c.from_user.id,'unban',uid,old_reason)
             await s.commit()
-        await c.message.answer(f'🔓 Игрок {uid} разблокирован.')
+        admin_name=html.escape(c.from_user.full_name or 'Администратор')
+        admin_username='@'+html.escape(c.from_user.username) if c.from_user.username else 'не указан'
+        notice=('🔓 <b>Ваш аккаунт разблокирован!</b>\\n\\n'
+                f'👮 Разблокировал: <b>{admin_name}</b> ({admin_username})\\n'
+                'Теперь вы снова можете пользоваться ботом и играть. Удачи на льду! 🏒')
+        try:
+            await c.bot.send_message(uid,notice,parse_mode='HTML')
+            delivered=True
+        except Exception:
+            delivered=False
+        await c.message.answer(f'🔓 Игрок {uid} разблокирован. Уведомление '+('отправлено игроку.' if delivered else 'не удалось доставить — игрок должен открыть бота.'))
         await c.answer('Разбан выполнен.')
 
     @dp.message(Command('unban'))
@@ -3758,8 +3788,20 @@ async def main():
         async with Session() as s:
             u=await s.get(User,uid)
             if not u: await m.answer('Игрок не найден.'); return
-            u.is_banned=False; await audit(s,m.from_user.id,'unban',uid); await s.commit()
-        await m.answer('Игрок разблокирован.')
+            old_reason=u.ban_reason or ''
+            u.is_banned=False; u.ban_reason=''; u.ban_until=None
+            await audit(s,m.from_user.id,'unban',uid,old_reason); await s.commit()
+        admin_name=html.escape(m.from_user.full_name or 'Администратор')
+        admin_username='@'+html.escape(m.from_user.username) if m.from_user.username else 'не указан'
+        notice=('🔓 <b>Ваш аккаунт разблокирован!</b>\\n\\n'
+                f'👮 Разблокировал: <b>{admin_name}</b> ({admin_username})\\n'
+                'Теперь вы снова можете пользоваться ботом и играть. Удачи на льду! 🏒')
+        try:
+            await m.bot.send_message(uid,notice,parse_mode='HTML')
+            delivered=True
+        except Exception:
+            delivered=False
+        await m.answer('🔓 Игрок разблокирован. Уведомление '+('отправлено игроку.' if delivered else 'не удалось доставить — игрок должен открыть бота.'))
 
     @dp.message(Command('matchinfo'))
     async def admin_match_info(m:Message):
