@@ -2524,7 +2524,7 @@ async def main():
         await c.answer('Награда успешно получена!')
         try:
             await c.message.answer(
-                f'🏅 <b>{html.escape(title)}</b>\\n\\n🎉 Награда зачислена: <b>+{coins:,}</b> 🪙 и <b>+{gems}</b> 💎'.replace(',',' '),
+                f'🏅 <b>{html.escape(title)}</b>\n\n🎉 Награда зачислена: <b>+{coins:,}</b> 🪙 и <b>+{gems}</b> 💎'.replace(',',' '),
                 parse_mode='HTML'
             )
         except Exception:
