@@ -1,3 +1,9 @@
+## 2026-11-29 — Admin broadcast
+
+- Added a 📢 Рассылка action to the admin panel.
+- Admins can prepare a text or media message, review the recipient count, and explicitly confirm or cancel before sending.
+- Broadcasts are sent to registered, non-banned players with throttling; delivery failures are counted and the result is written to the admin audit log.
+
 ## 2026-11-29 — Daily reward variety
 
 - Reworked the daily reward into four randomly selected bundles: Full Wallet (1,200–2,200 coins and 1–2 crystals), Crystal Reserve (500–1,000 coins and 4–7 crystals), Daily Contract (2,200–3,400 coins), and Daily Jackpot (3,000–5,000 coins and 5–10 crystals).
