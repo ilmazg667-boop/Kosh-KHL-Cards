@@ -860,47 +860,76 @@ async def process_ban_loot_giveaway(bot):
 
 
 async def process_contests(bot):
-    """Close expired contests, select unique winners once, and notify participants."""
+    """Close expired contests, grant the configured prize to random winners, and notify players."""
+    completed=[]
     async with Session() as s:
         rows=(await s.scalars(select(AppSetting).where(
             AppSetting.setting_key >= 'contest_history:',
             AppSetting.setting_key < 'contest_history;'
-        ).order_by(AppSetting.setting_key).limit(100))).all()
-        completed=[]
+        ).order_by(AppSetting.setting_key).limit(100).with_for_update())).all()
         for row in rows:
-            try: data=json.loads(row.setting_value or '{}')
-            except Exception: continue
-            if data.get('status')!='active': continue
-            ends=datetime.fromisoformat(data.get('ends_at',''))
-            if ends.tzinfo is None: ends=ends.replace(tzinfo=timezone.utc)
-            if datetime.now(timezone.utc)<ends: continue
-            participants=list(dict.fromkeys(int(x) for x in data.get('participants',[])))
-            winners=random.sample(participants,min(len(participants),int(data.get('places',1)))) if participants else []
+            try:
+                data=json.loads(row.setting_value or '{}')
+                if data.get('status')!='active':
+                    continue
+                ends=datetime.fromisoformat(data.get('ends_at',''))
+                if ends.tzinfo is None:
+                    ends=ends.replace(tzinfo=timezone.utc)
+            except Exception:
+                logger.exception('Invalid contest record: %s',row.setting_key)
+                continue
+            if datetime.now(timezone.utc)<ends:
+                continue
+            participant_ids=list(dict.fromkeys(int(x) for x in data.get('participants',[])))
+            eligible=(await s.scalars(select(User).where(
+                User.id.in_(participant_ids),User.is_banned.is_(False)
+            ).with_for_update())).all() if participant_ids else []
+            eligible_ids=[u.id for u in eligible]
+            places=max(1,min(10,int(data.get('places',1))))
+            winner_ids=random.sample(eligible_ids,min(len(eligible_ids),places)) if eligible_ids else []
+            winners=[]
+            reward_type=data.get('reward_type')
+            reward_label=str(data.get('reward_label') or data.get('prize') or 'Приз')
+            for place,uid in enumerate(winner_ids,1):
+                user=next((u for u in eligible if u.id==uid),None)
+                if not user:
+                    continue
+                if reward_type=='coins':
+                    user.coins+=int(data.get('reward_amount') or 0)
+                elif reward_type=='gems':
+                    user.gems+=int(data.get('reward_amount') or 0)
+                elif reward_type=='card':
+                    card=await s.get(Card,int(data.get('reward_card_id') or 0))
+                    if card and card.active:
+                        s.add(OwnedCard(user_id=uid,card_id=card.id,slot=''))
+                    else:
+                        reward_label='Карточка недоступна — обратитесь к администратору'
+                winners.append({'place':place,'user_id':uid})
             data['status']='finished'
             data['finished_at']=datetime.now(timezone.utc).isoformat()
-            data['winners']=[{'place':i+1,'user_id':uid} for i,uid in enumerate(winners)]
+            data['winners']=winners
+            data['winner_count']=len(winners)
+            data['eligible_participant_count']=len(eligible_ids)
             row.setting_value=json.dumps(data,ensure_ascii=False)
-            completed.append((data,participants))
-        if completed: await s.commit()
-    for data,participants in completed:
-        title=data.get('title','Конкурс')
-        winner_ids={x['user_id'] for x in data.get('winners',[])}
-        winners_text='\\n'.join(f"{x['place']}. ID {x['user_id']}" for x in data.get('winners',[])) or 'Победителей нет — никто не участвовал.'
-        for uid in participants:
-            if uid in winner_ids:
-                place=next(x['place'] for x in data['winners'] if x['user_id']==uid)
-                message=f"🏆 Вы заняли {place} место в конкурсе «{title}»!\\n🎁 Приз: {data.get('prize','')}. Администрация свяжется с вами для вручения."
+            completed.append((data,participant_ids,reward_label))
+        if completed:
+            await s.commit()
+    for data,participant_ids,reward_label in completed:
+        winners={int(x['user_id']):int(x['place']) for x in data.get('winners',[])}
+        for uid in participant_ids:
+            if uid in winners:
+                message=(f"🏆 <b>Поздравляем! Вы заняли {winners[uid]} место в конкурсе!</b>\n"
+                         f"🎁 Ваш приз: {html.escape(reward_label)}\n"
+                         "Награда уже начислена в ваш аккаунт.")
             else:
-                message=f"🏁 Конкурс «{title}» завершён. В этот раз вы не заняли призовое место. Спасибо за участие!"
-            try: await bot.send_message(uid,message)
-            except Exception: pass
-        try:
-            await bot.send_message(int(data.get('admin_id') or 0),
-                f"🏁 Конкурс «{title}» завершён.\\nУчастников: {len(participants)}\\nПобедители:\\n{winners_text}")
-        except Exception: pass
+                message='🏁 Конкурс завершён. В этот раз вы не выиграли. Спасибо за участие!'
+            await send(bot,uid,message,parse_mode='HTML')
+        winner_lines='\n'.join(f"{x['place']}. ID {x['user_id']}" for x in data.get('winners',[])) or 'Победителей нет — никто не участвовал.'
+        await send(bot,int(data.get('admin_id') or 0),
+            f"🏁 Конкурс завершён.\nПриз: {html.escape(reward_label)}\n"
+            f"Участников: {len(participant_ids)}\nПобедители:\n{winner_lines}",parse_mode='HTML')
     if completed:
         logger.info('Finalized %s contests',len(completed))
-
 
 async def run_worker():
     logger.info('Worker starting; tick=%ss bot_token_configured=%s redis_configured=%s', TICK, bool(BOT_TOKEN), bool(REDIS_URL))
