@@ -1,4 +1,4 @@
-import asyncio, csv, os, random, shlex, html, time, hashlib, secrets
+import asyncio, csv, os, random, shlex, html, time, hashlib, secrets, json
 import aiohttp
 from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
@@ -2406,7 +2406,7 @@ async def main():
     admin_auction_steps={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Бан с причиной и сроком','adm:wiz:ban'),('🎲 Раздать имущество бана','adm:wiz:banloot'),('🗑 Удалить данные игрока','adm:wiz:deleteuser'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Бан с причиной и сроком','adm:wiz:ban'),('📋 Список заблокированных','adm:banned'),('🎲 Раздача имущества бана','adm:wiz:banloot'),('🗑 Удалить данные игрока','adm:wiz:deleteuser'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -2487,7 +2487,21 @@ async def main():
         if not admin(c.from_user.id):
             await c.answer('⛔ Нет доступа',show_alert=True); return
         action=c.data.split(':')
-        if action[1]=='stats':
+        if action[1]=='banned':
+            async with Session() as s:
+                users=(await s.scalars(select(User).where(User.is_banned.is_(True)).order_by(User.id))).all()
+            if not users:
+                await c.message.answer('🚫 Заблокированных игроков нет.',reply_markup=admin_back_keyboard()); return
+            lines=['🚫 <b>ЗАБЛОКИРОВАННЫЕ ИГРОКИ</b>']; kb=InlineKeyboardBuilder()
+            for u in users:
+                name=' '.join(x for x in (u.first_name,u.last_name) if x).strip() or 'Игрок'
+                username='@'+u.username if u.username else 'нет username'
+                remaining='Бессрочно' if not u.ban_until else auction_countdown(u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until.tzinfo is None else u.ban_until)
+                lines.append(f'\n👤 {html.escape(name)} · ID <code>{u.id}</code>\nTelegram: {html.escape(username)}\nПричина: {html.escape(u.ban_reason or "не указана")}\nДо окончания: {remaining}')
+                kb.button(text=f'🔓 Разбанить {u.id}',callback_data=f'admin_unban:{u.id}')
+            kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
+            await c.message.answer('\n'.join(lines),reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1]=='stats':
             async with Session() as s:
                 total=await s.scalar(select(func.count(User.id))) or 0
                 banned=await s.scalar(select(func.count(User.id)).where(User.is_banned.is_(True))) or 0
@@ -3013,6 +3027,78 @@ async def main():
         admin_auction_steps.pop(m.from_user.id,None)
         await m.answer('❎ Пошаговый ввод отменён.',reply_markup=admin_keyboard())
 
+    @dp.callback_query(F.data.startswith('banloot:'))
+    async def banloot_setup_callback(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('Нет доступа.',show_alert=True); return
+        state=admin_steps.get(c.from_user.id)
+        if not state or state.get('kind')!='banloot' or state.get('step')!='options':
+            await c.answer('Начните настройку заново из админ-панели.',show_alert=True); return
+        parts=c.data.split(':'); action=parts[1]
+        if action=='cancel':
+            admin_steps.pop(c.from_user.id,None); await c.message.edit_text('Настройка раздачи отменена.'); await c.answer(); return
+        if action=='toggle':
+            key='loot_cards' if parts[2]=='cards' else 'loot_currency'
+            state[key]=not state.get(key,False)
+            kb=InlineKeyboardBuilder()
+            kb.button(text=f'🃏 Карточки: {"ВКЛ" if state["loot_cards"] else "ВЫКЛ"}',callback_data='banloot:toggle:cards')
+            kb.button(text=f'💰 Валюта: {"ВКЛ" if state["loot_currency"] else "ВЫКЛ"}',callback_data='banloot:toggle:currency')
+            kb.button(text='🚀 Начать регистрацию',callback_data='banloot:start')
+            kb.button(text='❌ Отмена',callback_data='banloot:cancel'); kb.adjust(1)
+            await c.message.edit_reply_markup(reply_markup=kb.as_markup()); await c.answer(); return
+        if action!='start' or not (state.get('loot_cards') or state.get('loot_currency')):
+            await c.answer('Выберите хотя бы один вид имущества.',show_alert=True); return
+        uid=state['loot_uid']; include_cards=state['loot_cards']; include_currency=state['loot_currency']
+        async with Session() as s:
+            setting=await s.get(AppSetting,'ban_loot_giveaway')
+            if setting and setting.setting_value:
+                try: existing=json.loads(setting.setting_value)
+                except Exception: existing={}
+                if existing.get('status') in ('registration','drawing'):
+                    await c.answer('Уже идёт другая раздача.',show_alert=True); return
+            target=await s.get(User,uid)
+            if not target or not target.is_banned:
+                await c.answer('Забаненный игрок не найден.',show_alert=True); return
+            cards=(await s.scalars(select(OwnedCard).where(OwnedCard.user_id==uid))).all() if include_cards else []
+            coins,gems=(target.coins,target.gems) if include_currency else (0,0)
+            if not cards and not coins and not gems:
+                await c.answer('Выбранных активов для раздачи нет.',show_alert=True); return
+            started=now()
+            payload={'status':'registration','banned_user_id':uid,'cards':include_cards,'currency':include_currency,'owned_card_ids':[x.id for x in cards],'coins':coins,'gems':gems,'participants':[],'started_at':started.isoformat(),'ends_at':(started+timedelta(minutes=10)).isoformat(),'admin_id':c.from_user.id}
+            if setting: setting.setting_value=json.dumps(payload,ensure_ascii=False)
+            else: s.add(AppSetting(setting_key='ban_loot_giveaway',setting_value=json.dumps(payload,ensure_ascii=False)))
+            await audit(s,c.from_user.id,'ban_loot_giveaway_started',uid,f'cards={include_cards};currency={include_currency};owned_cards={len(cards)};coins={coins};gems={gems}')
+            recipients=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
+            await s.commit()
+        admin_steps.pop(c.from_user.id,None)
+        notice='🎲 <b>НАЧАЛАСЬ РАЗДАЧА ИМУЩЕСТВА ЗАБАНЕННОГО ИГРОКА!</b>\n\nЧтобы принять участие, отправьте сообщением слово <b>Раздача</b>.\nРегистрация продлится 10 минут. После этого бот автоматически распределит призы случайным образом. Кому-то достанется несколько карточек и валюта, кому-то — только карточка или только валюта. Удачи!'
+        sent=0
+        for rid in recipients:
+            try: await c.bot.send_message(rid,notice,parse_mode='HTML'); sent+=1
+            except Exception: pass
+        await c.message.edit_text(f'✅ Раздача запущена. Уведомлено игроков: {sent}. Регистрация завершится через 10 минут.',reply_markup=admin_keyboard())
+        await c.answer('Регистрация открыта.')
+
+    @dp.message(lambda m: (m.text or '').strip().casefold()=='раздача')
+    async def ban_loot_join(m:Message):
+        async with Session() as s:
+            setting=await s.get(AppSetting,'ban_loot_giveaway')
+            if not setting or not setting.setting_value:
+                await m.answer('Сейчас регистрация на раздачу не открыта.'); return
+            try: data=json.loads(setting.setting_value)
+            except Exception: data={}
+            if data.get('status')!='registration' or now()>=datetime.fromisoformat(data.get('ends_at','1970-01-01T00:00:00+00:00')):
+                await m.answer('Регистрация на раздачу уже завершена.'); return
+            if m.from_user.id in data.get('participants',[]):
+                await m.answer('✅ Вы уже зарегистрированы на раздачу. Ожидайте окончания регистрации!'); return
+            user=await s.get(User,m.from_user.id)
+            if not user or user.is_banned:
+                await m.answer('Участвовать могут только зарегистрированные незаблокированные игроки.'); return
+            data.setdefault('participants',[]).append(m.from_user.id)
+            setting.setting_value=json.dumps(data,ensure_ascii=False)
+            await s.commit()
+        await m.answer('✅ Вы зарегистрированы! После окончания 10-минутной регистрации бот автоматически распределит призы.')
+
     @dp.message(lambda m: m.from_user.id in admin_steps)
     async def admin_wizard_input(m:Message):
         state=admin_steps.get(m.from_user.id)
@@ -3187,25 +3273,19 @@ async def main():
                 elif kind=='banloot':
                     async with Session() as s:
                         target=await s.get(User,uid)
-                        if not target.is_banned:
+                        if not target or not target.is_banned:
                             await m.answer('Игрок не заблокирован. Раздача доступна только для забаненного аккаунта.'); return
-                        recipients=(await s.scalars(select(User).where(User.id!=uid,User.is_banned.is_(False)))).all()
-                        if not recipients:
-                            await m.answer('Нет доступных игроков для раздачи.'); return
-                        cards=(await s.scalars(select(OwnedCard).where(OwnedCard.user_id==uid))).all()
-                        card_recipients=[]
-                        for owned in cards:
-                            receiver=random.choice(recipients); owned.user_id=receiver.id; owned.slot=''; owned.locked=False
-                            card_recipients.append(receiver.id)
-                        coins,gems=target.coins,target.gems
-                        currency_recipient=None
-                        if coins or gems:
-                            receiver=random.choice(recipients); receiver.coins+=coins; receiver.gems+=gems; currency_recipient=receiver.id
-                        target.coins=0; target.gems=0
-                        await audit(s,m.from_user.id,'ban_loot_distribute',uid,f'cards={len(cards)};coins={coins};gems={gems};currency_recipient={currency_recipient};card_recipients={card_recipients}')
-                        await s.commit()
-                    admin_steps.pop(m.from_user.id,None)
-                    await m.answer(f'🎲 Имущество игрока {uid} распределено случайным образом.\n🃏 Карточек: {len(cards)}\n🪙 Монет: {coins}\n💎 Алмазов: {gems}\nПолучатель валюты: {currency_recipient or "не было"}.',reply_markup=admin_keyboard())
+                        recipients=await s.scalar(select(func.count(User.id)).where(User.id!=uid,User.is_banned.is_(False)))
+                    if not recipients:
+                        await m.answer('Нет доступных игроков для раздачи.'); return
+                    state.update(step='options',loot_uid=uid,loot_cards=True,loot_currency=True)
+                    admin_steps[m.from_user.id]=state
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='🃏 Карточки: ВКЛ',callback_data='banloot:toggle:cards')
+                    kb.button(text='💰 Валюта: ВКЛ',callback_data='banloot:toggle:currency')
+                    kb.button(text='🚀 Начать регистрацию',callback_data='banloot:start')
+                    kb.button(text='❌ Отмена',callback_data='banloot:cancel'); kb.adjust(1)
+                    await m.answer(f'🎲 Настройка раздачи имущества игрока {uid}. Выберите, что разыгрывать. Регистрация участников продлится 10 минут.',reply_markup=kb.as_markup())
                 elif kind=='deleteuser':
                     kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить ВСЕ данные',callback_data=f'admdelete:confirm:{uid}'); kb.button(text='❌ Отмена',callback_data='admdelete:cancel'); kb.adjust(1)
                     admin_steps.pop(m.from_user.id,None)
