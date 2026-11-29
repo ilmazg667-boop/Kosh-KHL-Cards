@@ -11,7 +11,7 @@ from sqlalchemy import select, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
-from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid,
+from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
     QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage)
 from .seed import seed_cards
@@ -492,6 +492,16 @@ async def main():
         await m.answer('Меню обновлено: теперь управление через кнопки ниже.',reply_markup=ReplyKeyboardRemove())
         async with Session() as s:
             u,new=await get_or_create_user(s,m.from_user)
+            payload=(m.text or '').partition(' ')[2].strip()
+            if new and payload.startswith('ref_'):
+                try:
+                    inviter_id=int(payload[4:])
+                    if inviter_id>0:
+                        existing_ref=await s.get(ReferralInvite,m.from_user.id)
+                        if not existing_ref:
+                            s.add(ReferralInvite(invitee_id=m.from_user.id,inviter_id=inviter_id,matches_count=0,reward_claimed=False))
+                except ValueError:
+                    pass
             await ensure_daily_tournament_participants(s)
             await s.commit()
             if u.is_banned: await m.answer('Ваш аккаунт заблокирован.'); return
@@ -628,7 +638,30 @@ async def main():
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-            await m.answer(await profile_text(u),parse_mode='HTML')
+            kb=InlineKeyboardBuilder(); kb.button(text='🏒 Рефералы',callback_data='profile:referrals'); kb.adjust(1)
+            await m.answer(await profile_text(u),parse_mode='HTML',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data=='profile:referrals')
+    async def profile_referrals(c:CallbackQuery):
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            rows=(await s.scalars(select(ReferralInvite).where(ReferralInvite.inviter_id==c.from_user.id))).all()
+            total=len(rows); completed=sum(1 for row in rows if row.reward_claimed)
+            pending=sum(1 for row in rows if not row.reward_claimed)
+            bot_info=await c.bot.get_me()
+            link=f'https://t.me/{bot_info.username}?start=ref_{c.from_user.id}'
+            text_value=(f'🏒 <b>Реферальная программа Kosh KHL Cards</b>\\n\\n'
+                f'🔗 Ваша ссылка:\\n<code>{link}</code>\\n\\n'
+                f'👥 Приглашено игроков: <b>{total}</b>\\n'
+                f'🏒 Завершили 5 матчей: <b>{completed}</b>\\n'
+                f'⏳ Ещё играют: <b>{pending}</b>\\n'
+                f'🎁 Наград получено: <b>{completed}</b>\\n\\n'
+                f'За каждого друга, который завершит 5 матчей, вы получите 10 000 🪙, 25 💎 и один бесплатный пак.\\n'
+                f'Друг получит 2 случайные карточки OVR 75+.')
+            kb=InlineKeyboardBuilder(); kb.button(text='📋 Поделиться ссылкой',url=f'https://t.me/share/url?url={link}&text=Заходи%20в%20Kosh%20KHL%20Cards!'); kb.button(text='⬅️ Назад в профиль',callback_data='player:profile'); kb.adjust(1)
+            await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
 
     @dp.message(Command('team'))
     @dp.message(F.text=='🏒 Моя команда')
