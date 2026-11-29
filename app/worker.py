@@ -783,8 +783,14 @@ async def process_ban_loot_giveaway(bot):
         recipients=(await s.scalars(select(User).where(User.id.in_(participant_ids),User.is_banned.is_(False)))).all() if participant_ids else []
         if not recipients:
             data['status']='finished'
+            data['finished_at']=datetime.now(timezone.utc).isoformat()
+            data['registration_count']=0
             data['result']='no_participants'
-            setting.setting_value=json.dumps(data,ensure_ascii=False)
+            serialized=json.dumps(data,ensure_ascii=False)
+            setting.setting_value=serialized
+            history_setting=await s.get(AppSetting,f"ban_loot_giveaway_history:{data.get('giveaway_id','')}")
+            if history_setting:
+                history_setting.setting_value=serialized
             await s.commit()
             return
         recipient_ids=[u.id for u in recipients]
@@ -821,8 +827,14 @@ async def process_ban_loot_giveaway(bot):
                 target.coins=0
                 target.gems=0
         data['status']='finished'
+        data['finished_at']=datetime.now(timezone.utc).isoformat()
+        data['registration_count']=len(participant_ids)
         data['result']={'cards':moved_cards,'coins':coins,'gems':gems,'card_wins':card_wins,'currency_wins':currency_wins,'participants':recipient_ids}
-        setting.setting_value=json.dumps(data,ensure_ascii=False)
+        serialized=json.dumps(data,ensure_ascii=False)
+        setting.setting_value=serialized
+        history_setting=await s.get(AppSetting,f"ban_loot_giveaway_history:{data.get('giveaway_id','')}")
+        if history_setting:
+            history_setting.setting_value=serialized
         s.add(AuditLog(actor_id=int(data.get('admin_id') or 0),action='ban_loot_giveaway_finished',target_id=banned_id,
                        details=f'participants={len(recipient_ids)};cards={moved_cards};coins={coins};gems={gems}'))
         await s.commit()
