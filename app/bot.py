@@ -3337,7 +3337,21 @@ async def main():
                     await audit(s,m.from_user.id,'ban',uid,f'{reason}; until={until.isoformat() if until else "permanent"}')
                     await s.commit()
                 admin_steps.pop(m.from_user.id,None)
-                try: await m.bot.send_message(uid,f'🚫 Ваш аккаунт заблокирован.\nПричина: {html.escape(reason)}\nСрок: {duration_label}.',parse_mode='HTML')
+                admin_name=html.escape(m.from_user.full_name or 'Администратор')
+                admin_username=f'@{html.escape(m.from_user.username)}' if m.from_user.username else 'не указан'
+                ban_until_label=until.strftime('%d.%m.%Y %H:%M МСК') if until else 'бессрочно'
+                notice=(
+                    '🚫 <b>Вы заблокированы</b>\n\n'
+                    f'👮 Администратор: <b>{admin_name}</b> ({admin_username})\n'
+                    f'📝 Причина: {html.escape(reason)}\n'
+                    f'⏳ Срок бана: <b>{html.escape(duration_label)}</b>\n'
+                    f'📅 До: <b>{ban_until_label}</b>' if until else
+                    '🚫 <b>Вы заблокированы</b>\n\n'
+                    f'👮 Администратор: <b>{admin_name}</b> ({admin_username})\n'
+                    f'📝 Причина: {html.escape(reason)}\n'
+                    '⏳ Срок бана: <b>бессрочно</b>'
+                )
+                try: await m.bot.send_message(uid,notice,parse_mode='HTML')
                 except Exception: pass
                 await m.answer(f'🚫 Игрок {uid} заблокирован. Причина: {reason}. Срок: {duration_label}.',reply_markup=admin_keyboard())
                 return
