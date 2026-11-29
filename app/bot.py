@@ -2481,6 +2481,55 @@ async def main():
                 await c.answer('Неизвестный раздел.',show_alert=True); return
         await c.answer()
 
+    @dp.callback_query(F.data.startswith('achievementclaim:'))
+    async def achievement_claim(c:CallbackQuery):
+        key=c.data.split(':',1)[1]
+        item=next((a for a in ACHIEVEMENTS if a[0]==key),None)
+        if item is None:
+            await c.answer('Достижение не найдено.',show_alert=True)
+            return
+        _,title,description,stat,goal,coins,gems,group=item
+        async with Session() as s:
+            try:
+                await active_user(s,c.from_user)
+            except ValueError as e:
+                await c.answer(str(e),show_alert=True)
+                return
+            # Lock the player row to prevent concurrent duplicate claims.
+            u=await s.scalar(select(User).where(User.id==c.from_user.id).with_for_update())
+            if u is None:
+                await c.answer('Игрок не найден.',show_alert=True)
+                return
+            current=(await achievement_stats(s,u))[stat]
+            if current<goal:
+                await c.answer(f'Цель ещё не выполнена: {min(current,goal)}/{goal}.',show_alert=True)
+                return
+            q=await s.scalar(select(QuestProgress).where(
+                QuestProgress.user_id==u.id,
+                QuestProgress.quest_key=='achievement_'+key,
+                QuestProgress.period_key=='all'
+            ).with_for_update())
+            if q is not None and q.claimed:
+                await c.answer('Эта награда уже была получена.',show_alert=True)
+                return
+            if q is None:
+                q=QuestProgress(user_id=u.id,quest_key='achievement_'+key,period_key='all',progress=goal,claimed=True)
+                s.add(q)
+            else:
+                q.progress=goal
+                q.claimed=True
+            u.coins=(u.coins or 0)+coins
+            u.gems=(u.gems or 0)+gems
+            await s.commit()
+        await c.answer('Награда успешно получена!')
+        try:
+            await c.message.answer(
+                f'🏅 <b>{html.escape(title)}</b>\\n\\n🎉 Награда зачислена: <b>+{coins:,}</b> 🪙 и <b>+{gems}</b> 💎'.replace(',',' '),
+                parse_mode='HTML'
+            )
+        except Exception:
+            pass
+
     @dp.message(Command('daily'))
     @dp.message(F.text=='🎁 Ежедневная награда')
     async def daily(m):
