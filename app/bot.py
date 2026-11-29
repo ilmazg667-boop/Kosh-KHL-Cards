@@ -2152,7 +2152,7 @@ async def main():
                 if not member: await c.answer('Сначала вступите в клан.',show_alert=True); return
                 clan_obj=await s.get(Clan,member.clan_id)
                 rows=(await s.execute(select(ClanMember,User).join(User,User.id==ClanMember.user_id).where(ClanMember.clan_id==member.clan_id))).all()
-                role_names={'owner':'👑 Владелец','admin':'🛡 Администратор','member':'Игрок'}
+                role_names={'owner':'👑 Владелец','admin':'🛡 Администратор','member':'👤 Участник'}
                 rows.sort(key=lambda pair:(0 if pair[0].role=='owner' else 1 if pair[0].role=='admin' else 2,-(pair[1].rating or 0)))
                 lines=[f'👥 <b>СОСТАВ КЛАНА «{html.escape(clan_obj.name)}»</b>',f'👤 Участники: {len(rows)}/25','━━━━━━━━━━━━━━']
                 for idx,(mem,user) in enumerate(rows,1):
@@ -2161,7 +2161,6 @@ async def main():
                 lines.append('')
                 lines.extend(['','🛠 <b>УПРАВЛЕНИЕ СОСТАВОМ</b>','<code>/clan role ID admin</code> — назначить администратора','<code>/clan role ID member</code> — снять роль администратора','<code>/clan kick ID</code> — исключить участника'])
                 await c.message.answer('\n'.join(lines),parse_mode='HTML')
-await c.message.answer('\n'.join(lines),parse_mode='HTML')
             elif action=='top':
                 clans=(await s.scalars(select(Clan).order_by(desc(Clan.points),desc(Clan.rating),Clan.created_at).limit(15))).all()
                 lines=['🏆 <b>РЕЙТИНГ КЛАНОВ</b>','<i>Сначала учитываются очки битв, затем рейтинг клана.</i>','━━━━━━━━━━━━━━']
