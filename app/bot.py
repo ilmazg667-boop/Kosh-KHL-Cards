@@ -2589,7 +2589,8 @@ async def main():
                     winners=data.get('winners') or []
                     lookup=set(ids+[int(x.get('user_id',0)) for x in winners])
                     users=(await s.scalars(select(User).where(User.id.in_(lookup)))).all() if lookup else []
-                    names={u.id:(' '.join(x for x in (u.first_name,u.last_name) if x).strip() or ('@'+u.username if u.username else str(u.id))) for u in users}
+                    names={u.id:{'nickname':(' '.join(x for x in (u.first_name,u.last_name) if x).strip() or (('@'+u.username) if u.username else 'Игрок')),
+                        'username':('@'+u.username if u.username else 'нет username')} for u in users}
                 fmt=lambda value: format_msk(datetime.fromisoformat(value)) if value else '—'
                 status='🟢 Приём участников' if data.get('status')=='active' else '🏁 Завершён'
                 prizes=data.get('prizes') or [{'place':1,'label':data.get('reward_label') or data.get('prize') or '—'}]
@@ -2604,7 +2605,8 @@ async def main():
                     for win in winners:
                         uid=int(win.get('user_id',0))
                         reward=next((p.get('label') for p in prizes if int(p.get('place',0))==int(win.get('place',0))),None)
-                        lines.append(f"{win.get('place')}. {html.escape(names.get(uid,str(uid)))} · ID <code>{uid}</code>"+(f" — {html.escape(str(reward))}" if reward else ''))
+                        person=names.get(uid,{'nickname':'Игрок','username':'нет username'})
+                        lines.append(f"{win.get('place')}. {html.escape(person['username'])} · {html.escape(person['nickname'])} · ID <code>{uid}</code>"+(f" — {html.escape(str(reward))}" if reward else ''))
                 elif data.get('status')=='active': lines.append('Победители будут выбраны автоматически после окончания.')
                 else: lines.append('Победителей нет — никто не участвовал.')
                 kb=InlineKeyboardBuilder(); kb.button(text='⬅️ К истории конкурсов',callback_data='adm:contests:history'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
