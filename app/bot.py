@@ -2014,7 +2014,7 @@ async def main():
             try: await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
             if len(parts)>=3 and parts[1].lower()=='create':
-                try: cl=await create_clan(s,m.from_user.id,parts[2]); await m.answer(f'🛡 Клан «{cl.name}» создан. ID: {cl.id}')
+                try: cl=await create_clan(s,m.from_user.id,parts[2]); await m.answer(f'🎉 <b>КЛАН СОЗДАН!</b>\n🛡 <b>{html.escape(cl.name)}</b>\n🆔 ID клана: <code>{cl.id}</code>\nТеперь собирайте состав и участвуйте в битвах!',parse_mode='HTML',reply_markup=clan_keyboard(True))
                 except ValueError as e: await m.answer(str(e))
                 return
             if len(parts)>=3 and parts[1].lower()=='invite':
@@ -2033,21 +2033,21 @@ async def main():
             if len(parts)>=3 and parts[1].lower()=='kick':
                 try:
                     await kick_clan_member(s,m.from_user.id,int(parts[2]))
-                    await m.answer('Участник исключён из клана.')
+                    await m.answer('🚪 Игрок исключён из клана.')
                 except (ValueError,TypeError) as e: await m.answer(str(e))
                 return
             if len(parts)>=2 and parts[1].lower()=='leave':
-                try: await leave_clan(s,m.from_user.id); await m.answer('Вы вышли из клана.')
+                try: await leave_clan(s,m.from_user.id); await m.answer('👋 Вы покинули клан. Будем рады видеть вас снова!')
                 except ValueError as e: await m.answer(str(e))
                 return
             if len(parts)>=3 and parts[1].lower()=='transfer':
                 try:
                     cl=await transfer_clan_owner(s,m.from_user.id,int(parts[2]))
-                    await m.answer(f'Владелец клана «{cl.name}» изменён.')
+                    await m.answer(f'👑 <b>Владелец клана «{html.escape(cl.name)}» успешно изменён.</b>',parse_mode='HTML')
                 except ValueError as e: await m.answer(str(e))
                 return
             if len(parts)>=4 and parts[1].lower()=='role':
-                try: await set_clan_role(s,m.from_user.id,int(parts[2]),parts[3].lower()); await m.answer('Роль участника обновлена.')
+                try: await set_clan_role(s,m.from_user.id,int(parts[2]),parts[3].lower()); await m.answer('✅ Роль участника успешно обновлена.')
                 except ValueError as e: await m.answer(str(e))
                 return
             if len(parts)>=3 and parts[1].lower()=='join':
@@ -2057,10 +2057,13 @@ async def main():
             mem=await s.scalar(select(ClanMember).where(ClanMember.user_id==m.from_user.id))
             if mem:
                 cl=await s.get(Clan,mem.clan_id); count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id))
-                await m.answer(f'🛡 {cl.name}\nРоль: {mem.role}\nУчастников: {count}\nОчки битв: {cl.points}\nРейтинг: {cl.rating}',reply_markup=clan_keyboard(True))
+                await m.answer(f'🛡 <b>{html.escape(cl.name)}</b>\n━━━━━━━━━━━━━━\n{clan_role_label(mem.role)}\n👥 <b>Состав:</b> {count}/25\n⚔️ <b>Очки битв:</b> {cl.points:,}\n⭐ <b>Рейтинг клана:</b> {cl.rating:,}\n━━━━━━━━━━━━━━\n<i>Выберите раздел управления кланом:</i>'.replace(',',' '),parse_mode='HTML',reply_markup=clan_keyboard(True))
             else:
                 top=(await s.scalars(select(Clan).order_by(desc(Clan.points)).limit(10))).all()
-                await m.answer('🛡 КЛАНЫ\nСоздайте свой клан или выберите существующий в списке.',reply_markup=clan_keyboard(False))
+                await m.answer('🛡 <b>КЛАНОВАЯ СИСТЕМА</b>\n━━━━━━━━━━━━━━\n🤝 Объединяйтесь с другими игроками.\n⚔️ Сражайтесь за очки в недельной битве.\n🏆 Поднимайтесь в рейтинге и получайте награды.\n\n<i>Создайте собственный клан или вступите в уже существующий.</i>',parse_mode='HTML',reply_markup=clan_keyboard(False))
+
+    def clan_role_label(role):
+        return {'owner':'👑 Владелец','admin':'🛡 Администратор','member':'👤 Участник'}.get(role,'👤 Участник')
 
     async def weekly_clan_battle_text(session):
         today=now().date()
@@ -2069,28 +2072,58 @@ async def main():
         tournament=await session.scalar(select(WeeklyClanTournament).where(WeeklyClanTournament.week_key==week_key))
         if not tournament:
             tournament=WeeklyClanTournament(week_key=week_key,status='open')
-            session.add(tournament); await session.commit(); await session.refresh(tournament)
+            session.add(tournament)
+            await session.commit()
+            await session.refresh(tournament)
         week_start=date.fromisocalendar(iso.year,iso.week,1)
         week_end=date.fromisocalendar(iso.year,iso.week,7)
-        rows=(await session.scalars(select(WeeklyClanTournamentEntry).where(WeeklyClanTournamentEntry.tournament_id==tournament.id).order_by(desc(WeeklyClanTournamentEntry.points),desc(WeeklyClanTournamentEntry.wins),desc(WeeklyClanTournamentEntry.goals),WeeklyClanTournamentEntry.clan_id).limit(10))).all()
-        prizes={1:'30 000 🪙 + 60 💎 + премиум-пак каждому участнику',2:'20 000 🪙 + 40 💎 каждому',3:'15 000 🪙 + 30 💎 каждому',4:'10 000 🪙 + 20 💎 каждому',5:'5 000 🪙 + 10 💎 каждому'}
-        lines=[f'⚔️ НЕДЕЛЬНАЯ КЛАНОВАЯ БИТВА · {week_key}',f'Период: {week_start.strftime("%d.%m")} — {week_end.strftime("%d.%m")}', 'В зачёт идут только рейтинговые матчи. Каждый рейтинговый матч учитывается и в личном турнире, и в недельной битве клана.', '', '🏆 ПРИЗЫ ТОП-5 (каждому участнику клана на момент завершения):']
-        for place,reward in prizes.items(): lines.append(f'{place}. {reward}')
-        lines.append('')
-        lines.append('📊 ТЕКУЩИЙ РЕЙТИНГ')
+        rows=(await session.scalars(
+            select(WeeklyClanTournamentEntry)
+            .where(WeeklyClanTournamentEntry.tournament_id==tournament.id)
+            .order_by(desc(WeeklyClanTournamentEntry.points),desc(WeeklyClanTournamentEntry.wins),
+                      desc(WeeklyClanTournamentEntry.goals),WeeklyClanTournamentEntry.clan_id)
+            .limit(10)
+        )).all()
+        prizes={
+            1:'30 000 🪙 + 60 💎 + премиум-пак каждому участнику',
+            2:'20 000 🪙 + 40 💎 каждому участнику',
+            3:'15 000 🪙 + 30 💎 каждому участнику',
+            4:'10 000 🪙 + 20 💎 каждому участнику',
+            5:'5 000 🪙 + 10 💎 каждому участнику',
+        }
+        lines=[
+            '⚔️ <b>НЕДЕЛЬНАЯ БИТВА КЛАНОВ</b>',
+            f'🗓 <b>Неделя:</b> {week_start.strftime("%d.%m.%Y")} — {week_end.strftime("%d.%m.%Y")}',
+            '📌 Результаты матчей участников автоматически приносят очки их кланам.',
+            '',
+            '🏆 <b>НАГРАДЫ ЛУЧШИМ КЛАНАМ</b>',
+        ]
+        for place,reward in prizes.items():
+            medal={1:'🥇',2:'🥈',3:'🥉'}.get(place,f'{place}.')
+            lines.append(f'{medal} {reward}')
+        lines.extend(['','📊 <b>ТЕКУЩИЙ РЕЙТИНГ</b>'])
+        medals={1:'🥇',2:'🥈',3:'🥉'}
         for place,row in enumerate(rows,1):
-            clan=await session.get(Clan,row.clan_id)
-            if clan: lines.append(f'{place}. 🛡 {clan.name} — {row.points} очк. · {row.wins} побед · {row.goals} голов')
-        if rows:
+            clan_obj=await session.get(Clan,row.clan_id)
+            if clan_obj:
+                mark=medals.get(place,f'{place}.')
+                lines.append(
+                    f'{mark} <b>{html.escape(clan_obj.name)}</b>\n'
+                    f'   ⚔️ {row.points:,} очков · 🏅 {row.wins} побед · 🥅 {row.goals} голов'.replace(',',' ')
+                )
+        if not rows:
+            lines.append('Пока нет результатов. Сыграйте матч — результат участника поможет вашему клану подняться в рейтинге!')
+        else:
             lead=rows[0]
-            lines.append(f'\n🥇 Лидер недели: {lead.points} очков, {lead.wins} побед и {lead.goals} голов. При равенстве очков учитываются победы, затем голы.')
-        if not rows: lines.append('Пока нет результатов. Играйте рейтинговые матчи — очки автоматически пойдут в зачёт вашего клана.')
+            lines.extend(['',f'👑 <b>Лидер недели:</b> {lead.points:,} очков · {lead.wins} побед · {lead.goals} голов'.replace(',',' ')])
+        lines.extend(['','💡 <i>Награды распределяются между участниками клана после завершения недели.</i>'])
         return '\n'.join(lines)
 
     def clan_battle_keyboard():
         kb=InlineKeyboardBuilder()
-        kb.button(text='🏆 Найти рейтинговый матч',callback_data='pvp_start')
-        kb.button(text='⬅️ Назад к клану',callback_data='player:clans')
+        kb.button(text='⚔️ Найти матч',callback_data='pvp_start')
+        kb.button(text='👥 Состав клана',callback_data='clanmenu:members')
+        kb.button(text='⬅️ В меню клана',callback_data='player:clans')
         kb.adjust(1)
         return kb.as_markup()
 
@@ -2104,16 +2137,16 @@ async def main():
             if action=='create':
                 if member: await c.answer('Вы уже состоите в клане.',show_alert=True); return
                 clan_steps[c.from_user.id]='create'
-                await c.message.answer('Введите название нового клана одним сообщением. Для отмены /cancelclan.')
+                await c.message.answer('✍️ <b>СОЗДАНИЕ КЛАНА</b>\nОтправьте название длиной от 3 до 30 символов.\nДля отмены используйте /cancelclan.',parse_mode='HTML')
             elif action=='join':
                 if member: await c.answer('Вы уже состоите в клане.',show_alert=True); return
                 clans=(await s.scalars(select(Clan).order_by(desc(Clan.points)).limit(20))).all()
                 kb=InlineKeyboardBuilder()
                 for cl in clans: kb.button(text=f'🛡 {cl.name} · {cl.points} очк.',callback_data=f'clanjoin:{cl.id}')
                 kb.button(text='⬅️ Назад',callback_data='player:clans'); kb.adjust(1)
-                await c.message.answer('Выберите клан для вступления:',reply_markup=kb.as_markup())
+                await c.message.answer('🔎 <b>ВЫБОР КЛАНА</b>\nНажмите на клан, в который хотите вступить:',parse_mode='HTML',reply_markup=kb.as_markup())
             elif action=='leave':
-                try: await leave_clan(s,c.from_user.id); await c.message.answer('Вы покинули клан.',reply_markup=clan_keyboard(False))
+                try: await leave_clan(s,c.from_user.id); await c.message.answer('👋 Вы покинули клан. Теперь можно создать свой или выбрать новый.',reply_markup=clan_keyboard(False))
                 except ValueError as e: await c.answer(str(e),show_alert=True); return
             elif action=='members':
                 if not member: await c.answer('Сначала вступите в клан.',show_alert=True); return
@@ -2121,29 +2154,30 @@ async def main():
                 rows=(await s.execute(select(ClanMember,User).join(User,User.id==ClanMember.user_id).where(ClanMember.clan_id==member.clan_id))).all()
                 role_names={'owner':'👑 Владелец','admin':'🛡 Администратор','member':'Игрок'}
                 rows.sort(key=lambda pair:(0 if pair[0].role=='owner' else 1 if pair[0].role=='admin' else 2,-(pair[1].rating or 0)))
-                lines=[f'👥 СОСТАВ КЛАНА «{clan_obj.name}» · {len(rows)}/25','']
+                lines=[f'👥 <b>СОСТАВ КЛАНА «{html.escape(clan_obj.name)}»</b>',f'👤 Участники: {len(rows)}/25','━━━━━━━━━━━━━━']
                 for idx,(mem,user) in enumerate(rows,1):
                     display=(user.first_name or user.username or f'Игрок {user.id}').replace('<','').replace('>','')
-                    lines.append(f'{idx}. {role_names.get(mem.role,"Игрок")} · {display} · ⭐ {user.rating or 0}')
+                    lines.append(f'{idx}. {role_names.get(mem.role,"👤 Участник")} · <b>{html.escape(display)}</b> · ⭐ {user.rating or 0}')
                 lines.append('')
-                lines.append('Управление: /clan role ID admin|member (только владелец); /clan kick ID (владелец или администратор).')
-                await c.message.answer('\n'.join(lines))
+                lines.extend(['','🛠 <b>УПРАВЛЕНИЕ СОСТАВОМ</b>','<code>/clan role ID admin</code> — назначить администратора','<code>/clan role ID member</code> — снять роль администратора','<code>/clan kick ID</code> — исключить участника'])
+                await c.message.answer('\n'.join(lines),parse_mode='HTML')
+await c.message.answer('\n'.join(lines),parse_mode='HTML')
             elif action=='top':
                 clans=(await s.scalars(select(Clan).order_by(desc(Clan.points),desc(Clan.rating),Clan.created_at).limit(15))).all()
-                lines=['🏆 РЕЙТИНГ КЛАНОВ','Сортировка по суммарным очкам клановых матчей и рейтингу.','']
+                lines=['🏆 <b>РЕЙТИНГ КЛАНОВ</b>','<i>Сначала учитываются очки битв, затем рейтинг клана.</i>','━━━━━━━━━━━━━━']
                 for idx,cl in enumerate(clans,1):
                     count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id))
-                    lines.append(f'{idx}. 🛡 {cl.name} · {cl.points or 0} очк. · рейтинг {cl.rating or 0} · {count}/25')
+                    lines.append(f'{idx}. 🛡 <b>{html.escape(cl.name)}</b>\n   ⚔️ {cl.points or 0} очков · ⭐ {cl.rating or 0} · 👥 {count}/25')
                 if not clans: lines.append('Пока нет созданных кланов.')
                 await c.message.answer('\n'.join(lines))
             elif action=='battle':
                 if not member: await c.answer('Сначала вступите в клан.',show_alert=True); return
-                await c.message.answer(await weekly_clan_battle_text(s),reply_markup=clan_battle_keyboard())
+                await c.message.answer(await weekly_clan_battle_text(s),parse_mode='HTML',reply_markup=clan_battle_keyboard())
             elif action=='invite':
                 if not member: await c.answer('Сначала вступите в клан.',show_alert=True); return
                 if member.role not in ('owner','admin'): await c.answer('Приглашать могут владелец и администратор клана.',show_alert=True); return
                 clan_invite_steps.add(c.from_user.id)
-                await c.message.answer('Введите Telegram ID игрока, которого хотите пригласить. Для отмены — /cancelclan.')
+                await c.message.answer('📨 <b>ПРИГЛАШЕНИЕ В КЛАН</b>\nОтправьте числовой Telegram ID игрока.\nДля отмены — /cancelclan.',parse_mode='HTML')
         await c.answer()
 
     @dp.callback_query(F.data.startswith('clanjoin:'))
@@ -2152,7 +2186,7 @@ async def main():
         async with Session() as s:
             try:
                 await active_user(s,c.from_user); cl=await join_clan(s,c.from_user.id,cid)
-                await c.message.answer(f'✅ Вы вступили в клан «{cl.name}».',reply_markup=clan_keyboard(True))
+                await c.message.answer(f'🎉 <b>ДОБРО ПОЖАЛОВАТЬ В КЛАН!</b>\n🛡 {html.escape(cl.name)}',parse_mode='HTML',reply_markup=clan_keyboard(True))
             except ValueError as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
 
@@ -2163,8 +2197,8 @@ async def main():
             try:
                 await active_user(s,c.from_user); inv=await create_clan_invite(s,c.from_user.id,target)
                 kb=InlineKeyboardBuilder(); kb.button(text='✅ Принять',callback_data=f'clanyes:{inv.id}'); kb.button(text='❌ Отклонить',callback_data=f'clanno:{inv.id}'); kb.adjust(2)
-                await c.bot.send_message(target,'🛡 Вас приглашают в клан.',reply_markup=kb.as_markup())
-                await c.message.answer('Приглашение отправлено.')
+                await c.bot.send_message(target,'🛡 <b>ПРИГЛАШЕНИЕ В КЛАН</b>\nПримите или отклоните приглашение:',parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.message.answer('✅ Приглашение отправлено!')
             except Exception as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
 
@@ -2172,7 +2206,7 @@ async def main():
     async def clan_cancel(m:Message):
         clan_steps.pop(m.from_user.id,None)
         clan_invite_steps.discard(m.from_user.id)
-        await m.answer('Действие с кланом отменено.')
+        await m.answer('↩️ Действие с кланом отменено.')
 
     @dp.message(lambda m: m.from_user.id in clan_invite_steps and not (m.text or '').startswith('/'))
     async def clan_invite_input(m:Message):
@@ -2191,7 +2225,7 @@ async def main():
                 kb.button(text='❌ Отклонить',callback_data=f'clanno:{inv.id}')
                 kb.adjust(2)
                 try:
-                    await m.bot.send_message(target,'🛡 Вас приглашают в клан. Приглашение доступно ниже:',reply_markup=kb.as_markup())
+                    await m.bot.send_message(target,'🛡 <b>ПРИГЛАШЕНИЕ В КЛАН</b>\nПримите или отклоните приглашение:',parse_mode='HTML',reply_markup=kb.as_markup())
                 except Exception:
                     inv.status='delivery_failed'
                     await s.commit()
@@ -2211,7 +2245,7 @@ async def main():
             try:
                 cl=await create_clan(s,m.from_user.id,name)
                 clan_steps.pop(m.from_user.id,None)
-                await m.answer(f'✅ Клан «{cl.name}» создан.',reply_markup=clan_keyboard(True))
+                await m.answer(f'🎉 <b>КЛАН СОЗДАН!</b>\n🛡 <b>{html.escape(cl.name)}</b>\nТеперь вы его владелец.',parse_mode='HTML',reply_markup=clan_keyboard(True))
             except ValueError as e: await m.answer(str(e))
 
     @dp.callback_query(F.data.startswith(('clanyes:','clanno:')))
@@ -2222,8 +2256,8 @@ async def main():
                 await active_user(s,c.from_user)
                 inv=await resolve_clan_invite(s,iid,c.from_user.id,accept)
                 clan_obj=await s.get(Clan,inv.clan_id)
-                await c.message.answer(f'Вы вступили в клан «{clan_obj.name}».' if accept else 'Приглашение отклонено.')
-                try: await c.bot.send_message(inv.inviter_id,f'Игрок {c.from_user.id} '+('вступил в ваш клан.' if accept else 'отклонил приглашение.'))
+                await c.message.answer((f'🎉 <b>Вы вступили в клан «{html.escape(clan_obj.name)}»!</b>' if accept else '✉️ Приглашение отклонено.'),parse_mode='HTML',reply_markup=clan_keyboard(True) if accept else None)
+                try: await c.bot.send_message(inv.inviter_id,f'📣 <b>ОТВЕТ НА ПРИГЛАШЕНИЕ</b>\nИгрок <b>{html.escape(c.from_user.full_name)}</b> '+('вступил в ваш клан. 🎉' if accept else 'отклонил приглашение.'),parse_mode='HTML')
                 except Exception: pass
             except ValueError as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
@@ -2234,8 +2268,8 @@ async def main():
             try:
                 u=await active_user(s,m.from_user)
                 member=await s.scalar(select(ClanMember).where(ClanMember.user_id==u.id))
-                if not member: await m.answer('Сначала вступите в клан.'); return
-                await m.answer(await weekly_clan_battle_text(s),reply_markup=clan_battle_keyboard())
+                if not member: await m.answer('🛡 Сначала вступите в клан, чтобы открыть недельную битву.'); return
+                await m.answer(await weekly_clan_battle_text(s),parse_mode='HTML',reply_markup=clan_battle_keyboard())
             except ValueError as e: await m.answer(str(e))
 
     @dp.message(Command('bp'))
