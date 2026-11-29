@@ -864,8 +864,7 @@ async def process_contests(bot):
     completed=[]
     async with Session() as s:
         rows=(await s.scalars(select(AppSetting).where(
-            AppSetting.setting_key >= 'contest_history:',
-            AppSetting.setting_key < 'contest_history;'
+            AppSetting.setting_key.like('contest_history:%')
         ).order_by(AppSetting.setting_key).limit(100).with_for_update())).all()
         for row in rows:
             try:
