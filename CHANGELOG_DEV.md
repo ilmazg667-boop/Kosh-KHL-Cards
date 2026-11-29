@@ -1,3 +1,10 @@
+## 2026-11-29 — Admin contests
+
+- Added an admin contest workflow with title, description, prize, Moscow-time deadline, and configurable 1–10 prize places.
+- New contests are announced to registered, non-banned players; players join by sending «Участвую», with duplicate-entry protection.
+- Expired contests are automatically closed by the worker, winners are selected randomly without duplicates, and participants/admins are notified.
+- Added contest history with details including participant count, creation date, creator, deadline, prize, and winning places. Prize delivery is coordinated manually by admins.
+
 ## 2026-11-29 — Admin broadcast
 
 - Added a 📢 Рассылка action to the admin panel.
