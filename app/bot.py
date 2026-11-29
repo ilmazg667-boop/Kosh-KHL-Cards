@@ -82,11 +82,11 @@ async def notify_auction_players(bot, owner_id, auction_id, player_name, ovr, st
     """Send new-auction announcements to registered players except the card owner."""
     async with Session() as session:
         player_ids=(await session.scalars(select(User.id).where(User.id != owner_id, User.is_banned.is_(False)))).all()
-    message=(f'🔨 <b>НАЧАЛСЯ НОВЫЙ АУКЦИОН!</b>\\n'
-             f'🃏 {html.escape(player_name)} · {ovr} OVR\\n'
-             f'🆔 Аукцион: #{auction_id}\\n'
-             f'💰 Стартовая цена: {start_price:,} 🪙\\n'
-             f'⏳ Завершение: {format_msk(ends_at)} МСК\\n'
+    message=(f'🔨 <b>НАЧАЛСЯ НОВЫЙ АУКЦИОН!</b>\n'
+             f'🃏 {html.escape(player_name)} · {ovr} OVR\n'
+             f'🆔 Аукцион: #{auction_id}\n'
+             f'💰 Стартовая цена: {start_price:,} 🪙\n'
+             f'⏳ Завершение: {format_msk(ends_at)} МСК\n'
              f'Откройте /auctions, чтобы посмотреть лот и сделать ставку.')
     sent=0
     for player_id in player_ids:
@@ -2748,7 +2748,7 @@ async def main():
             active=await s.scalar(select(func.count(GuessPhotoPlayer.id)).where(GuessPhotoPlayer.active.is_(True))) or 0
             setting=await s.get(AppSetting,'guessphoto_enabled')
             enabled=bool(setting and setting.setting_value=='1')
-        await m.answer('Загадок: '+str(total)+'\\nАктивных: '+str(active)+'\\nРежим: '+('включён' if enabled else 'выключен'))
+        await m.answer('Загадок: '+str(total)+'\nАктивных: '+str(active)+'\nРежим: '+('включён' if enabled else 'выключен'))
 
     @dp.message(Command('admin'))
     async def admin_help(m):
@@ -4938,7 +4938,7 @@ async def main():
             s.add(GuessPhotoGroupSession(chat_id=m.chat.id,player_id=player.id,attempts_by_user={},started_by=m.from_user.id))
             await s.commit()
             photo_id=player.photo_file_id
-        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. Первый правильный ответ приносит 500 монет!')
+        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. Первый правильный ответ приносит 500 монет!')
 
     @dp.message(Command('guessphoto_skip'))
     async def guessphoto_skip(m:Message):
