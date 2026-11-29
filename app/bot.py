@@ -651,13 +651,13 @@ async def main():
             pending=sum(1 for row in rows if not row.reward_claimed)
             bot_info=await c.bot.get_me()
             link=f'https://t.me/{bot_info.username}?start=ref_{c.from_user.id}'
-            text_value=(f'🏒 <b>Реферальная программа Kosh KHL Cards</b>\\n\\n'
-                f'🔗 Ваша ссылка:\\n<code>{link}</code>\\n\\n'
-                f'👥 Приглашено игроков: <b>{total}</b>\\n'
-                f'🏒 Завершили 5 матчей: <b>{completed}</b>\\n'
-                f'⏳ Ещё играют: <b>{pending}</b>\\n'
-                f'🎁 Наград получено: <b>{completed}</b>\\n\\n'
-                f'За каждого друга, который завершит 5 матчей, вы получите 10 000 🪙, 25 💎 и один бесплатный пак.\\n'
+            text_value=(f'🏒 <b>Реферальная программа Kosh KHL Cards</b>\n\n'
+                f'🔗 Ваша ссылка:\n<code>{link}</code>\n\n'
+                f'👥 Приглашено игроков: <b>{total}</b>\n'
+                f'🏒 Завершили 5 матчей: <b>{completed}</b>\n'
+                f'⏳ Ещё играют: <b>{pending}</b>\n'
+                f'🎁 Наград получено: <b>{completed}</b>\n\n'
+                f'За каждого друга, который завершит 5 матчей, вы получите 10 000 🪙, 25 💎 и один бесплатный пак.\n'
                 f'Друг получит 2 случайные карточки OVR 75+.')
             kb=InlineKeyboardBuilder(); kb.button(text='📋 Поделиться ссылкой',url=f'https://t.me/share/url?url={link}&text=Заходи%20в%20Kosh%20KHL%20Cards!'); kb.button(text='⬅️ Назад в профиль',callback_data='player:profile'); kb.adjust(1)
             await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
