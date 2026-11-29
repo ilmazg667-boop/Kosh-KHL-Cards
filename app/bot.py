@@ -2546,12 +2546,15 @@ async def main():
             kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🚫 <b>УПРАВЛЕНИЕ БАНАМИ</b>\n\nВыберите действие. Здесь собраны блокировка, список забаненных, раздача их имущества и удаление игровых данных.',reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='giveaways':
+            # Acknowledge the Telegram callback immediately so the button does not appear stuck
+            # while the history records and participant details are loaded from PostgreSQL.
+            await c.answer('Загружаю историю…')
             if len(action)>2 and action[2]=='detail':
                 giveaway_id=action[3] if len(action)>3 else ''
                 async with Session() as s:
                     item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
                     if not item:
-                        await c.answer('Раздача не найдена.',show_alert=True); return
+                        await c.message.answer('Раздача не найдена.'); return
                     try: data=json.loads(item.setting_value or '{}')
                     except Exception: data={}
                     participant_ids=list(dict.fromkeys(data.get('participants',[])))
