@@ -937,6 +937,7 @@ async def process_contests(bot):
             admin_lines.append(f"{item['place']}. {admin_username} · {nickname} · ID <code>{uid}</code> — {prize}")
         public_result='\n'.join(public_lines) or 'Победителей нет — никто не участвовал.'
         for uid in participant_ids:
+            await send(bot,uid,"🏆 <b>РЕЗУЛЬТАТЫ КОНКУРСА</b>\n"+public_result,parse_mode='HTML')
             if uid in winners:
                 label=html.escape(reward_by_user.get(uid,'Приз'))
                 message=(f"🎉 <b>ВЫ ВЫИГРАЛИ!</b> 🏆\n\n"
@@ -946,8 +947,6 @@ async def process_contests(bot):
             else:
                 message='🏁 Конкурс завершён. В этот раз вы не выиграли. Спасибо за участие!'
             await send(bot,uid,message,parse_mode='HTML')
-            if uid not in winners:
-                await send(bot,uid,"🏆 <b>РЕЗУЛЬТАТЫ КОНКУРСА</b>\n"+public_result,parse_mode='HTML')
         await send(bot,int(data.get('admin_id') or 0),
             f"🏁 <b>КОНКУРС ЗАВЕРШЁН</b>\nУчастников: {len(participant_ids)}\nПобедители:\n"+
             ('\n'.join(admin_lines) if admin_lines else 'Победителей нет — никто не участвовал.'),parse_mode='HTML')
