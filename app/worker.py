@@ -1,12 +1,12 @@
 """Persistent match/auction worker. Run separately: python -m app.worker"""
-import asyncio, os, random, logging, html
+import asyncio, os, random, logging, html, json
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite
+from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
 from .game import simulate, team_power, chemistry, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
@@ -761,6 +761,86 @@ async def guarded_process_match(match_id,bot,redis_client=None):
             try: await lock.release()
             except Exception: pass
 
+async def process_ban_loot_giveaway(bot):
+    """Resolve the single active 10-minute public giveaway exactly once."""
+    async with Session() as s:
+        setting=await s.scalar(select(AppSetting).where(AppSetting.setting_key=='ban_loot_giveaway').with_for_update())
+        if not setting or not setting.setting_value:
+            return
+        try:
+            data=json.loads(setting.setting_value)
+            if data.get('status')!='registration':
+                return
+            deadline=datetime.fromisoformat(data['ends_at'])
+            if deadline.tzinfo is None:
+                deadline=deadline.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc)<deadline:
+                return
+        except Exception:
+            logger.exception('Invalid banned-loot giveaway state')
+            return
+        participant_ids=list(dict.fromkeys(int(x) for x in data.get('participants',[])))
+        recipients=(await s.scalars(select(User).where(User.id.in_(participant_ids),User.is_banned.is_(False)))).all() if participant_ids else []
+        if not recipients:
+            data['status']='finished'
+            data['result']='no_participants'
+            setting.setting_value=json.dumps(data,ensure_ascii=False)
+            await s.commit()
+            return
+        recipient_ids=[u.id for u in recipients]
+        banned_id=int(data['banned_user_id'])
+        target=await s.get(User,banned_id)
+        owned_ids=list(data.get('owned_card_ids',[])) if data.get('cards') else []
+        moved_cards=0
+        card_wins={}
+        for owned_id in owned_ids:
+            owned=await s.get(OwnedCard,int(owned_id))
+            if not owned or owned.user_id!=banned_id:
+                continue
+            receiver_id=random.choice(recipient_ids)
+            owned.user_id=receiver_id
+            owned.slot=''
+            owned.locked=False
+            moved_cards+=1
+            card_wins[receiver_id]=card_wins.get(receiver_id,0)+1
+        coins=int(data.get('coins',0)) if data.get('currency') else 0
+        gems=int(data.get('gems',0)) if data.get('currency') else 0
+        currency_wins={}
+        if target and coins:
+            receiver_id=random.choice(recipient_ids)
+            receiver=await s.get(User,receiver_id)
+            receiver.coins+=coins
+            currency_wins.setdefault(receiver_id,[]).append(f'{coins} 🪙')
+        if target and gems:
+            receiver_id=random.choice(recipient_ids)
+            receiver=await s.get(User,receiver_id)
+            receiver.gems+=gems
+            currency_wins.setdefault(receiver_id,[]).append(f'{gems} 💎')
+        if target:
+            if data.get('currency'):
+                target.coins=0
+                target.gems=0
+        data['status']='finished'
+        data['result']={'cards':moved_cards,'coins':coins,'gems':gems,'card_wins':card_wins,'currency_wins':currency_wins,'participants':recipient_ids}
+        setting.setting_value=json.dumps(data,ensure_ascii=False)
+        s.add(AuditLog(actor_id=int(data.get('admin_id') or 0),action='ban_loot_giveaway_finished',target_id=banned_id,
+                       details=f'participants={len(recipient_ids)};cards={moved_cards};coins={coins};gems={gems}'))
+        await s.commit()
+    for user in recipients:
+        card_count=card_wins.get(user.id,0)
+        currency=currency_wins.get(user.id,[])
+        if card_count or currency:
+            parts=[]
+            if card_count:
+                parts.append(f'🃏 Карточек: {card_count}')
+            if currency:
+                parts.append('Валюта: '+', '.join(currency))
+            await send(bot,user.id,'🎉 <b>Вы выиграли в раздаче имущества!</b>\n'+'\n'.join(parts)+'\nНаграды уже добавлены в ваш аккаунт.',parse_mode='HTML')
+        else:
+            await send(bot,user.id,'🎲 Раздача завершена. В этот раз вам ничего не выпало — удачи в следующий раз!')
+    logger.info('Banned-loot giveaway completed: banned_user=%s participants=%s cards=%s coins=%s gems=%s',banned_id,len(recipients),moved_cards,coins,gems)
+
+
 async def run_worker():
     logger.info('Worker starting; tick=%ss bot_token_configured=%s redis_configured=%s', TICK, bool(BOT_TOKEN), bool(REDIS_URL))
     await init_db()
@@ -821,6 +901,7 @@ async def run_worker():
                             reason='Минимальная цена не достигнута' if winner_id and bid<minimum else 'Покупатель не найден или лот недоступен'
                             await send(bot,owner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nКарточка: {card_name}\nПричина: {reason if winner_id else "Не поступило ни одной ставки"}\nКарточка возвращена в вашу коллекцию.\n💰 Ваш баланс: {owner_balance} 🪙')
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
+                await process_ban_loot_giveaway(bot)
                 await matchmaking(bot)
                 async with Session() as s:
                     queued=(await s.scalars(select(Match.id).where(Match.status=='queued').limit(20))).all()
