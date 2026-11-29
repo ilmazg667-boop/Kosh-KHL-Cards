@@ -29,13 +29,13 @@ from .services import (get_or_create_user, lineup, claim_daily, open_pack, equip
 def keyboard():
     kb=InlineKeyboardBuilder()
     items=[
-        ('🏒 Моя команда','team'),('🏒 Матчи','matches'),
-        ('🃏 Карточки','cards'),('📦 Паки','packs'),
-        ('🏪 Рынок','market'),('🔨 Аукционы','auctions'),
-        ('🏆 Рейтинг','leaderboard'),('🏆 Топы','tops'),('🎁 Ежедневная награда','daily'),
-        ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
-        ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
-        ('👤 Профиль','profile'),('🎟 Промокоды','promo'),
+        ('🟦 🏒 Моя команда','team'),('🟩 ⚔️ Матчи','matches'),
+        ('🟪 🃏 Карточки','cards'),('🟨 📦 Паки','packs'),
+        ('🟦 🏪 Рынок','market'),('🟧 🔨 Аукционы','auctions'),
+        ('🟨 🏆 ТОПЫ','tops'),('🟩 🎁 Ежедневная награда','daily'),
+        ('🟥 ⚔️ Турнир','tournament'),('🟦 🛡 Кланы','clans'),
+        ('🟪 🔁 Обмены','trades'),('🟨 🎟 Battle Pass','battlepass'),
+        ('🟦 👤 Профиль','profile'),('🟩 🎟 Промокоды','promo'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
