@@ -2022,10 +2022,10 @@ async def main():
                     inv=await create_clan_invite(s,m.from_user.id,int(parts[2]))
                     kb=InlineKeyboardBuilder(); kb.button(text='✅ Принять',callback_data=f'clanyes:{inv.id}'); kb.button(text='❌ Отклонить',callback_data=f'clanno:{inv.id}'); kb.adjust(2)
                     try:
-                        await m.bot.send_message(int(parts[2]),'🛡 <b>ПРИГЛАШЕНИЕ В КЛАН</b>\\nПримите или отклоните приглашение:',parse_mode='HTML',reply_markup=kb.as_markup())
+                        await m.bot.send_message(int(parts[2]),'🛡 <b>ПРИГЛАШЕНИЕ В КЛАН</b>\nПримите или отклоните приглашение:',parse_mode='HTML',reply_markup=kb.as_markup())
                     except Exception:
                         inv.status='delivery_failed'; await s.commit()
-                        await m.answer('⚠️ <b>Не удалось отправить приглашение.</b>\\nИгрок должен сначала открыть бота и нажать /start.',parse_mode='HTML')
+                        await m.answer('⚠️ <b>Не удалось отправить приглашение.</b>\nИгрок должен сначала открыть бота и нажать /start.',parse_mode='HTML')
                         return
                     await m.answer('📨 Приглашение отправлено!')
                 except ValueError as e: await m.answer(str(e))
@@ -2214,7 +2214,7 @@ async def main():
             target=int(raw)
             if target<=0: raise ValueError
         except ValueError:
-            await m.answer('⚠️ Введите корректный числовой Telegram ID.\\nДля отмены — /cancelclan.')
+            await m.answer('⚠️ Введите корректный числовой Telegram ID.\nДля отмены — /cancelclan.')
             return
         async with Session() as s:
             try:
