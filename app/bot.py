@@ -2539,30 +2539,25 @@ async def main():
         action=c.data.split(':')
         if action[1]=='contests':
             if len(action)>2 and action[2]=='create':
-                admin_steps[c.from_user.id]={'kind':'contest_create','step':'prize_type','data':{}}
-                kb=InlineKeyboardBuilder()
-                kb.button(text='🃏 Карточка',callback_data='adm:contests:prize:card')
-                kb.button(text='🪙 Монеты',callback_data='adm:contests:prize:coins')
-                kb.button(text='💎 Кристаллы',callback_data='adm:contests:prize:gems')
-                kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
-                kb.adjust(1)
-                await c.message.answer('🎉 <b>СОЗДАНИЕ КОНКУРСА</b>\n\nВыберите, что получит победитель:',parse_mode='HTML',reply_markup=kb.as_markup())
+                admin_steps[c.from_user.id]={'kind':'contest_create','step':'places_count','data':{}}
+                await c.message.answer('🎉 <b>СОЗДАНИЕ КОНКУРСА</b>\n\nСколько призовых мест будет в конкурсе? Введите число от 1 до 10.\n\nДля отмены: /canceladmin',parse_mode='HTML')
             elif len(action)>2 and action[2]=='cancel':
                 admin_steps.pop(c.from_user.id,None)
                 await c.message.answer('Создание конкурса отменено.',reply_markup=admin_keyboard())
-            elif len(action)>3 and action[2]=='prize':
+            elif len(action)>3 and action[2]=='placeprize':
                 state=admin_steps.get(c.from_user.id)
-                if not state or state.get('kind')!='contest_create' or state.get('step')!='prize_type':
+                if not state or state.get('kind')!='contest_create' or state.get('step')!='place_prize_type':
                     await c.answer('Начните создание конкурса заново.',show_alert=True); return
                 prize_type=action[3]
                 if prize_type not in ('card','coins','gems'):
                     await c.answer('Неизвестный тип приза.',show_alert=True); return
-                state['data']['prize_type']=prize_type
-                state['step']='prize_value'
-                prompts={'card':'Введите ID карточки из каталога, которую получит победитель.',
-                         'coins':'Введите количество монет для каждого победителя.',
-                         'gems':'Введите количество кристаллов для каждого победителя.'}
-                await c.message.answer('🎁 '+prompts[prize_type]+'\nДля отмены: /canceladmin')
+                state['data']['current_prize_type']=prize_type
+                state['step']='place_prize_value'
+                place=state['data'].get('current_place',1)
+                prompts={'card':'Введите ID карточки из каталога.',
+                         'coins':'Введите количество монет.',
+                         'gems':'Введите количество кристаллов.'}
+                await c.message.answer(f"🎁 <b>Награда за {place} место</b>\n{prompts[prize_type]}\nДля отмены: /canceladmin",parse_mode='HTML')
             elif len(action)>2 and action[2]=='history':
                 async with Session() as s:
                     rows=(await s.scalars(select(AppSetting).where(
@@ -2597,18 +2592,19 @@ async def main():
                     names={u.id:(' '.join(x for x in (u.first_name,u.last_name) if x).strip() or ('@'+u.username if u.username else str(u.id))) for u in users}
                 fmt=lambda value: format_msk(datetime.fromisoformat(value)) if value else '—'
                 status='🟢 Приём участников' if data.get('status')=='active' else '🏁 Завершён'
-                prize=html.escape(str(data.get('reward_label') or data.get('prize') or '—'))
+                prizes=data.get('prizes') or [{'place':1,'label':data.get('reward_label') or data.get('prize') or '—'}]
+                prize_lines=[f"{int(p.get('place',idx+1))} место — {html.escape(str(p.get('label','Приз')))}" for idx,p in enumerate(prizes)]
                 lines=['🎉 <b>ИНФОРМАЦИЯ О КОНКУРСЕ</b>',f"Статус: {status}",
                     f"Создан: {fmt(data.get('created_at'))} МСК",
                     f"Создал: {html.escape(str(data.get('admin_name') or data.get('admin_id') or '—'))} · ID <code>{data.get('admin_id','—')}</code>",
                     f"Окончание: {fmt(data.get('ends_at'))} МСК",f"Участников: <b>{len(ids)}</b>",
-                    f"Приз каждому победителю: <b>{prize}</b>",
-                    f"Количество победителей: {int(data.get('places',1))}"]
+                    '<b>НАГРАДЫ ПО МЕСТАМ</b>']+prize_lines
                 lines += ['', '<b>ПРИЗОВЫЕ МЕСТА</b>']
                 if winners:
                     for win in winners:
                         uid=int(win.get('user_id',0))
-                        lines.append(f"{win.get('place')}. {html.escape(names.get(uid,str(uid)))} · ID <code>{uid}</code>")
+                        reward=next((p.get('label') for p in prizes if int(p.get('place',0))==int(win.get('place',0))),None)
+                        lines.append(f"{win.get('place')}. {html.escape(names.get(uid,str(uid)))} · ID <code>{uid}</code>"+(f" — {html.escape(str(reward))}" if reward else ''))
                 elif data.get('status')=='active': lines.append('Победители будут выбраны автоматически после окончания.')
                 else: lines.append('Победителей нет — никто не участвовал.')
                 kb=InlineKeyboardBuilder(); kb.button(text='⬅️ К истории конкурсов',callback_data='adm:contests:history'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
@@ -3463,25 +3459,56 @@ async def main():
         try:
             if kind=='contest_create':
                 data=state.setdefault('data',{})
-                if step=='prize_value':
+                if step=='places_count':
+                    places=int(m.text.strip())
+                    if places<1 or places>10:
+                        await m.answer('Укажите от 1 до 10 призовых мест.'); return
+                    data['places']=places
+                    data['prizes']=[]
+                    data['current_place']=1
+                    state['step']='place_prize_type'
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card')
+                    kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins')
+                    kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                    kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
+                    kb.adjust(1)
+                    await m.answer('🏅 <b>НАГРАДА ЗА 1 МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
+                elif step=='place_prize_value':
                     value=int(m.text.strip())
-                    prize_type=data.get('prize_type')
+                    prize_type=data.get('current_prize_type')
+                    place=int(data.get('current_place',1))
+                    prize={'place':place,'type':prize_type}
                     if prize_type=='card':
                         async with Session() as s:
                             card=await s.get(Card,value)
                             if not card or not card.active:
                                 await m.answer('Активная карточка с таким ID не найдена. Введите ID ещё раз.'); return
-                            data['card_id']=card.id
-                            data['reward_label']=f'🃏 {card.player_name} · {card.ovr} OVR'
+                            prize['card_id']=card.id
+                            prize['label']=f'🃏 {card.player_name} · {card.ovr} OVR'
                     elif prize_type in ('coins','gems'):
                         maximum=100000000 if prize_type=='coins' else 1000000
-                        if value<1 or value>maximum: raise ValueError()
-                        data['amount']=value
-                        data['reward_label']=f'{value:,} '+('🪙 монет' if prize_type=='coins' else '💎 кристаллов')
+                        if value<1 or value>maximum:
+                            await m.answer(f'Введите число от 1 до {maximum:,}.'); return
+                        prize['amount']=value
+                        prize['label']=f'{value:,} '+('🪙 монет' if prize_type=='coins' else '💎 кристаллов')
                     else:
-                        await m.answer('Сначала выберите тип приза через меню конкурсов.'); return
-                    state['step']='duration'
-                    await m.answer('⏳ Укажите длительность конкурса: например 30м, 2ч, 3д или 1д12ч.')
+                        await m.answer('Выберите тип награды кнопкой.'); return
+                    data['prizes'].append(prize)
+                    if place<int(data['places']):
+                        data['current_place']=place+1
+                        state['step']='place_prize_type'
+                        kb=InlineKeyboardBuilder()
+                        kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card')
+                        kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins')
+                        kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                        kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
+                        kb.adjust(1)
+                        await m.answer(f"✅ Награда за {place} место: {html.escape(prize['label'])}\n\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\nВыберите тип награды:",parse_mode='HTML',reply_markup=kb.as_markup())
+                    else:
+                        state['step']='duration'
+                        prize_lines='\n'.join(f"{p['place']} место — {html.escape(p['label'])}" for p in data['prizes'])
+                        await m.answer(f"✅ Все призы настроены:\n{prize_lines}\n\n⏳ Теперь укажите длительность конкурса: например 30м, 2ч, 3д или 1д12ч.",parse_mode='HTML')
                 elif step=='duration':
                     import re
                     raw=m.text.strip().lower().replace(' ','')
@@ -3494,18 +3521,18 @@ async def main():
                     created=now(); ends=created+timedelta(minutes=minutes)
                     cid=str(int(created.timestamp()*1000))
                     data['ends_at']=ends.astimezone(timezone.utc).isoformat()
-                    payload={'contest_id':cid,'reward_type':data['prize_type'],'reward_amount':data.get('amount'),
-                        'reward_card_id':data.get('card_id'),'reward_label':data['reward_label'],
-                        'places':1,'status':'active','created_at':created.isoformat(),'ends_at':data['ends_at'],
+                    payload={'contest_id':cid,'prizes':data['prizes'],'places':data['places'],
+                        'status':'active','created_at':created.isoformat(),'ends_at':data['ends_at'],
                         'admin_id':m.from_user.id,'admin_name':m.from_user.full_name,'participants':[],'winners':[]}
+                    prize_lines='\n'.join(f"{p['place']} место — {html.escape(p['label'])}" for p in data['prizes'])
                     announcement=(f"🎉 <b>НОВЫЙ КОНКУРС!</b>\n\n"
-                        f"🎁 <b>Приз:</b> {html.escape(data['reward_label'])}\n"
+                        f"🎁 <b>ПРИЗЫ:</b>\n{prize_lines}\n\n"
                         f"⏳ <b>Длительность:</b> {raw}\n"
                         f"🏁 <b>Завершение:</b> {format_msk(ends)} МСК\n\n"
                         "Для участия просто напишите: <b>Участвую</b>")
                     async with Session() as s:
                         s.add(AppSetting(setting_key=f'contest_history:{cid}',setting_value=json.dumps(payload,ensure_ascii=False)))
-                        await audit(s,m.from_user.id,'contest_create',int(cid),f"{data['prize_type']}:{data.get('amount') or data.get('card_id')} ends={data['ends_at']}")
+                        await audit(s,m.from_user.id,'contest_create',int(cid),f"prizes={json.dumps(data['prizes'],ensure_ascii=False)} ends={data['ends_at']}")
                         await s.commit()
                     sent=failed=0; last_id=0
                     while True:
@@ -3518,7 +3545,7 @@ async def main():
                             await asyncio.sleep(0.05)
                         last_id=ids[-1]
                     admin_steps.pop(m.from_user.id,None)
-                    await m.answer(f"✅ Конкурс создан!\nПриз: {data['reward_label']}\nДлительность: {raw}\nID: {cid}\nРассылка: доставлено {sent}, ошибок {failed}.",reply_markup=admin_keyboard())
+                    await m.answer(f"✅ Конкурс создан!\nПризы:\n{prize_lines}\nДлительность: {raw}\nID: {cid}\nРассылка: доставлено {sent}, ошибок {failed}.",reply_markup=admin_keyboard(),parse_mode='HTML')
                 return
             if kind=='tournament_prize' and step=='amounts':
                 parts=m.text.replace(',',' ').split()
