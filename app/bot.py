@@ -4543,9 +4543,17 @@ async def main():
     async def stats(m):
         if not admin(m.from_user.id): return
         async with Session() as s:
-            users=await s.scalar(select(func.count(User.id))); cards=await s.scalar(select(func.count(Card.id)))
-            matches=await s.scalar(select(func.count(Match.id))); listings=await s.scalar(select(func.count(MarketListing.id)).where(MarketListing.status=='active'))
-            await m.answer(f'📊 Статистика\nИгроки: {users}\nШаблоны карточек: {cards}\nМатчи: {matches}\nАктивные лоты: {listings}')
+            users=await s.scalar(select(func.count(User.id)))
+            cards=await s.scalar(select(func.count(Card.id)))
+            unique_players=await s.scalar(select(func.count(func.distinct(func.coalesce(func.nullif(Card.player_key, ''), Card.player_name)))))
+            owned_cards=await s.scalar(select(func.count(OwnedCard.id)))
+            matches=await s.scalar(select(func.count(Match.id)))
+            listings=await s.scalar(select(func.count(MarketListing.id)).where(MarketListing.status=='active'))
+            await m.answer(
+                f'📊 Статистика\nИгроки: {users}\nШаблоны карточек: {cards}\n'
+                f'Уникальные хоккеисты: {unique_players}\nКарточки у игроков: {owned_cards}\n'
+                f'Матчи: {matches}\nАктивные лоты: {listings}'
+            )
 
     @dp.message(lambda m: m.from_user.id in admin_auction_steps)
     async def admin_auction_wizard(m:Message):
