@@ -859,6 +859,49 @@ async def process_ban_loot_giveaway(bot):
     logger.info('Banned-loot giveaway completed: banned_user=%s participants=%s cards=%s coins=%s gems=%s',banned_id,len(recipients),moved_cards,coins,gems)
 
 
+async def process_contests(bot):
+    """Close expired contests, select unique winners once, and notify participants."""
+    async with Session() as s:
+        rows=(await s.scalars(select(AppSetting).where(
+            AppSetting.setting_key >= 'contest_history:',
+            AppSetting.setting_key < 'contest_history;'
+        ).order_by(AppSetting.setting_key).limit(100))).all()
+        completed=[]
+        for row in rows:
+            try: data=json.loads(row.setting_value or '{}')
+            except Exception: continue
+            if data.get('status')!='active': continue
+            ends=datetime.fromisoformat(data.get('ends_at',''))
+            if ends.tzinfo is None: ends=ends.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc)<ends: continue
+            participants=list(dict.fromkeys(int(x) for x in data.get('participants',[])))
+            winners=random.sample(participants,min(len(participants),int(data.get('places',1)))) if participants else []
+            data['status']='finished'
+            data['finished_at']=datetime.now(timezone.utc).isoformat()
+            data['winners']=[{'place':i+1,'user_id':uid} for i,uid in enumerate(winners)]
+            row.setting_value=json.dumps(data,ensure_ascii=False)
+            completed.append((data,participants))
+        if completed: await s.commit()
+    for data,participants in completed:
+        title=data.get('title','Конкурс')
+        winner_ids={x['user_id'] for x in data.get('winners',[])}
+        winners_text='\\n'.join(f"{x['place']}. ID {x['user_id']}" for x in data.get('winners',[])) or 'Победителей нет — никто не участвовал.'
+        for uid in participants:
+            if uid in winner_ids:
+                place=next(x['place'] for x in data['winners'] if x['user_id']==uid)
+                message=f"🏆 Вы заняли {place} место в конкурсе «{title}»!\\n🎁 Приз: {data.get('prize','')}. Администрация свяжется с вами для вручения."
+            else:
+                message=f"🏁 Конкурс «{title}» завершён. В этот раз вы не заняли призовое место. Спасибо за участие!"
+            try: await bot.send_message(uid,message)
+            except Exception: pass
+        try:
+            await bot.send_message(int(data.get('admin_id') or 0),
+                f"🏁 Конкурс «{title}» завершён.\\nУчастников: {len(participants)}\\nПобедители:\\n{winners_text}")
+        except Exception: pass
+    if completed:
+        logger.info('Finalized %s contests',len(completed))
+
+
 async def run_worker():
     logger.info('Worker starting; tick=%ss bot_token_configured=%s redis_configured=%s', TICK, bool(BOT_TOKEN), bool(REDIS_URL))
     await init_db()
@@ -920,6 +963,7 @@ async def run_worker():
                             await send(bot,owner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nКарточка: {card_name}\nПричина: {reason if winner_id else "Не поступило ни одной ставки"}\nКарточка возвращена в вашу коллекцию.\n💰 Ваш баланс: {owner_balance} 🪙')
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
                 await process_ban_loot_giveaway(bot)
+                await process_contests(bot)
                 await matchmaking(bot)
                 async with Session() as s:
                     queued=(await s.scalars(select(Match.id).where(Match.status=='queued').limit(20))).all()
