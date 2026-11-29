@@ -2531,8 +2531,11 @@ async def main():
                         lines += ['', '<b>КТО КАКИЕ КАРТОЧКИ ВЫИГРАЛ</b>']
                         for uid,won_cards in card_wins.items():
                             lines.append(f'\n👤 {html.escape(user_names.get(int(uid),str(uid)))} · ID <code>{uid}</code>')
-                            for card in won_cards:
-                                lines.append(f'  🃏 {html.escape(str(card.get("player_name","Карточка")))} · {html.escape(str(card.get("club","—")))} · {html.escape(str(card.get("position","—")))} · OVR {card.get("ovr","—")} · {html.escape(str(card.get("rarity","—")))}')
+                            if isinstance(won_cards,list):
+                                for card in won_cards:
+                                    lines.append(f'  🃏 {html.escape(str(card.get("player_name","Карточка")))} · {html.escape(str(card.get("club","—")))} · {html.escape(str(card.get("position","—")))} · OVR {card.get("ovr","—")} · {html.escape(str(card.get("rarity","—")))}')
+                            else:
+                                lines.append(f'  🃏 Карточек: {won_cards} · названия в старой записи не сохранялись')
                     currency_wins=result.get('currency_wins',{})
                     if currency_wins:
                         lines += ['', '<b>ПОЛУЧЕННАЯ ВАЛЮТА</b>']
