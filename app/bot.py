@@ -13,7 +13,7 @@ from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
-    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage)
+    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match
