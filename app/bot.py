@@ -2022,12 +2022,12 @@ async def main():
                     inv=await create_clan_invite(s,m.from_user.id,int(parts[2]))
                     kb=InlineKeyboardBuilder(); kb.button(text='✅ Принять',callback_data=f'clanyes:{inv.id}'); kb.button(text='❌ Отклонить',callback_data=f'clanno:{inv.id}'); kb.adjust(2)
                     try:
-                        await m.bot.send_message(int(parts[2]),f'🛡 Вас приглашают в клан. Приглашение #{inv.id}',reply_markup=kb.as_markup())
+                        await m.bot.send_message(int(parts[2]),'🛡 <b>ПРИГЛАШЕНИЕ В КЛАН</b>\\nПримите или отклоните приглашение:',parse_mode='HTML',reply_markup=kb.as_markup())
                     except Exception:
                         inv.status='delivery_failed'; await s.commit()
-                        await m.answer('Не удалось доставить приглашение. Проверьте, запускал ли игрок бота.')
+                        await m.answer('⚠️ <b>Не удалось отправить приглашение.</b>\\nИгрок должен сначала открыть бота и нажать /start.',parse_mode='HTML')
                         return
-                    await m.answer('Приглашение отправлено.')
+                    await m.answer('📨 Приглашение отправлено!')
                 except ValueError as e: await m.answer(str(e))
                 return
             if len(parts)>=3 and parts[1].lower()=='kick':
@@ -2051,7 +2051,7 @@ async def main():
                 except ValueError as e: await m.answer(str(e))
                 return
             if len(parts)>=3 and parts[1].lower()=='join':
-                try: cl=await join_clan(s,m.from_user.id,int(parts[2])); await m.answer(f'Вы вступили в клан «{cl.name}».')
+                try: cl=await join_clan(s,m.from_user.id,int(parts[2])); await m.answer(f'🎉 <b>Вы вступили в клан «{html.escape(cl.name)}»!</b>',parse_mode='HTML',reply_markup=clan_keyboard(True))
                 except (ValueError,TypeError) as e: await m.answer(str(e))
                 return
             mem=await s.scalar(select(ClanMember).where(ClanMember.user_id==m.from_user.id))
@@ -2215,7 +2215,7 @@ await c.message.answer('\n'.join(lines),parse_mode='HTML')
             target=int(raw)
             if target<=0: raise ValueError
         except ValueError:
-            await m.answer('Введите корректный числовой Telegram ID. Для отмены — /cancelclan.')
+            await m.answer('⚠️ Введите корректный числовой Telegram ID.\\nДля отмены — /cancelclan.')
             return
         async with Session() as s:
             try:
@@ -2233,14 +2233,14 @@ await c.message.answer('\n'.join(lines),parse_mode='HTML')
                     clan_invite_steps.discard(m.from_user.id)
                     return
                 clan_invite_steps.discard(m.from_user.id)
-                await m.answer(f'✅ Приглашение отправлено игроку с ID {target}.')
+                await m.answer(f'📨 Приглашение отправлено игроку <code>{target}</code>.',parse_mode='HTML')
             except ValueError as e:
                 await m.answer(str(e))
 
     @dp.message(lambda m: m.from_user.id in clan_steps and not (m.text or '').startswith('/'))
     async def clan_create_input(m:Message):
         name=(m.text or '').strip()
-        if not name or len(name)>32: await m.answer('Название должно содержать от 1 до 32 символов.'); return
+        if not name or len(name)<3 or len(name)>30: await m.answer('⚠️ Название клана должно содержать от 3 до 30 символов.'); return
         async with Session() as s:
             try:
                 cl=await create_clan(s,m.from_user.id,name)
