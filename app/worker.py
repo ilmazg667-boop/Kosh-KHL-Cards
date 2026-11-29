@@ -803,12 +803,18 @@ async def process_ban_loot_giveaway(bot):
             owned=await s.get(OwnedCard,int(owned_id))
             if not owned or owned.user_id!=banned_id:
                 continue
+            card=await s.get(Card,owned.card_id)
             receiver_id=random.choice(recipient_ids)
             owned.user_id=receiver_id
             owned.slot=''
             owned.locked=False
             moved_cards+=1
-            card_wins[receiver_id]=card_wins.get(receiver_id,0)+1
+            if card:
+                card_wins.setdefault(receiver_id,[]).append({
+                    'card_id':card.id,'player_name':card.player_name,'club':card.club,
+                    'position':card.position,'ovr':card.ovr,'rarity':card.rarity,
+                    'country':card.country,'league':card.league
+                })
         coins=int(data.get('coins',0)) if data.get('currency') else 0
         gems=int(data.get('gems',0)) if data.get('currency') else 0
         currency_wins={}
