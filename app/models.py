@@ -343,3 +343,21 @@ class AppSetting(Base):
     setting_key: Mapped[str] = mapped_column(String(100), primary_key=True)
     setting_value: Mapped[str] = mapped_column(Text, default='')
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class GuessPhotoPlayer(Base):
+    __tablename__ = 'guess_photo_players'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    player_name: Mapped[str] = mapped_column(String(120), index=True)
+    photo_file_id: Mapped[str] = mapped_column(String(255))
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GuessPhotoSession(Base):
+    __tablename__ = 'guess_photo_sessions'
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey('guess_photo_players.id'))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
