@@ -84,13 +84,27 @@ async def claim_daily(session, user):
     user=await session.scalar(select(User).where(User.id==user.id).with_for_update())
     today=now().date().isoformat()
     if user.daily_claimed==today: return None
-    coins=random.randint(800,1600)
-    bonus=random.random()<0.18
-    if bonus: coins+=random.randint(300,700)
-    gems=random.randint(1,3) if random.random()<0.16 else 0
+    # A varied daily reward pool: each day grants a different bundle.
+    reward=random.choices(
+        ['wallet','crystals','contract','jackpot'],
+        weights=[42,28,22,8], k=1
+    )[0]
+    if reward=='wallet':
+        coins=random.randint(1200,2200); gems=random.randint(1,2)
+        reward_name='Полный кошелёк'
+    elif reward=='crystals':
+        coins=random.randint(500,1000); gems=random.randint(4,7)
+        reward_name='Кристальный запас'
+    elif reward=='contract':
+        coins=random.randint(2200,3400); gems=0
+        reward_name='Контракт дня'
+    else:
+        coins=random.randint(3000,5000); gems=random.randint(5,10)
+        reward_name='ДЖЕКПОТ ДНЯ'
+    bonus=reward=='jackpot'
     user.daily_claimed=today; user.coins+=coins; user.gems+=gems
     await session.commit()
-    return coins,gems,bonus
+    return coins,gems,bonus,reward_name
 
 def pack_card_exclusion():
     # Exclusive Semён Koshelev variants are granted only through their
