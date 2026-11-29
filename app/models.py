@@ -361,3 +361,12 @@ class GuessPhotoSession(Base):
     player_id: Mapped[int] = mapped_column(ForeignKey('guess_photo_players.id'))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class GuessPhotoGroupSession(Base):
+    __tablename__ = 'guess_photo_group_sessions'
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey('guess_photo_players.id'))
+    attempts_by_user: Mapped[dict] = mapped_column(JSON, default=dict)
+    started_by: Mapped[int] = mapped_column(BigInteger, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
