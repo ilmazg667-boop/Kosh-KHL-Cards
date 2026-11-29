@@ -1,3 +1,9 @@
+## 2026-11-29 — Public leaderboards
+
+- Added a dedicated 🏆 Топы section to the main menu with separate top-15 lists for clans, coins, crystals, and player rating.
+- Clan rankings sort by clan battle points and then clan rating; player currency rankings exclude banned accounts.
+- Each leaderboard can be opened from the category menu and returns to the leaderboard selector.
+
 # Development progress
 
 ## 2026-11-21 — Auction escrow correctness
