@@ -2561,8 +2561,7 @@ async def main():
             elif len(action)>2 and action[2]=='history':
                 async with Session() as s:
                     rows=(await s.scalars(select(AppSetting).where(
-                        AppSetting.setting_key >= 'contest_history:',
-                        AppSetting.setting_key < 'contest_history;'
+                        AppSetting.setting_key.like('contest_history:%')
                     ).order_by(desc(AppSetting.setting_key)).limit(30))).all()
                 kb=InlineKeyboardBuilder(); lines=['📚 <b>ИСТОРИЯ КОНКУРСОВ</b>','Выберите конкурс:']
                 for row in rows:
