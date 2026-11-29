@@ -4884,6 +4884,74 @@ async def main():
         except Exception:
             await c.bot.send_message(c.from_user.id,'Не удалось открыть раздел. Попробуйте ещё раз.')
 
+    @dp.message(Command('guessphoto'))
+    async def guessphoto_start(m:Message):
+        if m.chat.type!='private':
+            await m.answer('Игра доступна только в личном чате с ботом.'); return
+        async with Session() as s:
+            setting=await s.get(AppSetting,'guessphoto_enabled')
+            if not setting or setting.setting_value!='1':
+                await m.answer('Сейчас режим «Угадай хоккеиста по фото» выключен.'); return
+            user=await s.get(User,m.from_user.id)
+            if not user:
+                await m.answer('Сначала зарегистрируйтесь командой /start.'); return
+            if user.is_banned:
+                await m.answer('Заблокированные аккаунты не могут участвовать.'); return
+            previous=await s.get(GuessPhotoSession,m.from_user.id)
+            if previous: await s.delete(previous)
+            player=await s.scalar(select(GuessPhotoPlayer).where(GuessPhotoPlayer.active.is_(True)).order_by(func.random()).limit(1))
+            if not player:
+                await m.answer('Пока нет доступных фотографий.'); return
+            s.add(GuessPhotoSession(user_id=m.from_user.id,player_id=player.id,attempts=0))
+            await s.commit()
+            photo_id=player.photo_file_id
+        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\nНапишите имя и фамилию игрока. У вас есть 3 попытки.')
+
+    @dp.message(Command('guessphoto_skip'))
+    async def guessphoto_skip(m:Message):
+        if m.chat.type!='private': return
+        async with Session() as s:
+            game=await s.get(GuessPhotoSession,m.from_user.id)
+            if not game:
+                await m.answer('Нет активной загадки. Начните командой /guessphoto.'); return
+            player=await s.get(GuessPhotoPlayer,game.player_id)
+            await s.delete(game)
+            await s.commit()
+        await m.answer('Правильный ответ: '+(player.player_name if player else 'неизвестен')+'. Новая загадка: /guessphoto')
+
+    @dp.message(lambda m: m.chat.type=='private' and m.text and not m.text.startswith('/'))
+    async def guessphoto_player_guess_handler(m:Message):
+        async with Session() as s:
+            game=await s.get(GuessPhotoSession,m.from_user.id)
+            if not game: return
+            player=await s.get(GuessPhotoPlayer,game.player_id)
+            if not player:
+                await s.delete(game)
+                await s.commit()
+                await m.answer('Загадка больше недоступна. Начните заново: /guessphoto')
+                return
+            normalize=lambda value:' '.join(''.join(ch for ch in str(value or '').casefold() if ch.isalnum() or ch.isspace()).split())
+            answer=normalize(m.text)
+            expected=normalize(player.player_name)
+            if answer==expected or (len(expected.split())>1 and expected.split()[-1]==answer):
+                user=await s.get(User,m.from_user.id)
+                if user and not user.is_banned:
+                    user.coins+=500
+                    s.add(EconomyLedger(user_id=user.id,currency='coins',amount=500,reason='guess_photo_correct',reference_id=player.id))
+                await s.delete(game)
+                await s.commit()
+                await m.answer('Верно! Это '+player.player_name+'. Награда: 500 монет. Новая загадка: /guessphoto')
+                return
+            game.attempts+=1
+            remaining=3-game.attempts
+            if remaining<=0:
+                await s.delete(game)
+                await s.commit()
+                await m.answer('Попытки закончились. Правильный ответ: '+player.player_name+'. Попробуйте ещё раз: /guessphoto')
+            else:
+                await s.commit()
+                await m.answer('Не угадали. Осталось попыток: '+str(remaining)+'. Для пропуска: /guessphoto_skip')
+
     worker_task=None
     if os.getenv('RUN_MATCH_WORKER','1').strip().lower() not in ('0','false','no','off'):
         async def embedded_match_worker():
