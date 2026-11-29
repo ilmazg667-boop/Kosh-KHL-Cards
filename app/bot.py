@@ -2804,8 +2804,15 @@ async def main():
                 await c.message.answer('Создание конкурса отменено.',reply_markup=admin_keyboard())
             elif len(action)>3 and action[2]=='placeprize':
                 state=admin_steps.get(c.from_user.id)
+                if state and state.get('kind')=='contest_create':
+                    data=state.setdefault('data',{})
+                    prizes=data.setdefault('prizes',[])
+                    expected_place=len(prizes)+1
+                    if expected_place<=int(data.get('places',0)):
+                        data['current_place']=expected_place
+                        state['step']='place_prize_type'
                 if not state or state.get('kind')!='contest_create' or state.get('step')!='place_prize_type':
-                    await c.answer('Начните создание конкурса заново.',show_alert=True); return
+                    await c.answer('Состояние создания конкурса потеряно. Запустите создание конкурса заново через админ-панель.',show_alert=True); return
                 prize_type=action[3]
                 if prize_type not in ('card','coins','gems'):
                     await c.answer('Неизвестный тип приза.',show_alert=True); return
