@@ -2453,9 +2453,10 @@ async def main():
 
     admin_steps={}
     admin_auction_steps={}
+    _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -2545,6 +2546,60 @@ async def main():
             kb.button(text='🗑 Удалить данные игрока',callback_data='adm:wiz:deleteuser')
             kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🚫 <b>УПРАВЛЕНИЕ БАНАМИ</b>\n\nВыберите действие. Здесь собраны блокировка, список забаненных, раздача их имущества и удаление игровых данных.',reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1]=='broadcast':
+            if len(action)>2 and action[2]=='send':
+                state=_broadcast_drafts.get(c.from_user.id)
+                if not state or state.get('stage')!='ready':
+                    await c.answer('Нет подготовленной рассылки.',show_alert=True); return
+                state['stage']='sending'
+                await c.answer('Рассылка запущена…')
+                sent=failed=0
+                last_id=0
+                while True:
+                    async with Session() as s:
+                        ids=(await s.scalars(
+                            select(User.id).where(
+                                User.id>last_id,User.is_banned.is_(False)
+                            ).order_by(User.id).limit(500)
+                        )).all()
+                    if not ids:
+                        break
+                    for uid in ids:
+                        try:
+                            await c.bot.copy_message(
+                                chat_id=uid,from_chat_id=state['chat_id'],
+                                message_id=state['message_id']
+                            )
+                            sent+=1
+                        except Exception as e:
+                            failed+=1
+                            print(f'Не удалось доставить рассылку игроку {uid}: {e}')
+                        await asyncio.sleep(0.05)
+                    last_id=ids[-1]
+                _broadcast_drafts.pop(c.from_user.id,None)
+                async with Session() as s:
+                    await audit(s,c.from_user.id,'broadcast',0,f'sent={sent}; failed={failed}')
+                    await s.commit()
+                await c.message.answer(
+                    f'✅ Рассылка завершена.\nДоставлено: {sent}\nНе доставлено: {failed}',
+                    reply_markup=admin_keyboard()
+                )
+                return
+            if len(action)>2 and action[2]=='cancel':
+                _broadcast_drafts.pop(c.from_user.id,None)
+                await c.message.answer('Рассылка отменена.',reply_markup=admin_keyboard())
+                await c.answer()
+                return
+            _broadcast_drafts[c.from_user.id]={'stage':'message'}
+            kb=InlineKeyboardBuilder()
+            kb.button(text='❌ Отмена',callback_data='adm:broadcast:cancel')
+            await c.message.answer(
+                '📢 <b>РАССЫЛКА ИГРОКАМ</b>\n\n'
+                'Отправьте следующим сообщением текст, фото, видео или другой материал. '
+                'Бот покажет количество получателей и попросит подтверждение перед отправкой.\n'
+                'Для отмены нажмите кнопку ниже.',
+                parse_mode='HTML',reply_markup=kb.as_markup()
+            )
         elif action[1]=='giveaways':
             # Acknowledge the Telegram callback immediately so the button does not appear stuck
             # while the history records and participant details are loaded from PostgreSQL.
@@ -3257,6 +3312,36 @@ async def main():
             setting.setting_value=json.dumps(data,ensure_ascii=False)
             await s.commit()
         await m.answer('✅ Вы зарегистрированы! После окончания 10-минутной регистрации бот автоматически распределит призы.')
+
+    @dp.message(lambda m: m.from_user and m.from_user.id in _broadcast_drafts)
+    async def admin_broadcast_message(m:Message):
+        if not admin(m.from_user.id):
+            _broadcast_drafts.pop(m.from_user.id,None)
+            return
+        if (m.text or '').strip()=='/cancelbroadcast':
+            _broadcast_drafts.pop(m.from_user.id,None)
+            await m.answer('Рассылка отменена.',reply_markup=admin_keyboard())
+            return
+        if m.text and m.text.startswith('/'):
+            await m.answer('Отправьте содержимое рассылки или /cancelbroadcast для отмены.')
+            return
+        _broadcast_drafts[m.from_user.id]={
+            'stage':'ready','chat_id':m.chat.id,'message_id':m.message_id
+        }
+        async with Session() as s:
+            recipients=await s.scalar(
+                select(func.count(User.id)).where(User.is_banned.is_(False))
+            ) or 0
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🚀 Подтвердить рассылку',callback_data='adm:broadcast:send')
+        kb.button(text='❌ Отменить',callback_data='adm:broadcast:cancel')
+        kb.adjust(1)
+        await m.answer(
+            f'📢 Сообщение готово к отправке.\nПолучателей: <b>{recipients}</b> '
+            '(зарегистрированные незаблокированные игроки).\n\n'
+            'Проверьте исходное сообщение. Рассылка начнётся только после подтверждения.',
+            parse_mode='HTML',reply_markup=kb.as_markup()
+        )
 
     @dp.message(lambda m: m.from_user.id in admin_steps)
     async def admin_wizard_input(m:Message):
