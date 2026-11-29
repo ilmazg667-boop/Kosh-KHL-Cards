@@ -32,7 +32,7 @@ def keyboard():
         ('🏒 Моя команда','team'),('🏒 Матчи','matches'),
         ('🃏 Карточки','cards'),('📦 Паки','packs'),
         ('🏪 Рынок','market'),('🔨 Аукционы','auctions'),
-        ('🏆 Рейтинг','leaderboard'),('🎁 Ежедневная награда','daily'),
+        ('🏆 Рейтинг','leaderboard'),('🏆 Топы','tops'),('🎁 Ежедневная награда','daily'),
         ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
         ('👤 Профиль','profile'),('🎟 Промокоды','promo'),
@@ -2394,6 +2394,53 @@ async def main():
                 lines.append('Пока нет игроков в рейтинге. Сыграй первый матч!')
             await m.answer('\n'.join(lines),parse_mode='HTML')
 
+    def tops_keyboard():
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🛡 Топ кланов',callback_data='tops:clans')
+        kb.button(text='🪙 Топ монет',callback_data='tops:coins')
+        kb.button(text='💎 Топ кристаллов',callback_data='tops:gems')
+        kb.button(text='⭐ Топ рейтинга',callback_data='tops:rating')
+        kb.button(text='⬅️ Главное меню',callback_data='player:home')
+        kb.adjust(2,2,1)
+        return kb.as_markup()
+
+    @dp.message(F.text=='🏆 Топы')
+    async def tops(m):
+        async with Session() as s:
+            try: await active_user(s,m.from_user)
+            except ValueError as e: await m.answer(str(e)); return
+        await m.answer('🏆 <b>ТОПЫ ИГРОКОВ И КЛАНОВ</b>\\nВыберите рейтинг:',parse_mode='HTML',reply_markup=tops_keyboard())
+
+    @dp.callback_query(F.data.startswith('tops:'))
+    async def tops_category(c:CallbackQuery):
+        category=c.data.split(':',1)[1]
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            medals={1:'🥇',2:'🥈',3:'🥉'}
+            lines=[]
+            if category=='clans':
+                rows=(await s.scalars(select(Clan).order_by(desc(Clan.points),desc(Clan.rating),Clan.created_at,Clan.id).limit(15))).all()
+                lines=['🛡 <b>ТОП КЛАНОВ</b>','Сортировка: очки клановых матчей, затем рейтинг.','']
+                for i,cl in enumerate(rows,1):
+                    count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id)) or 0
+                    lines.append(f'{medals.get(i,str(i)+".")} <b>{html.escape(cl.name)}</b> — ⚔️ {cl.points or 0} очк. · ⭐ {cl.rating or 0} · 👥 {count}/25')
+            elif category in ('coins','gems','rating'):
+                column={'coins':User.coins,'gems':User.gems,'rating':User.rating}[category]
+                rows=(await s.scalars(select(User).where(User.is_banned.is_(False)).order_by(desc(column),desc(User.rating),User.id).limit(15))).all()
+                title={'coins':'🪙 ТОП ПО МОНЕТАМ','gems':'💎 ТОП ПО КРИСТАЛЛАМ','rating':'⭐ ТОП ПО РЕЙТИНГУ'}[category]
+                lines=[f'<b>{title}</b>','']
+                for i,u in enumerate(rows,1):
+                    name=html.escape((u.first_name or u.username or f'Игрок {u.id}').strip())
+                    value={'coins':f'{u.coins:,}'.replace(',',' '),'gems':f'{u.gems:,}'.replace(',',' '),'rating':f'{u.rating} · {league_for_rating(u.rating)}'}[category]
+                    icon={'coins':'🪙','gems':'💎','rating':'⭐'}[category]
+                    lines.append(f'{medals.get(i,str(i)+".")} <b>{name}</b> — {icon} {value}')
+            else:
+                await c.answer('Неизвестный рейтинг.',show_alert=True); return
+            if len(lines)<=3: lines.append('Пока здесь нет участников.')
+            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=tops_keyboard())
+        await c.answer()
+
     @dp.message(Command('season'))
     async def season(m):
         async with Session() as s:
@@ -4181,7 +4228,7 @@ async def main():
         await c.answer()
         handlers={
             'team':team,'play':play,'matches':matches,'support':support_start,'bug':bug_report_start,'cards':collection,
-            'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,
+            'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
             'daily':daily,'tournament':tournament,'clans':clan,'battlepass':battlepass,
             'profile':profile,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
