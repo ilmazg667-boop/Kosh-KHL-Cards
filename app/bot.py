@@ -2569,7 +2569,7 @@ async def main():
             kind=action[2]
             admin_steps[c.from_user.id]={'kind':kind,'step':'user'}
             prompt={'givecoins':'💰 Введите Telegram ID игрока. Баланс монет будет изменён на указанную сумму.','givegems':'💎 Введите Telegram ID игрока. Баланс алмазов будет изменён на указанную сумму.','givecard':'🃏 Введите числовой Telegram ID игрока, которому нужно выдать карточку.','givepremium':'🎟 Введите Telegram ID игрока, которому нужно выдать Premium Pass.','givebpxp':'⭐ Введите Telegram ID игрока, которому нужно начислить уровни Battle Pass.','ban':'🚫 Введите Telegram ID игрока, которого нужно заблокировать. Далее укажите причину и срок.', 'banloot':'🎲 Введите Telegram ID забаненного игрока, имущество которого раздать случайным игрокам.', 'deleteuser':'🗑 Введите Telegram ID игрока, чьи данные нужно полностью удалить.'}.get(kind,'Неизвестное действие.')
-            await c.message.answer(prompt+'\n'+('Шаг 1 из 1.' if kind=='ban' else 'Шаг 1 из 4.' if kind=='givecard' else 'Шаг 1 из 2.')+' Отмена: /canceladmin')
+            await c.message.answer(prompt+'\n'+('Шаг 1 из 3.' if kind=='ban' else 'Шаг 1 из 1.' if kind in ('banloot','deleteuser') else 'Шаг 1 из 4.' if kind=='givecard' else 'Шаг 1 из 2.')+' Отмена: /canceladmin')
         elif action[1]=='tournaments':
             async with Session() as s:
                 rows=(await s.scalars(select(DailyTournament).order_by(DailyTournament.id.desc()).limit(10))).all()
@@ -3222,7 +3222,7 @@ async def main():
                     until=None; duration_label='бессрочно'
                 else:
                     import re
-                    match=re.fullmatch(r'(\\d+)(м|мин|ч|д|дн)',raw)
+                    match=re.fullmatch(r'(\d+)(м|мин|ч|д|дн)',raw)
                     if not match:
                         await m.answer('Формат срока: 30м, 12ч, 7д или «навсегда».'); return
                     amount=int(match.group(1)); unit=match.group(2)
@@ -3239,7 +3239,7 @@ async def main():
                     await audit(s,m.from_user.id,'ban',uid,f'{reason}; until={until.isoformat() if until else "permanent"}')
                     await s.commit()
                 admin_steps.pop(m.from_user.id,None)
-                try: await m.bot.send_message(uid,f'🚫 Ваш аккаунт заблокирован.\\nПричина: {html.escape(reason)}\\nСрок: {duration_label}.',parse_mode='HTML')
+                try: await m.bot.send_message(uid,f'🚫 Ваш аккаунт заблокирован.\nПричина: {html.escape(reason)}\nСрок: {duration_label}.',parse_mode='HTML')
                 except Exception: pass
                 await m.answer(f'🚫 Игрок {uid} заблокирован. Причина: {reason}. Срок: {duration_label}.',reply_markup=admin_keyboard())
                 return
