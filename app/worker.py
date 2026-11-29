@@ -6,7 +6,7 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting
+from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite
 from .game import simulate, team_power, chemistry, league_for_rating, PACKS, rarity_pick
 from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers
 
@@ -198,6 +198,35 @@ async def prepare_match(match_id,bot=None):
                     players_text='\n'.join(f'{card.position} — {card.player_name} · {card.ovr} OVR' for card in roster) or 'Игроки состава не найдены'
                     await send(bot,chat_id,f'{label}\n🏒 {team_name}\n{players_text}\n💪 Сила команды: {power_value} OVR\n🤝 Сыгранность: {chem_value}/40')
 
+async def progress_referral_match(session, invitee_id):
+    referral=await session.scalar(select(ReferralInvite).where(ReferralInvite.invitee_id==invitee_id).with_for_update())
+    if not referral or referral.reward_claimed:
+        return None
+    referral.matches_count=min(5,int(referral.matches_count or 0)+1)
+    if referral.matches_count<5:
+        return None
+    inviter=await session.get(User,referral.inviter_id,with_for_update=True)
+    invitee=await session.get(User,invitee_id,with_for_update=True)
+    if not inviter or not invitee:
+        return None
+    catalogue=(await session.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo'))).all()
+    if not catalogue:
+        return None
+    newcomer_pool=[card for card in catalogue if int(card.ovr or 0)>=75]
+    if len(newcomer_pool)<2:
+        return None
+    # The inviter's free standard pack is granted as one random card, without charging currency.
+    inviter_card=random.choice(catalogue)
+    session.add(OwnedCard(user_id=inviter.id,card_id=inviter_card.id,slot=''))
+    newcomer_cards=random.sample(newcomer_pool,2)
+    for card in newcomer_cards:
+        session.add(OwnedCard(user_id=invitee.id,card_id=card.id,slot=''))
+    inviter.coins+=10000
+    inviter.gems+=25
+    referral.reward_claimed=True
+    return {'inviter_id':inviter.id,'invitee_id':invitee.id,'pack_card':inviter_card.player_name,'new_cards':[card.player_name for card in newcomer_cards]}
+
+
 async def finish_match(match_id,bot):
     async with Session() as s:
         m=await s.get(Match,match_id)
@@ -262,6 +291,11 @@ async def finish_match(match_id,bot):
                                 clan.rating=max(0,_counter(clan.rating)+(10 if pts else -2))
                 if home: await progress_after_match(s,home.id,winner==home.id,len(m.home_goals or []),home.rating)
                 if away: await progress_after_match(s,away.id,winner==away.id,len(m.away_goals or []),away.rating)
+            referral_rewards=[]
+            for uid in (m.home_user_id,m.away_user_id):
+                if uid:
+                    reward=await progress_referral_match(s,uid)
+                    if reward: referral_rewards.append(reward)
             # Every completed match contributes to the daily individual tournament
             # and to clan competitions for any participant who belongs to a clan.
             match_dt=m.created_at or now()
@@ -310,6 +344,13 @@ async def finish_match(match_id,bot):
                     elif m.shootout or m.overtime: entry.points+=1
                     entry.goals+=_counter(score)
             await s.commit()
+        # Referral rewards are sent after the transaction commits; the claim flag prevents duplicate payouts.
+        for reward in locals().get('referral_rewards',[]):
+            try:
+                await send(bot,reward['inviter_id'],f"🎁 Реферальная награда!\\n10 000 🪙 · 25 💎 · бесплатный пак: {html.escape(reward['pack_card'])}",parse_mode='HTML')
+                await send(bot,reward['invitee_id'],f"🏒 Вы завершили 5 матчей по приглашению!\\nВаши 2 карточки OVR 75+: {', '.join(html.escape(name) for name in reward['new_cards'])}",parse_mode='HTML')
+            except Exception:
+                logger.exception('Could not send referral reward notification')
         # Send results separately from settlement; failures are retried by the worker without re-awarding.
         home_ok = await send(bot,m.home_user_id,format_result(m,home,away,for_home=True),parse_mode='HTML')
         away_ok = True
