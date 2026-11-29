@@ -2599,9 +2599,14 @@ async def main():
                 await c.message.answer('\n'.join(lines)[:4000],reply_markup=kb.as_markup(),parse_mode='HTML')
                 return
             async with Session() as s:
+                # Giveaway IDs are millisecond timestamps, so the key itself
+                # provides a chronological order and can use the primary-key index.
+                history_prefix='ban_loot_giveaway_history:'
                 rows=(await s.scalars(
-                    select(AppSetting).where(AppSetting.setting_key.like('ban_loot_giveaway_history:%'))
-                    .order_by(desc(AppSetting.updated_at)).limit(20)
+                    select(AppSetting).where(
+                        AppSetting.setting_key >= history_prefix,
+                        AppSetting.setting_key < history_prefix + '\uffff'
+                    ).order_by(desc(AppSetting.setting_key)).limit(20)
                 )).all()
                 current_setting=await s.get(AppSetting,'ban_loot_giveaway')
                 current={}
