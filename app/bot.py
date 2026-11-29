@@ -4938,7 +4938,7 @@ async def main():
             s.add(GuessPhotoGroupSession(chat_id=m.chat.id,player_id=player.id,attempts_by_user={},started_by=m.from_user.id))
             await s.commit()
             photo_id=player.photo_file_id
-        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\\nОдна общая загадка для всего чата. У каждого участника свои 3 попытки. Первый правильный ответ приносит 500 монет!')
+        await m.answer_photo(photo=photo_id,caption='🏒 УГАДАЙ ХОККЕИСТА!\\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. Первый правильный ответ приносит 500 монет!')
 
     @dp.message(Command('guessphoto_skip'))
     async def guessphoto_skip(m:Message):
@@ -4969,8 +4969,6 @@ async def main():
                 await m.answer('Для участия сначала зарегистрируйтесь в личном чате с ботом командой /start.'); return
             attempts=dict(game.attempts_by_user or {})
             used=int(attempts.get(str(m.from_user.id),0))
-            if used>=3:
-                await m.answer('У вас закончились 3 попытки. Дождитесь следующей общей загадки.'); return
             normalize=lambda value:' '.join(''.join(ch for ch in str(value or '').casefold() if ch.isalnum() or ch.isspace()).split())
             answer=normalize(m.text)
             expected=normalize(player.player_name)
@@ -4985,7 +4983,7 @@ async def main():
             attempts[str(m.from_user.id)]=used
             game.attempts_by_user=attempts
             await s.commit()
-            await m.answer('❌ Не угадали. Осталось ваших попыток: '+str(3-used)+'. Общая загадка остаётся активной для остальных участников.')
+            await m.answer('❌ Не угадали. Можете пробовать снова — количество попыток не ограничено! Общая загадка остаётся активной для остальных участников.')
 
     worker_task=None
     if os.getenv('RUN_MATCH_WORKER','1').strip().lower() not in ('0','false','no','off'):
