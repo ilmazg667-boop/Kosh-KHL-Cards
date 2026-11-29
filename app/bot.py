@@ -2393,14 +2393,14 @@ async def main():
 
     async def achievement_stats(session, user):
         owned_count=await session.scalar(select(func.count(OwnedCard.id)).where(OwnedCard.user_id==user.id)) or 0
-        matches=(await session.scalars(select(Match).where(Match.status=='finished',or_(Match.home_user_id==user.id,Match.away_user_id==user.id)))).all()
+        matches=(await session.scalars(select(Match).where(Match.status=='completed',or_(Match.home_user_id==user.id,Match.away_user_id==user.id)))).all()
         goals=sum((len(match.home_goals or []) if match.home_user_id==user.id else 0)+(len(match.away_goals or []) if match.away_user_id==user.id else 0) for match in matches)
         return {'games':int(user.games or 0),'wins':int(user.wins or 0),'rating':int(user.rating or 0),'cards':int(owned_count),'goals':goals}
 
     async def achievement_global_counts(session):
         counts={}
         goal_totals={}
-        matches=(await session.scalars(select(Match).where(Match.status=='finished'))).all()
+        matches=(await session.scalars(select(Match).where(Match.status=='completed'))).all()
         for match in matches:
             if match.home_user_id: goal_totals[match.home_user_id]=goal_totals.get(match.home_user_id,0)+len(match.home_goals or [])
             if match.away_user_id: goal_totals[match.away_user_id]=goal_totals.get(match.away_user_id,0)+len(match.away_goals or [])
