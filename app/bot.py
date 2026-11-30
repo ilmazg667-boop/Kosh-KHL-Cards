@@ -3094,9 +3094,9 @@ async def main():
                 state.setting_value='1'
             await session.commit()
         await m.answer(
-            '🖼️ <b>Загрузка шаблона профиля</b>\\n'
+            '🖼️ <b>Загрузка шаблона профиля</b>\n'
             'Теперь отправьте сюда нужную картинку именно как фото (не как файл). '
-            'Она сохранится как общий шаблон оформления профилей.\\n'
+            'Она сохранится как общий шаблон оформления профилей.\n'
             'Для отмены отправьте /profile_template_cancel.',
             parse_mode='HTML'
         )
@@ -3130,7 +3130,7 @@ async def main():
                 await session.delete(pending)
             await session.commit()
         await m.answer(
-            '✅ Шаблон профиля принят и сохранён.\\n'
+            '✅ Шаблон профиля принят и сохранён.\n'
             'Telegram file_id записан в настройки бота; теперь его можно использовать '
             'для сборки персональных карточек игроков.'
         )
@@ -5881,9 +5881,9 @@ async def main():
                 await s.commit()
             photo_id=player.photo_file_id
         prices=guessphoto_hint_prices()
-        caption=('🏒 УГАДАЙ ХОККЕИСТА!\\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. '
-                 f'Первый правильный ответ приносит {GUESSPHOTO_REWARD} монет!\\n\\n'
-                 f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.\\n'
+        caption=('🏒 УГАДАЙ ХОККЕИСТА!\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. '
+                 f'Первый правильный ответ приносит {GUESSPHOTO_REWARD} монет!\n\n'
+                 f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.\n'
                  'Ответьте на это фото сообщением с именем игрока или напишите /guess имя игрока.')
         try:
             await m.answer_photo(photo=photo_id,caption=caption,reply_markup=guessphoto_hint_keyboard())
