@@ -5966,7 +5966,7 @@ async def main():
         await c.answer(prefix+hint_text,show_alert=True)
 
     @dp.message(Command('guess'))
-    @dp.message(lambda m: m.from_user and m.chat.type in ('group','supergroup') and m.text and not m.text.startswith('/'))
+    @dp.message(lambda m: m.from_user and m.chat.type in ('group','supergroup') and m.text and not m.text.startswith('/') and m.reply_to_message is not None and bool(m.reply_to_message.photo) and m.reply_to_message.from_user is not None and m.reply_to_message.from_user.id == m.bot.id and 'УГАДАЙ ХОККЕИСТА' in (m.reply_to_message.caption or ''))
     async def guessphoto_player_guess_handler(m:Message):
         guess_text=(m.text or '').strip()
         if guess_text.startswith('/'):
