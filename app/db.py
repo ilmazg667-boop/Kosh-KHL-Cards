@@ -62,6 +62,7 @@ async def init_db():
                 'ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS reward_xp INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS reward_premium BOOLEAN NOT NULL DEFAULT FALSE',
                 "ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS reward_card_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
+                'ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ',
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS xp_awarded INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS premium_awarded BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE matches ADD COLUMN IF NOT EXISTS result_sent BOOLEAN NOT NULL DEFAULT FALSE',
