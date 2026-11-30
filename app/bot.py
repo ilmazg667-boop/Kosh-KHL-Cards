@@ -5522,8 +5522,10 @@ async def main():
         kb=InlineKeyboardBuilder()
         opened=set(progress.opened_days or [])
         for day in range(1,32):
+            # Future dates are not shown as buttons; they become available on their day.
+            if day>today:
+                continue
             if day in opened: label=f'✅ {day}'
-            elif day>today: label=f'🔒 {day}'
             else: label=f'🎁 {day}'
             kb.button(text=label,callback_data=f'advent:day:{day}')
         kb.adjust(4,4,4,4,4,4,4,4)
@@ -5580,14 +5582,13 @@ async def main():
         async with Session() as session:
             progress=await advent_progress(session,c.from_user.id,year)
             today=now().day if now().month==12 else (0 if now().month<12 else 32)
-            future=day>today
+            if day>today:
+                await c.answer('Это окошко откроется в свой день.',show_alert=True)
+                return
             stats=await advent_stats(session,c.from_user.id,year)
             opened=set(progress.opened_days or [])
             if day in opened:
                 status='✅ Подарок уже получен.'
-                can_claim=False; cost=0
-            elif future:
-                status='🔒 Это окошко пока закрыто. Посмотри награду и задание — забрать подарок можно будет в указанный день.'
                 can_claim=False; cost=0
             else:
                 missed=day<today
