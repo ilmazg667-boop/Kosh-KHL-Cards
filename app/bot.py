@@ -767,12 +767,22 @@ async def main():
         stats_setting=await session.get(AppSetting,f'profile_show_stats:{user.id}')
         achievements_setting=await session.get(AppSetting,f'profile_show_achievements:{user.id}')
         stats=await achievement_stats(session,user)
-        # Achievement progress is authoritative: include all earned achievements, not only the last three claims.
-        achievement_names=[]
+        # Only explicitly claimed achievements are unlocked; reaching a threshold alone does not unlock its badge.
+        claimed_rows=(await session.scalars(select(QuestProgress).where(
+            QuestProgress.user_id==user.id,
+            QuestProgress.period_key=='all',
+            QuestProgress.quest_key.like('achievement_%'),
+            QuestProgress.claimed.is_(True)
+        ))).all()
+        claimed_keys={row.quest_key.replace('achievement_','',1) for row in claimed_rows}
+        achievement_items=[]
         if not achievements_setting or achievements_setting.setting_value!='0':
             for key,title,description,stat,goal,coins,gems,group in ACHIEVEMENTS:
-                if int(stats.get(stat,0) or 0) >= int(goal):
-                    achievement_names.append(title)
+                current=int(stats.get(stat,0) or 0)
+                achievement_items.append({
+                    'title':title,'description':description,'current':current,'goal':int(goal),
+                    'unlocked':key in claimed_keys,'group':group
+                })
         photo_setting=await session.get(AppSetting,f'profile_photo:{user.id}')
         photo_id=str(photo_setting.setting_value or '') if photo_setting else ''
         if not photo_id:
@@ -805,7 +815,7 @@ async def main():
                 template_buffer.getvalue(),avatar_buffer,
                 display_name or str(user.first_name or user.id),
                 league_for_rating(user.rating),shown_stats,
-                achievement_names,frame['name']
+                achievement_items,frame['name'],int(user.rating or 0),int(user.games or 0),int(user.wins or 0)
             )
             kb=InlineKeyboardBuilder()
             kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
