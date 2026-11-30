@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand
+from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BufferedInputFile
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select, desc, func, or_
 from sqlalchemy.exc import IntegrityError
@@ -771,6 +771,7 @@ async def main():
             stats=await achievement_stats(session,user)
             lines.append(f"📊 Матчи: {stats['games']} · Победы: {stats['wins']} · Голы: {stats['goals']} · Карточки: {stats['cards']}")
         achievements_setting=await session.get(AppSetting,f'profile_show_achievements:{user.id}')
+        claimed=[]
         if not achievements_setting or achievements_setting.setting_value!='0':
             claimed=(await session.scalars(select(QuestProgress).where(QuestProgress.user_id==user.id,QuestProgress.period_key=='all',QuestProgress.claimed.is_(True),QuestProgress.quest_key.like('achievement_%')).order_by(QuestProgress.id.desc()).limit(3))).all()
             if claimed:
@@ -825,7 +826,7 @@ async def main():
                     card_stats if not stats_setting or stats_setting.setting_value!='0' else {'games':0,'wins':0,'goals':0,'cards':0},
                     achievement_names,frame['name']
                 )
-                await target.answer_photo(photo=__import__('aiogram').types.BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
+                await target.answer_photo(photo=BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
                 card_sent=True
             except Exception as e:
                 print(f'Не удалось собрать карточку профиля {user.id}: {e}')
