@@ -261,7 +261,15 @@ class ChemistryPair(Base):
     player_key_a: Mapped[str] = mapped_column(String(100), index=True)
     player_key_b: Mapped[str] = mapped_column(String(100), index=True)
     shared_games: Mapped[int] = mapped_column(Integer, default=0)
+    special_link: Mapped[bool] = mapped_column(Boolean, default=False)
     __table_args__ = (UniqueConstraint('player_key_a','player_key_b'),)
+
+
+class ChemistryProgress(Base):
+    __tablename__ = 'chemistry_progress'
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    best_score: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 class PackConfig(Base):
     __tablename__ = 'pack_configs'
