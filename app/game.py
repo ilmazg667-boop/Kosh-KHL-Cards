@@ -102,8 +102,32 @@ async def record_chemistry_progress(session,user_id,value):
     from .models import ChemistryProgress
     row=await session.get(ChemistryProgress,user_id)
     score=max(0,min(40,int(value or 0)))
-    if row is None: session.add(ChemistryProgress(user_id=user_id,best_score=score))
-    elif score>int(row.best_score or 0): row.best_score=score
+    if row is None:
+        session.add(ChemistryProgress(user_id=user_id,best_score=score,match_counts={},win_counts={}))
+    elif score>int(row.best_score or 0):
+        row.best_score=score
+
+
+async def record_chemistry_match(session,user_id,value,won):
+    """Count a completed match and win at the chemistry thresholds active for that match."""
+    from .models import ChemistryProgress
+    score=max(0,min(40,int(value or 0)))
+    row=await session.get(ChemistryProgress,user_id)
+    if row is None:
+        row=ChemistryProgress(user_id=user_id,best_score=score,match_counts={},win_counts={})
+        session.add(row)
+    elif score>int(row.best_score or 0):
+        row.best_score=score
+    matches=dict(row.match_counts or {})
+    wins=dict(row.win_counts or {})
+    for threshold in (16,24,32):
+        key=str(threshold)
+        if score>=threshold:
+            matches[key]=int(matches.get(key,0) or 0)+1
+            if won:
+                wins[key]=int(wins.get(key,0) or 0)+1
+    row.match_counts=matches
+    row.win_counts=wins
 
 def poisson(lam):
     # Knuth algorithm; suitable for the low expected goals of hockey.
