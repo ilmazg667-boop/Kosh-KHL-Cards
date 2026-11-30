@@ -522,7 +522,63 @@ async def main():
     async with Session() as s:
         await seed_cards(s); await ensure_season(s); await ensure_daily_tournament_participants(s); await s.commit()
     bot=Bot(BOT_TOKEN); dp=Dispatcher()
+
+    SUBSCRIPTION_CHANNEL='@kosh_KhL'
+    SUBSCRIPTION_URL='https://t.me/kosh_KhL'
+
+    def subscription_keyboard():
+        kb=InlineKeyboardBuilder()
+        kb.button(text='📢 Подписаться на канал',url=SUBSCRIPTION_URL)
+        kb.button(text='🔄 Проверить подписку',callback_data='subcheck:verify')
+        kb.adjust(1)
+        return kb.as_markup()
+
+    async def has_channel_subscription(user_id):
+        member=await bot.get_chat_member(SUBSCRIPTION_CHANNEL,user_id)
+        status=getattr(member.status,'value',member.status)
+        return status in ('member','administrator','creator') or (status=='restricted' and bool(getattr(member,'is_member',False)))
+
+    async def subscription_guard(handler,event,data):
+        user=getattr(event,'from_user',None)
+        if not user or admin(user.id):
+            return await handler(event,data)
+        if isinstance(event,CallbackQuery) and event.data=='subcheck:verify':
+            return await handler(event,data)
+        try:
+            subscribed=await has_channel_subscription(user.id)
+        except Exception as exc:
+            print(f'Не удалось проверить подписку пользователя {user.id}: {exc}')
+            subscribed=False
+        if subscribed:
+            return await handler(event,data)
+        notice=('🔒 <b>Доступ к Kosh KHL Cards закрыт</b>\n\n'
+                'Чтобы пользоваться ботом, подпишитесь на наш Telegram-канал '
+                '<a href="https://t.me/kosh_KhL">Kosh KHL</a>, затем нажмите «Проверить подписку».')
+        if isinstance(event,Message):
+            await event.answer(notice,reply_markup=subscription_keyboard(),parse_mode='HTML')
+        elif isinstance(event,CallbackQuery):
+            await event.answer('Сначала подпишитесь на канал Kosh KHL.',show_alert=True)
+            if event.message:
+                await event.message.answer(notice,reply_markup=subscription_keyboard(),parse_mode='HTML')
+        return None
+
+    dp.message.outer_middleware(subscription_guard)
+    dp.callback_query.outer_middleware(subscription_guard)
     await bot.set_my_commands([BotCommand(command='start',description='Открыть главное меню'),BotCommand(command='team',description='Моя команда'),BotCommand(command='cards',description='Моя коллекция'),BotCommand(command='play',description='Играть'),BotCommand(command='market',description='Рынок карточек'),BotCommand(command='auctions',description='Аукционы'),BotCommand(command='daily',description='Ежедневная награда'),BotCommand(command='tournament',description='Ежедневный турнир'),BotCommand(command='clan',description='Кланы'),BotCommand(command='ranked',description='Рейтинговая лига'),BotCommand(command='trades',description='Обмены карточками'),BotCommand(command='promo',description='Активировать промокод'),BotCommand(command='help',description='Помощь')])
+
+    @dp.callback_query(F.data=='subcheck:verify')
+    async def verify_channel_subscription(c:CallbackQuery):
+        try:
+            subscribed=await has_channel_subscription(c.from_user.id)
+        except Exception as exc:
+            print(f'Не удалось повторно проверить подписку пользователя {c.from_user.id}: {exc}')
+            await c.answer('Не удалось проверить подписку. Попробуйте ещё раз позже.',show_alert=True)
+            return
+        if not subscribed:
+            await c.answer('Подписка не найдена. Подпишитесь на канал и повторите проверку.',show_alert=True)
+            return
+        await c.answer('Подписка подтверждена!')
+        await c.message.answer('✅ Подписка подтверждена! Теперь можно пользоваться ботом. Нажмите /start, чтобы открыть главное меню.')
 
     @dp.message(Command('start'))
     async def start(m:Message):
