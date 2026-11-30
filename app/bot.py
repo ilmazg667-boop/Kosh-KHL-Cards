@@ -764,28 +764,15 @@ async def main():
         frame=PROFILE_FRAMES[frame_id]
         custom_name=await session.get(AppSetting,f'profile_name:{user.id}')
         display_name=str(custom_name.setting_value or '').strip() if custom_name else ''
-        base_name=html.escape(display_name or str(user.first_name or user.id))
-        lines=[f'👤 <b>{base_name}</b>',f'🆔 ID игрока: <code>{user.id}</code>',f'🪙 {user.coins:,} монет · 💎 {user.gems} алмазов'.replace(',',' '),f'🏆 {league_for_rating(user.rating)} · ⭐ {user.rating} рейтинга']
         stats_setting=await session.get(AppSetting,f'profile_show_stats:{user.id}')
-        if not stats_setting or stats_setting.setting_value!='0':
-            stats=await achievement_stats(session,user)
-            lines.append(f"📊 Матчи: {stats['games']} · Победы: {stats['wins']} · Голы: {stats['goals']} · Карточки: {stats['cards']}")
         achievements_setting=await session.get(AppSetting,f'profile_show_achievements:{user.id}')
-        claimed=[]
+        stats=await achievement_stats(session,user)
+        # Achievement progress is authoritative: include all earned achievements, not only the last three claims.
+        achievement_names=[]
         if not achievements_setting or achievements_setting.setting_value!='0':
-            claimed=(await session.scalars(select(QuestProgress).where(QuestProgress.user_id==user.id,QuestProgress.period_key=='all',QuestProgress.claimed.is_(True),QuestProgress.quest_key.like('achievement_%')).order_by(QuestProgress.id.desc()).limit(3))).all()
-            if claimed:
-                lines.append('🏅 <b>Достижения</b>')
-                for item in claimed:
-                    key=item.quest_key.replace('achievement_','',1)
-                    achievement=next((a for a in ACHIEVEMENTS if a[0]==key),None)
-                    if achievement: lines.append('• '+html.escape(achievement[1]))
-        lines.append(f'📈 Лучший рейтинг сезона: {user.lifetime_rating}')
-        text_value=f"{frame['top']}\n"+'\n'.join(lines)+f"\n{frame['bottom']}"
-        kb=InlineKeyboardBuilder()
-        kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
-        kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
-        kb.adjust(1)
+            for key,title,description,stat,goal,coins,gems,group in ACHIEVEMENTS:
+                if int(stats.get(stat,0) or 0) >= int(goal):
+                    achievement_names.append(title)
         photo_setting=await session.get(AppSetting,f'profile_photo:{user.id}')
         photo_id=str(photo_setting.setting_value or '') if photo_setting else ''
         if not photo_id:
@@ -797,44 +784,37 @@ async def main():
                 print(f'Не удалось получить аватар Telegram для профиля {user.id}: {e}')
         template_setting=await session.get(AppSetting,'profile_template_file_id')
         template_id=str(template_setting.setting_value or '') if template_setting else ''
-        card_sent=False
-        if template_id:
-            try:
-                template_file=await target.bot.get_file(template_id)
-                template_buffer=BytesIO()
-                await target.bot.download_file(template_file.file_path,template_buffer)
-                avatar_buffer=None
-                if photo_id:
-                    try:
-                        avatar_file=await target.bot.get_file(photo_id)
-                        avatar_buffer=BytesIO()
-                        await target.bot.download_file(avatar_file.file_path,avatar_buffer)
-                        avatar_buffer=avatar_buffer.getvalue()
-                    except Exception as e:
-                        print(f'Не удалось скачать фото игрока {user.id}: {e}')
-                card_stats=await achievement_stats(session,user)
-                achievement_names=[]
-                if not achievements_setting or achievements_setting.setting_value!='0':
-                    for item in claimed:
-                        key=item.quest_key.replace('achievement_','',1)
-                        achievement=next((a for a in ACHIEVEMENTS if a[0]==key),None)
-                        if achievement: achievement_names.append(achievement[1])
-                card_bytes=render_profile_card(
-                    template_buffer.getvalue(),avatar_buffer,
-                    display_name or str(user.first_name or user.id),
-                    league_for_rating(user.rating),
-                    card_stats if not stats_setting or stats_setting.setting_value!='0' else {'games':0,'wins':0,'goals':0,'cards':0},
-                    achievement_names,frame['name']
-                )
-                await target.answer_photo(photo=BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
-                card_sent=True
-            except Exception as e:
-                print(f'Не удалось собрать карточку профиля {user.id}: {e}')
-        if not card_sent:
+        if not template_id:
+            await target.answer('Шаблон карточки профиля не загружен. Обратитесь к администратору.')
+            return
+        try:
+            template_file=await target.bot.get_file(template_id)
+            template_buffer=BytesIO()
+            await target.bot.download_file(template_file.file_path,template_buffer)
+            avatar_buffer=None
             if photo_id:
-                try: await target.answer_photo(photo=photo_id)
-                except Exception as e: print(f'Не удалось показать фото профиля {user.id}: {e}')
-            await target.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+                try:
+                    avatar_file=await target.bot.get_file(photo_id)
+                    avatar_stream=BytesIO()
+                    await target.bot.download_file(avatar_file.file_path,avatar_stream)
+                    avatar_buffer=avatar_stream.getvalue()
+                except Exception as e:
+                    print(f'Не удалось скачать фото игрока {user.id}: {e}')
+            shown_stats=stats if not stats_setting or stats_setting.setting_value!='0' else None
+            card_bytes=render_profile_card(
+                template_buffer.getvalue(),avatar_buffer,
+                display_name or str(user.first_name or user.id),
+                league_for_rating(user.rating),shown_stats,
+                achievement_names,frame['name']
+            )
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
+            kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
+            kb.adjust(1)
+            await target.answer_photo(photo=BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
+        except Exception as e:
+            print(f'Не удалось собрать карточку профиля {user.id}: {e}')
+            await target.answer('Не удалось сформировать карточку профиля. Попробуйте позже.')
 
     async def profile_edit_pending(message:Message):
         async with Session() as session:
