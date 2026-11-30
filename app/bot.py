@@ -3052,6 +3052,76 @@ async def main():
         kb.button(text='⬅️ Назад в админ-меню',callback_data='adm:home')
         return kb.as_markup()
 
+    async def profile_template_upload_pending(message:Message):
+        if not message.from_user or not admin(message.from_user.id):
+            return False
+        async with Session() as session:
+            state=await session.get(AppSetting,f'profile_template_upload_pending:{message.from_user.id}')
+            return bool(state and state.setting_value=='1')
+
+    @dp.message(Command('profile_template_upload'))
+    async def profile_template_upload_start(m:Message):
+        if not admin(m.from_user.id):
+            await m.answer('Эта команда доступна только администратору.')
+            return
+        async with Session() as session:
+            key=f'profile_template_upload_pending:{m.from_user.id}'
+            state=await session.get(AppSetting,key)
+            if state is None:
+                session.add(AppSetting(setting_key=key,setting_value='1'))
+            else:
+                state.setting_value='1'
+            await session.commit()
+        await m.answer(
+            '🖼️ <b>Загрузка шаблона профиля</b>\\n'
+            'Теперь отправьте сюда нужную картинку именно как фото (не как файл). '
+            'Она сохранится как общий шаблон оформления профилей.\\n'
+            'Для отмены отправьте /profile_template_cancel.',
+            parse_mode='HTML'
+        )
+
+    @dp.message(Command('profile_template_cancel'))
+    async def profile_template_upload_cancel(m:Message):
+        if not admin(m.from_user.id):
+            return
+        async with Session() as session:
+            key=f'profile_template_upload_pending:{m.from_user.id}'
+            state=await session.get(AppSetting,key)
+            if state is not None:
+                await session.delete(state)
+                await session.commit()
+        await m.answer('Загрузка шаблона отменена.')
+
+    @dp.message(profile_template_upload_pending, F.photo)
+    async def profile_template_upload_save(m:Message):
+        if not admin(m.from_user.id):
+            return
+        photo_id=m.photo[-1].file_id
+        async with Session() as session:
+            key='profile_template_file_id'
+            setting=await session.get(AppSetting,key)
+            if setting is None:
+                session.add(AppSetting(setting_key=key,setting_value=photo_id))
+            else:
+                setting.setting_value=photo_id
+            pending=await session.get(AppSetting,f'profile_template_upload_pending:{m.from_user.id}')
+            if pending is not None:
+                await session.delete(pending)
+            await session.commit()
+        await m.answer(
+            '✅ Шаблон профиля принят и сохранён.\\n'
+            'Telegram file_id записан в настройки бота; теперь его можно использовать '
+            'для сборки персональных карточек игроков.'
+        )
+
+    @dp.message(Command('profile_template_status'))
+    async def profile_template_status(m:Message):
+        if not admin(m.from_user.id):
+            return
+        async with Session() as session:
+            setting=await session.get(AppSetting,'profile_template_file_id')
+        await m.answer('✅ Шаблон загружен.' if setting and setting.setting_value else 'Шаблон ещё не загружен. Используйте /profile_template_upload.')
+
     @dp.message(Command('guessphoto_add'))
     async def guessphoto_add(m:Message):
         if not admin(m.from_user.id): return
