@@ -860,11 +860,11 @@ async def main():
             kb.button(text='⬅️ В профиль',callback_data='player:profile')
             kb.adjust(1)
             await c.message.answer(
-                '🎨 <b>ОФОРМЛЕНИЕ ПРОФИЛЯ</b>\\n\\n'
-                f'Ник: <b>{html.escape((name.setting_value if name else "") or u.first_name or str(u.id))}</b>\\n'
-                f'Фото: {"установлено" if photo and photo.setting_value else "не установлено"}\\n'
-                f'Статистика: {"скрыта" if stats and stats.setting_value=="0" else "показывается"}\\n'
-                f'Достижения: {"скрыты" if achievements and achievements.setting_value=="0" else "показываются"}\\n\\n'
+                '🎨 <b>ОФОРМЛЕНИЕ ПРОФИЛЯ</b>\n\n'
+                f'Ник: <b>{html.escape((name.setting_value if name else "") or u.first_name or str(u.id))}</b>\n'
+                f'Фото: {"установлено" if photo and photo.setting_value else "не установлено"}\n'
+                f'Статистика: {"скрыта" if stats and stats.setting_value=="0" else "показывается"}\n'
+                f'Достижения: {"скрыты" if achievements and achievements.setting_value=="0" else "показываются"}\n\n'
                 'Настройки меняют только отображение профиля. Игровые показатели и полученные награды нельзя подменить вручную.',
                 parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
