@@ -114,9 +114,35 @@ async def seed_cards(session):
     legacy_path = Path(__file__).resolve().parent.parent / 'data' / 'legacy_players.csv'
     if legacy_path.exists():
         legacy_cards = read_csv_cards(legacy_path)
-        existing_cards = (await session.scalars(
-            select(Card).where(Card.source=='legacy116')
+        all_existing_cards = (await session.scalars(
+            select(Card).where(Card.source!='demo')
         )).all()
+        # A player already represented in the regular KHL catalogue must not
+        # receive a second card in the special Legends KHL league.
+        def normalized_player_identity(value):
+            return ''.join(ch for ch in str(value or '').casefold().replace('ё', 'е') if ch.isalnum())
+        khl_names = {
+            normalized_player_identity(card.player_name)
+            for card in all_existing_cards if card.league == 'КХЛ'
+        }
+        khl_keys = {
+            normalized_player_identity(card.player_key)
+            for card in all_existing_cards if card.league == 'КХЛ' and card.player_key
+        }
+        legacy_cards = [
+            card for card in legacy_cards
+            if not (
+                card.league == 'Легенды КХЛ'
+                and (
+                    normalized_player_identity(card.player_name) in khl_names
+                    or (card.player_key and normalized_player_identity(card.player_key) in khl_keys)
+                )
+            )
+        ]
+        existing_cards = [
+            card for card in all_existing_cards
+            if card.source in ('legacy116', 'khl_legends')
+        ]
         _sync_seed_cards(legacy_cards, existing_cards, session)
     # Normalize every real catalogue card, including cards already in production.
     all_real_cards = (await session.scalars(select(Card).where(Card.source != 'demo'))).all()
