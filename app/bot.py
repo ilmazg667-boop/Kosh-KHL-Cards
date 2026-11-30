@@ -759,78 +759,41 @@ async def main():
             await m.answer(f'🪙 Монеты: {u.coins}\n💎 Алмазы: {u.gems}')
 
     async def render_player_profile(target, user, session):
-        selected=await session.get(AppSetting,f'profile_frame:{user.id}')
-        frame_id=selected.setting_value if selected and selected.setting_value in PROFILE_FRAMES else 'classic'
-        frame=PROFILE_FRAMES[frame_id]
+        stats=await achievement_stats(session,user)
         custom_name=await session.get(AppSetting,f'profile_name:{user.id}')
         display_name=str(custom_name.setting_value or '').strip() if custom_name else ''
         stats_setting=await session.get(AppSetting,f'profile_show_stats:{user.id}')
         achievements_setting=await session.get(AppSetting,f'profile_show_achievements:{user.id}')
-        stats=await achievement_stats(session,user)
-        # Only explicitly claimed achievements are unlocked; reaching a threshold alone does not unlock its badge.
         claimed_rows=(await session.scalars(select(QuestProgress).where(
             QuestProgress.user_id==user.id,
             QuestProgress.period_key=='all',
             QuestProgress.quest_key.like('achievement_%'),
             QuestProgress.claimed.is_(True)
         ))).all()
-        claimed_keys={row.quest_key.replace('achievement_','',1) for row in claimed_rows}
-        achievement_items=[]
+        claimed_count=len(claimed_rows)
+        total_achievements=len(ACHIEVEMENTS)
+        lines=[
+            '👤 <b>ПРОФИЛЬ ИГРОКА</b>',
+            f'🏒 Имя: <b>{html.escape(display_name or str(user.first_name or user.id))}</b>',
+            f'🏆 Лига: <b>{html.escape(str(league_for_rating(user.rating)))}</b>',
+            f'⭐ Рейтинг: <b>{int(user.rating or 0)}</b>',
+            f'🎮 Матчи: <b>{int(user.games or 0)}</b>',
+            f'🏅 Победы: <b>{int(user.wins or 0)}</b>',
+            f'📈 Процент побед: <b>{(int(user.wins or 0)*100//int(user.games or 1)) if int(user.games or 0)>0 else 0}%</b>',
+        ]
         if not achievements_setting or achievements_setting.setting_value!='0':
-            for key,title,description,stat,goal,coins,gems,group in ACHIEVEMENTS:
-                current=int(stats.get(stat,0) or 0)
-                achievement_items.append({
-                    'title':title,'description':description,'current':current,'goal':int(goal),
-                    'unlocked':key in claimed_keys,'group':group
-                })
-        photo_setting=await session.get(AppSetting,f'profile_photo:{user.id}')
-        photo_id=str(photo_setting.setting_value or '') if photo_setting else ''
-        if not photo_id:
-            try:
-                photos=await target.bot.get_user_profile_photos(user_id=user.id,limit=1)
-                if photos.total_count and photos.photos and photos.photos[0]:
-                    photo_id=photos.photos[0][-1].file_id
-            except Exception as e:
-                print(f'Не удалось получить аватар Telegram для профиля {user.id}: {e}')
-        template_setting=await session.get(AppSetting,'profile_template_file_id')
-        template_id=str(template_setting.setting_value or '') if template_setting else ''
-        if not template_id:
-            await target.answer('Шаблон карточки профиля не загружен. Обратитесь к администратору.')
-            return
-        try:
-            # Download into a returned stream, then read explicitly. This avoids
-            # relying on destination-buffer cursor behaviour across aiogram versions.
-            template_file=await target.bot.get_file(template_id)
-            template_download=await target.bot.download_file(template_file.file_path)
-            template_bytes=template_download.read() if hasattr(template_download,'read') else bytes(template_download or b'')
-            if not template_bytes:
-                raise RuntimeError('Telegram вернул пустой файл шаблона профиля')
-            avatar_buffer=None
-            if photo_id:
-                try:
-                    avatar_file=await target.bot.get_file(photo_id)
-                    avatar_download=await target.bot.download_file(avatar_file.file_path)
-                    avatar_buffer=avatar_download.read() if hasattr(avatar_download,'read') else bytes(avatar_download or b'')
-                    if not avatar_buffer:
-                        avatar_buffer=None
-                except Exception as e:
-                    print(f'Не удалось скачать фото игрока {user.id}: {e}')
-            shown_stats=stats if not stats_setting or stats_setting.setting_value!='0' else None
-            card_bytes=render_profile_card(
-                template_bytes,avatar_buffer,
-                display_name or str(user.first_name or user.id),
-                league_for_rating(user.rating),shown_stats,
-                achievement_items,frame['name'],int(user.rating or 0),int(user.games or 0),int(user.wins or 0)
-            )
-            kb=InlineKeyboardBuilder()
-            kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
-            kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
-            kb.adjust(1)
-            await target.answer_photo(photo=BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
-        except Exception as e:
-            import logging
-            logging.exception('Не удалось собрать карточку профиля %s',user.id)
-            await target.answer('Не удалось сформировать карточку профиля. Попробуйте позже.')
+            lines.append(f'🎖 Достижения получены: <b>{claimed_count}/{total_achievements}</b>')
+        if not stats_setting or stats_setting.setting_value!='0':
+            lines.extend([
+                f'🃏 Карточки в коллекции: <b>{stats.get("cards",0)}</b>',
+                f'🥅 Заброшено голов: <b>{stats.get("goals",0)}</b>',
+                f'🤝 Лучшая сыгранность: <b>{stats.get("chemistry",0)}</b>',
+            ])
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
+        kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
+        kb.adjust(1)
+        await target.answer('\n'.join(lines),reply_markup=kb.as_markup(),parse_mode='HTML')
 
     async def profile_edit_pending(message:Message):
         async with Session() as session:
