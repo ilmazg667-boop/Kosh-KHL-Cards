@@ -798,21 +798,26 @@ async def main():
             await target.answer('Шаблон карточки профиля не загружен. Обратитесь к администратору.')
             return
         try:
+            # Download into a returned stream, then read explicitly. This avoids
+            # relying on destination-buffer cursor behaviour across aiogram versions.
             template_file=await target.bot.get_file(template_id)
-            template_buffer=BytesIO()
-            await target.bot.download_file(template_file.file_path,template_buffer)
+            template_download=await target.bot.download_file(template_file.file_path)
+            template_bytes=template_download.read() if hasattr(template_download,'read') else bytes(template_download or b'')
+            if not template_bytes:
+                raise RuntimeError('Telegram вернул пустой файл шаблона профиля')
             avatar_buffer=None
             if photo_id:
                 try:
                     avatar_file=await target.bot.get_file(photo_id)
-                    avatar_stream=BytesIO()
-                    await target.bot.download_file(avatar_file.file_path,avatar_stream)
-                    avatar_buffer=avatar_stream.getvalue()
+                    avatar_download=await target.bot.download_file(avatar_file.file_path)
+                    avatar_buffer=avatar_download.read() if hasattr(avatar_download,'read') else bytes(avatar_download or b'')
+                    if not avatar_buffer:
+                        avatar_buffer=None
                 except Exception as e:
                     print(f'Не удалось скачать фото игрока {user.id}: {e}')
             shown_stats=stats if not stats_setting or stats_setting.setting_value!='0' else None
             card_bytes=render_profile_card(
-                template_buffer.getvalue(),avatar_buffer,
+                template_bytes,avatar_buffer,
                 display_name or str(user.first_name or user.id),
                 league_for_rating(user.rating),shown_stats,
                 achievement_items,frame['name'],int(user.rating or 0),int(user.games or 0),int(user.wins or 0)
@@ -823,7 +828,7 @@ async def main():
             kb.adjust(1)
             await target.answer_photo(photo=BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
         except Exception as e:
-            print(f'Не удалось собрать карточку профиля {user.id}: {e}')
+            import logging\n            logging.exception('Не удалось собрать карточку профиля %s',user.id)
             await target.answer('Не удалось сформировать карточку профиля. Попробуйте позже.')
 
     async def profile_edit_pending(message:Message):
