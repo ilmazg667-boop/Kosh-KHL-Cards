@@ -894,7 +894,6 @@ async def main():
             if setting is None: s.add(AppSetting(setting_key=key,setting_value=value))
             else: setting.setting_value=value
             await s.commit()
-        await c.answer('Настройка сохранена.')
         await profile_customize(c)
 
     @dp.callback_query(F.data=='profile:frames')
