@@ -3436,7 +3436,8 @@ async def main():
                 who='анонимно' if item.anonymous else ((user.first_name or user.username or 'Игрок') if user else 'Игрок')+f' · ID {item.user_id}'
                 preview=' '.join((item.body or '').split())
                 if len(preview)>75: preview=preview[:72]+'...'
-                status='🆕 Новое' if item.status=='new' else '👀 Просмотрено'
+                status=('⚠️ Ответ не доставлен' if item.admin_reply and item.status!='answered'
+                        else ('🆕 Новое' if item.status=='new' else '👀 Просмотрено'))
                 lines.append(f'\n<b>#{item.id} · {title}</b>\n👤 {html.escape(who)} · {status}\n{html.escape(preview)}')
                 kb.button(text=f'Открыть #{item.id} · {title.split(" ",1)[0]}',callback_data=f'adm:message:{item.id}')
             kb.button(text='⬅️ Назад в админ-панель',callback_data='adm:home'); kb.adjust(1)
@@ -3455,8 +3456,15 @@ async def main():
                 kb.button(text='✍️ Ответить игроку',callback_data=f'adm:reply:{mid}')
                 kb.button(text='📩 К списку сообщений',callback_data='adm:messages')
                 kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
-                item.status='read'; await s.commit()
-            await c.message.answer(f'📩 <b>ОБРАЩЕНИЕ #{mid}</b>\n━━━━━━━━━━━━━━\n🏷 Тип: {title}\n👤 От: {html.escape(who)}\n🕒 Дата: {created}\n\n<b>Текст игрока:</b>\n{html.escape(item.body or "")}',reply_markup=kb.as_markup(),parse_mode='HTML')
+                reply_pending=bool(item.admin_reply and item.status!='answered')
+                if item.status!='answered':
+                    item.status='read'
+                    await s.commit()
+            pending_reply=(
+                f'\n\n<b>⚠️ СОХРАНЁННЫЙ ОТВЕТ — ДОСТАВКА НЕ ПОДТВЕРЖДЕНА:</b>\n{html.escape(item.admin_reply)}'
+                if reply_pending else ''
+            )
+            await c.message.answer(f'📩 <b>ОБРАЩЕНИЕ #{mid}</b>\n━━━━━━━━━━━━━━\n🏷 Тип: {title}\n👤 От: {html.escape(who)}\n🕒 Дата: {created}\n\n<b>Текст игрока:</b>\n{html.escape(item.body or "")}{pending_reply}',reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='reply':
             mid=int(action[2])
             async with Session() as s:
@@ -4011,17 +4019,27 @@ async def main():
                 reply_text=m.text.strip()
                 if not reply_text or len(reply_text)>3000:
                     await m.answer('Ответ должен содержать текст до 3000 символов.'); return
+                message_id=state['message_id']
                 async with Session() as s:
-                    item=await s.get(SupportMessage,state['message_id'])
+                    item=await s.get(SupportMessage,message_id)
                     if not item:
                         await m.answer('Сообщение не найдено.'); admin_steps.pop(m.from_user.id,None); return
-                    target=item.user_id; item.admin_reply=reply_text; item.status='answered'; await s.commit()
+                    target=item.user_id
+                    item.admin_reply=reply_text
+                    item.status='read'
+                    await s.commit()
                 try:
                     admin_name=m.from_user.full_name or 'Администратор'
-                    await m.bot.send_message(target,f'✉️ Ответ администрации на ваше сообщение #{item.id}:\n👤 Ответил: {admin_name} (ID {m.from_user.id})\n\n{reply_text}')
-                    await m.answer('✅ Ответ отправлен игроку.',reply_markup=admin_keyboard())
+                    await m.bot.send_message(target,f'✉️ Ответ администрации на ваше сообщение #{message_id}:\n👤 Ответил: {admin_name} (ID {m.from_user.id})\n\n{reply_text}')
                 except Exception:
-                    await m.answer('Ответ сохранён, но доставить его игроку не удалось.')
+                    await m.answer('⚠️ Ответ сохранён, но не доставлен. Обращение осталось во входящих — его можно открыть и повторить отправку.')
+                else:
+                    async with Session() as s:
+                        item=await s.get(SupportMessage,message_id)
+                        if item and item.admin_reply==reply_text:
+                            item.status='answered'
+                            await s.commit()
+                    await m.answer('✅ Ответ отправлен игроку.',reply_markup=admin_keyboard())
                 admin_steps.pop(m.from_user.id,None)
                 return
             if kind=='promo':
