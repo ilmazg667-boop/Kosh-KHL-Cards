@@ -45,7 +45,7 @@ def render_profile_card(template_bytes, avatar_bytes, name, league, stats, achie
         except Exception: pass
     # Actual player stats replace demo numbers.
     labels=['Матчей','Побед','Голов','Карточек']
-    values=[stats.get('games',0),stats.get('wins',0),stats.get('goals',0),stats.get('cards',0)]
+    values=[stats.get('games',0),stats.get('wins',0),stats.get('goals',0),stats.get('cards',0)] if stats is not None else []
     centers=[550,810,1070,1340]
     for x,label,value in zip(centers,labels,values):
         _cover(draw,(p(x-88),q(395),p(x+88),q(560)),radius=p(10))
