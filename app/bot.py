@@ -1336,8 +1336,26 @@ async def main():
     @dp.callback_query(F.data=='friendly_id_start')
     async def friendly_id_prompt(c:CallbackQuery):
         friendly_steps.add(c.from_user.id)
-        await c.message.answer('Введите Telegram ID соперника для товарищеского матча. Для отмены отправьте /cancelchallenge.')
+        kb=InlineKeyboardBuilder()
+        kb.button(text='❌ Отмена',callback_data='friendly_id_cancel')
+        await c.message.answer(
+            'Введите Telegram ID соперника для товарищеского матча.',
+            reply_markup=kb.as_markup()
+        )
         await c.answer()
+
+    @dp.callback_query(F.data=='friendly_id_cancel')
+    async def friendly_id_cancel(c:CallbackQuery):
+        if c.from_user.id in friendly_steps:
+            friendly_steps.discard(c.from_user.id)
+            if c.message:
+                try:
+                    await c.message.edit_text('❌ Ввод Telegram ID отменён. Матч не создавался.')
+                except Exception:
+                    await c.message.answer('❌ Ввод Telegram ID отменён. Матч не создавался.')
+            await c.answer('Отменено.')
+            return
+        await c.answer('Сейчас нет активного ввода ID.',show_alert=True)
 
     @dp.message(lambda m: m.from_user.id in friendly_steps and not (m.text or '').startswith('/'))
     async def friendly_id_submit(m:Message):
