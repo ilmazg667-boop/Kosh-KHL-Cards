@@ -2913,7 +2913,7 @@ async def main():
                          'gems':'Введите количество кристаллов.'}
                 if prize_type=='card':
                     state['step']='cards'
-                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                     await c.message.answer(f"🎁 <b>Награда за {place} место</b>\nВыберите категорию карточки:\nДля отмены: /canceladmin",parse_mode='HTML',reply_markup=kb.as_markup())
                 else:
                     await c.message.answer(f"🎁 <b>Награда за {place} место</b>\n{prompts[prize_type]}\nДля отмены: /canceladmin",parse_mode='HTML')
@@ -3646,7 +3646,7 @@ async def main():
         action=parts[1] if len(parts)>1 else ''
         if action=='cancel':
             admin_steps.pop(c.from_user.id,None); await c.message.answer('Выдача карточки отменена.',reply_markup=admin_keyboard()); await c.answer(); return
-        league_map={'KHL':'КХЛ','NHL':'НХЛ','LEGENDS':'Легенды','EXCLUSIVE':'Эксклюзив','RETIRED':'Завершили карьеру','NFA':'НСА'}
+        league_map={'KHL':'КХЛ','NHL':'НХЛ','LEGENDS':'Легенды','KHL_LEGENDS':'Легенды КХЛ','EXCLUSIVE':'Эксклюзив','RETIRED':'Завершили карьеру','NFA':'НСА'}
         if action=='league':
             code=parts[2] if len(parts)>2 else ''
             if code not in league_map: await c.answer('Лига не найдена.',show_alert=True); return
@@ -3687,7 +3687,7 @@ async def main():
             await c.message.answer(f'Шаг 3 из 4. Лига: {league}. Выберите команду:',reply_markup=kb.as_markup())
         elif action=='back' and len(parts)>2 and parts[2]=='league':
             state['step']='league'
-            kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+            kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
             await c.message.answer('Выберите лигу карточки:',reply_markup=kb.as_markup())
         elif action=='team':
             code=parts[2] if len(parts)>2 else ''; idx=int(parts[3]) if len(parts)>3 else -1
@@ -3755,7 +3755,7 @@ async def main():
             elif state.get('kind')=='promo':
                 if len(state['data']['card_ids'])<state['data']['cards_count']:
                     state.update(step='cards',league='',club='')
-                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                     await c.message.answer(f'Выбрана карточка {player_name} · {ovr} OVR. Теперь выберите карточку {len(state["data"]["card_ids"])+1} из {state["data"]["cards_count"]}:',reply_markup=kb.as_markup())
                 else:
                     state['step']='limit'; await c.message.answer('Все карточки выбраны. Шаг 7 из 7. Укажите максимальное число активаций. 0 — без ограничений.')
@@ -3803,7 +3803,7 @@ async def main():
             elif state.get('kind')=='promo':
                 if len(state['data']['card_ids'])<state['data']['cards_count']:
                     state.update(step='cards',league='',club='')
-                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                     await c.message.answer(f'Выбрана карточка {player_name} · {ovr} OVR. Теперь выберите карточку {len(state["data"]["card_ids"])+1} из {state["data"]["cards_count"]}:',reply_markup=kb.as_markup())
                 else:
                     state['step']='limit'; await c.message.answer('Все карточки выбраны. Шаг 7 из 7. Укажите максимальное число активаций. 0 — без ограничений.')
@@ -4233,7 +4233,7 @@ async def main():
                     data['card_ids']=[]; data['cards_count']=count
                     if count:
                         state['step']='cards'
-                        kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+                        kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                         await m.answer(f'Выберите карточку 1 из {count}:',reply_markup=kb.as_markup())
                     else:
                         state['step']='limit'; await m.answer('Шаг 7 из 7. Укажите максимальное число активаций. 0 — без ограничений.')
@@ -4264,7 +4264,7 @@ async def main():
                     await m.answer('Шаг 2 из 2. Введите количество монет или алмазов. Например: 500 начислит 500, а -200 спишет 200.')
                 elif kind=='givecard':
                     state['step']='league'
-                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                     await m.answer('Шаг 2 из 4. Выберите лигу карточки:',reply_markup=kb.as_markup())
                 elif kind=='givepremium':
                     async with Session() as s:
