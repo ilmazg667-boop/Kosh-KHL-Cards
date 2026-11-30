@@ -269,6 +269,8 @@ class ChemistryProgress(Base):
     __tablename__ = 'chemistry_progress'
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     best_score: Mapped[int] = mapped_column(Integer, default=0)
+    match_counts: Mapped[dict] = mapped_column(JSON, default=dict)
+    win_counts: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 class PackConfig(Base):
