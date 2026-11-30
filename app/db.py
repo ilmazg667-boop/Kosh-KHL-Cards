@@ -41,6 +41,7 @@ async def init_db():
                 'cards': {'rating_boosted': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'chemistry_pairs': {'special_link': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'chemistry_progress': {'match_counts': "JSON NOT NULL DEFAULT '{}'", 'win_counts': "JSON NOT NULL DEFAULT '{}'"},
+                'event_progress': {'packs_opened': 'INTEGER NOT NULL DEFAULT 0'},
             }.items():
                 result = await conn.exec_driver_sql(f'PRAGMA table_info({table})')
                 existing = {row[1] for row in result.fetchall()}
@@ -66,6 +67,7 @@ async def init_db():
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS xp_awarded INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS premium_awarded BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE matches ADD COLUMN IF NOT EXISTS result_sent BOOLEAN NOT NULL DEFAULT FALSE',
+                'ALTER TABLE event_progress ADD COLUMN IF NOT EXISTS packs_opened INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE battlepass_progress ADD COLUMN IF NOT EXISTS xp_curve BOOLEAN NOT NULL DEFAULT FALSE',
                 "ALTER TABLE daily_tournaments ADD COLUMN IF NOT EXISTS title VARCHAR(100) NOT NULL DEFAULT ''",
                 'ALTER TABLE daily_tournaments ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ',
