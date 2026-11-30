@@ -768,7 +768,7 @@ async def main():
             kb.button(text='🖼️ Рамки профиля',callback_data='profile:frames')
             kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
             kb.adjust(1)
-            await m.answer(f"{frame['top']}\\n{await profile_text(u)}\\n{frame['bottom']}",parse_mode='HTML',reply_markup=kb.as_markup())
+            await m.answer(f"{frame['top']}\n{await profile_text(u)}\n{frame['bottom']}",parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data=='profile:frames')
     async def profile_frames(c:CallbackQuery):
@@ -785,12 +785,12 @@ async def main():
             kb=InlineKeyboardBuilder()
             for frame_id,frame in PROFILE_FRAMES.items():
                 status='✅ Активна' if frame_id==selected_id else ('🔓 Доступна' if frame_id in unlocked else '🔒 Закрыта')
-                lines.append(f"\\n{frame['top']}\\n<b>{html.escape(frame['name'])}</b> — {status}\\n{frame['description']}\\n{frame['bottom']}")
+                lines.append(f"\n{frame['top']}\n<b>{html.escape(frame['name'])}</b> — {status}\n{frame['description']}\n{frame['bottom']}")
                 if frame_id in unlocked and frame_id!=selected_id:
                     kb.button(text=f"Выбрать: {frame['name']}",callback_data=f'profileframe:set:{frame_id}')
             kb.adjust(1)
             kb.button(text='⬅️ В профиль',callback_data='player:profile')
-            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
 
     @dp.callback_query(F.data.startswith('profileframe:set:'))
