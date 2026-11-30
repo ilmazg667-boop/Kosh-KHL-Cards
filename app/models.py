@@ -322,6 +322,7 @@ class PromoCode(Base):
     uses_count: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 class PromoRedemption(Base):
     __tablename__ = 'promo_redemptions'
