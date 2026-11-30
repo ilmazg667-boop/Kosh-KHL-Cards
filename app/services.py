@@ -148,21 +148,12 @@ async def open_pack(session,user,pack_name):
     catalogue=unique_player_cards(catalogue)
     cards=[card for card in catalogue if card.rarity==rarity]
     if not cards:
-        # Missing catalogue rarities must never upgrade a roll (e.g. a common
-        # roll must not turn into an Icon just because no common cards exist).
-        rarity_rank={value:index for index,value in enumerate(RARITIES)}
-        rolled_rank=rarity_rank[rarity]
-        lower_available=[
-            value for value in {card.rarity for card in catalogue}
-            if value in rarity_rank and rarity_rank[value] < rolled_rank
-        ]
-        if not lower_available:
-            raise ValueError(
-                f'Карточки редкости «{rarity}» пока не загружены. '
-                'Пак не списал валюту — попробуйте позже.'
-            )
-        fallback=max(lower_available,key=lambda value:rarity_rank[value])
-        cards=[card for card in catalogue if card.rarity==fallback]
+        # Never silently downgrade a successful rarity roll to a lower tier.
+        # The balance is charged only after a matching card has been found.
+        raise ValueError(
+            f'Карточки редкости «{rarity}» пока не загружены. '
+            'Пак не списал валюту — попробуйте позже.'
+        )
     card=random.choice(cards)
     setattr(user,currency,getattr(user,currency)-price)
     owned=OwnedCard(user_id=user.id,card_id=card.id,slot='')
