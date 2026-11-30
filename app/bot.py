@@ -5580,12 +5580,14 @@ async def main():
         async with Session() as session:
             progress=await advent_progress(session,c.from_user.id,year)
             today=now().day if now().month==12 else (0 if now().month<12 else 32)
-            if day>today:
-                await c.answer('Это окошко откроется в свой день.',show_alert=True); return
+            future=day>today
             stats=await advent_stats(session,c.from_user.id,year)
             opened=set(progress.opened_days or [])
             if day in opened:
                 status='✅ Подарок уже получен.'
+                can_claim=False; cost=0
+            elif future:
+                status='🔒 Это окошко пока закрыто. Посмотри награду и задание — забрать подарок можно будет в указанный день.'
                 can_claim=False; cost=0
             else:
                 missed=day<today
@@ -5597,8 +5599,8 @@ async def main():
             gift=ADVENT_GIFTS[day][0]
             task=ADVENT_TASKS[day][0]
             text_value=(f'🎁 <b>ОКОШКО {day}/31</b>\n'
-                f'Подарок: <b>{html.escape(gift)}</b>\n'
-                f'Задание: {html.escape(task)}\n\n{status}\n'
+                f'🎁 Награда: <b>{html.escape(gift)}</b>\n'
+                f'📋 Задание: <b>{html.escape(task)}</b>\n\n{status}\n'
                 f'❄️ Ваши снежинки: <b>{progress.snowflakes}</b>')
             kb=InlineKeyboardBuilder()
             if can_claim: kb.button(text=('🎁 Забрать подарок' if not (day<today) else f'❄️ Открыть за {cost}'),callback_data=f'advent:claim:{day}')
