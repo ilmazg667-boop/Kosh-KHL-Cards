@@ -1262,9 +1262,12 @@ async def main():
                 u=await active_user(s,c.from_user)
                 oc,card=await open_pack(s,u,name)
                 if now().month==12:
-                    ep=await s.get(EventProgress,(u.id,str(now().year)))\n                    if ep is None:
-                        ep=EventProgress(user_id=u.id,event_key=str(now().year),snowflakes=0,packs_opened=1,opened_days=[],paid_days=[],claimed_achievements=[])\n                        s.add(ep)
-                    else: ep.packs_opened=int(ep.packs_opened or 0)+1\n                    await s.commit()
+                    ep=await s.get(EventProgress,(u.id,str(now().year)))
+                    if ep is None:
+                        ep=EventProgress(user_id=u.id,event_key=str(now().year),snowflakes=0,packs_opened=1,opened_days=[],paid_days=[],claimed_achievements=[])
+                        s.add(ep)
+                    else: ep.packs_opened=int(ep.packs_opened or 0)+1
+                    await s.commit()
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             oc_id=oc.id
             reveal=pack_reveal_text(card,oc,0)
