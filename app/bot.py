@@ -2913,6 +2913,7 @@ async def main():
 
     @dp.message(Command('daily'))
     @dp.message(F.text=='🎁 Ежедневная награда')
+    @dp.message(lambda m: m.chat.type=='private' and (m.text or '').strip().casefold() in {'еб','бонус'})
     async def daily(m):
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
