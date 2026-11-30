@@ -828,7 +828,8 @@ async def main():
             kb.adjust(1)
             await target.answer_photo(photo=BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
         except Exception as e:
-            import logging\n            logging.exception('Не удалось собрать карточку профиля %s',user.id)
+            import logging
+            logging.exception('Не удалось собрать карточку профиля %s',user.id)
             await target.answer('Не удалось сформировать карточку профиля. Попробуйте позже.')
 
     async def profile_edit_pending(message:Message):
