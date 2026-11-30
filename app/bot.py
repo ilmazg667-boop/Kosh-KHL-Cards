@@ -3474,7 +3474,7 @@ async def main():
                 latest=await s.scalar(select(func.max(PromoRedemption.created_at)).where(PromoRedemption.promo_code==code))
             status='🟢 открыт' if p.active else '🔴 закрыт'
             opened=p.created_at.strftime('%d.%m.%Y %H:%M UTC') if p.created_at else 'неизвестно'
-            closed=p.closed_at.strftime('%d.%m.%Y %H:%M UTC') if p.closed_at else 'не закрыт'
+            closed=p.closed_at.strftime('%d.%m.%Y %H:%M UTC') if p.closed_at else ('дата неизвестна' if not p.active else 'не закрыт')
             limit=str(p.max_uses) if p.max_uses else 'без лимита'
             latest_text=latest.strftime('%d.%m.%Y %H:%M UTC') if latest else 'активаций пока не было'
             kb=InlineKeyboardBuilder()
@@ -3516,7 +3516,7 @@ async def main():
                 unique_users=await s.scalar(select(func.count(func.distinct(PromoRedemption.user_id))).where(PromoRedemption.promo_code==code)) or 0
                 latest=await s.scalar(select(func.max(PromoRedemption.created_at)).where(PromoRedemption.promo_code==code))
             opened=p.created_at.strftime('%d.%m.%Y %H:%M UTC') if p.created_at else 'неизвестно'
-            closed=p.closed_at.strftime('%d.%m.%Y %H:%M UTC') if p.closed_at else 'не закрыт'
+            closed=p.closed_at.strftime('%d.%m.%Y %H:%M UTC') if p.closed_at else ('дата неизвестна' if not p.active else 'не закрыт')
             kb=InlineKeyboardBuilder()
             kb.button(text='🔒 Закрыть промокод' if p.active else '🔓 Открыть снова',callback_data=f'adm:{"promo_close" if p.active else "promo_open"}:{code}:{page}')
             kb.button(text='⬅️ К списку промокодов',callback_data=f'adm:promo_stats:{page}'); kb.adjust(1)
