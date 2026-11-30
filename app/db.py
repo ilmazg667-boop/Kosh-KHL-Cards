@@ -31,7 +31,7 @@ async def init_db():
         if DATABASE_URL.startswith('sqlite'):
             for table, columns in {
                 'users': {'last_name': "VARCHAR(128) NOT NULL DEFAULT ''", 'team_name': "VARCHAR(40) NOT NULL DEFAULT 'Моя команда'", 'ban_reason': "VARCHAR(500) NOT NULL DEFAULT ''", 'ban_until': 'DATETIME'},
-                'promo_codes': {'reward_xp': 'INTEGER NOT NULL DEFAULT 0', 'reward_premium': 'BOOLEAN NOT NULL DEFAULT 0', 'reward_card_ids': "JSON NOT NULL DEFAULT '[]'"},
+                'promo_codes': {'reward_xp': 'INTEGER NOT NULL DEFAULT 0', 'reward_premium': 'BOOLEAN NOT NULL DEFAULT 0', 'reward_card_ids': "JSON NOT NULL DEFAULT '[]'", 'closed_at': 'DATETIME'},
                 'promo_redemptions': {'xp_awarded': 'INTEGER NOT NULL DEFAULT 0', 'premium_awarded': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'matches': {'result_sent': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'battlepass_progress': {'xp_curve': 'BOOLEAN NOT NULL DEFAULT 0'},
