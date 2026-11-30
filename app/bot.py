@@ -778,17 +778,23 @@ async def main():
                     achievement=next((a for a in ACHIEVEMENTS if a[0]==key),None)
                     if achievement: lines.append('• '+html.escape(achievement[1]))
         lines.append(f'📈 Лучший рейтинг сезона: {user.lifetime_rating}')
-        text_value=f"{frame['top']}\\n"+'\\n'.join(lines)+f"\\n{frame['bottom']}"
+        text_value=f"{frame['top']}\n"+'\n'.join(lines)+f"\n{frame['bottom']}"
         kb=InlineKeyboardBuilder()
         kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
         kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
         kb.adjust(1)
         photo_setting=await session.get(AppSetting,f'profile_photo:{user.id}')
         photo_id=str(photo_setting.setting_value or '') if photo_setting else ''
+        if not photo_id:
+            try:
+                photos=await target.bot.get_user_profile_photos(user_id=user.id,limit=1)
+                if photos.total_count and photos.photos and photos.photos[0]:
+                    photo_id=photos.photos[0][-1].file_id
+            except Exception as e:
+                print(f'Не удалось получить аватар Telegram для профиля {user.id}: {e}')
         if photo_id:
             try:
-                await target.answer_photo(photo=photo_id,caption=text_value,parse_mode='HTML',reply_markup=kb.as_markup())
-                return
+                await target.answer_photo(photo=photo_id)
             except Exception as e:
                 print(f'Не удалось показать фото профиля {user.id}: {e}')
         await target.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
