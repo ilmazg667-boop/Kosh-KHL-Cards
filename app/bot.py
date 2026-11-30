@@ -5865,24 +5865,48 @@ async def main():
                 await m.answer('Сначала зарегистрируйтесь в личном чате с ботом командой /start.'); return
             if user.is_banned:
                 await m.answer('Заблокированные аккаунты не могут участвовать.'); return
-            existing=await s.get(GuessPhotoGroupSession,m.chat.id)
-            if existing:
-                await m.answer('В этом чате уже идёт общая загадка. Все участники угадывают одну фотографию!'); return
-            player=await s.scalar(select(GuessPhotoPlayer).where(GuessPhotoPlayer.active.is_(True)).order_by(func.random()).limit(1))
-            if not player:
-                await m.answer('Пока нет доступных фотографий.'); return
-            s.add(GuessPhotoGroupSession(chat_id=m.chat.id,player_id=player.id,attempts_by_user={},started_by=m.from_user.id))
-            await s.commit()
+            game=await s.get(GuessPhotoGroupSession,m.chat.id)
+            if game:
+                player=await s.get(GuessPhotoPlayer,game.player_id)
+                if not player or not player.active:
+                    await s.delete(game)
+                    await s.commit()
+                    game=None
+            if not game:
+                player=await s.scalar(select(GuessPhotoPlayer).where(GuessPhotoPlayer.active.is_(True)).order_by(func.random()).limit(1))
+                if not player:
+                    await m.answer('Пока нет доступных фотографий.'); return
+                game=GuessPhotoGroupSession(chat_id=m.chat.id,player_id=player.id,attempts_by_user={},started_by=m.from_user.id)
+                s.add(game)
+                await s.commit()
             photo_id=player.photo_file_id
         prices=guessphoto_hint_prices()
-        await m.answer_photo(
-            photo=photo_id,
-            caption=('🏒 УГАДАЙ ХОККЕИСТА!\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. '
-                     f'Первый правильный ответ приносит {GUESSPHOTO_REWARD} монет!\n\n'
-                     f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.\\n'
-                     'Ответьте на это фото сообщением с именем игрока или напишите /guess имя игрока.'),
-            reply_markup=guessphoto_hint_keyboard()
-        )
+        caption=('🏒 УГАДАЙ ХОККЕИСТА!\\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. '
+                 f'Первый правильный ответ приносит {GUESSPHOTO_REWARD} монет!\\n\\n'
+                 f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.\\n'
+                 'Ответьте на это фото сообщением с именем игрока или напишите /guess имя игрока.')
+        try:
+            await m.answer_photo(photo=photo_id,caption=caption,reply_markup=guessphoto_hint_keyboard())
+        except Exception as photo_error:
+            print(f'Не удалось отправить фото загадки (file_id): {photo_error}')
+            try:
+                telegram_file=await m.bot.get_file(photo_id)
+                downloaded=await m.bot.download_file(telegram_file.file_path)
+                image_bytes=downloaded.read() if hasattr(downloaded,'read') else downloaded
+                if not image_bytes:
+                    raise RuntimeError('Telegram вернул пустой файл')
+                await m.answer_photo(
+                    photo=BufferedInputFile(image_bytes,filename='guess-player.jpg'),
+                    caption=caption,reply_markup=guessphoto_hint_keyboard()
+                )
+            except Exception as fallback_error:
+                print(f'Не удалось восстановить фото загадки: {fallback_error}')
+                async with Session() as s:
+                    stale=await s.get(GuessPhotoGroupSession,m.chat.id)
+                    if stale:
+                        await s.delete(stale)
+                        await s.commit()
+                await m.answer('Не удалось загрузить фото загадки. Активная сессия сброшена, чтобы чат не зависал. Сообщите администратору: проверьте фотографию через /guessphoto_stats и при необходимости загрузите её заново командой /guessphoto_add.')
 
     @dp.callback_query(F.data.startswith('gphint:'))
     async def guessphoto_hint_callback(c:CallbackQuery):
