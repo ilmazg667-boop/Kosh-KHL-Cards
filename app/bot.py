@@ -756,19 +756,146 @@ async def main():
             except ValueError as e: await m.answer(str(e)); return
             await m.answer(f'🪙 Монеты: {u.coins}\n💎 Алмазы: {u.gems}')
 
+    async def render_player_profile(target, user, session):
+        selected=await session.get(AppSetting,f'profile_frame:{user.id}')
+        frame_id=selected.setting_value if selected and selected.setting_value in PROFILE_FRAMES else 'classic'
+        frame=PROFILE_FRAMES[frame_id]
+        custom_name=await session.get(AppSetting,f'profile_name:{user.id}')
+        display_name=str(custom_name.setting_value or '').strip() if custom_name else ''
+        base_name=html.escape(display_name or str(user.first_name or user.id))
+        lines=[f'👤 <b>{base_name}</b>',f'🆔 ID игрока: <code>{user.id}</code>',f'🪙 {user.coins:,} монет · 💎 {user.gems} алмазов'.replace(',',' '),f'🏆 {league_for_rating(user.rating)} · ⭐ {user.rating} рейтинга']
+        stats_setting=await session.get(AppSetting,f'profile_show_stats:{user.id}')
+        if not stats_setting or stats_setting.setting_value!='0':
+            stats=await achievement_stats(session,user)
+            lines.append(f"📊 Матчи: {stats['games']} · Победы: {stats['wins']} · Голы: {stats['goals']} · Карточки: {stats['cards']}")
+        achievements_setting=await session.get(AppSetting,f'profile_show_achievements:{user.id}')
+        if not achievements_setting or achievements_setting.setting_value!='0':
+            claimed=(await session.scalars(select(QuestProgress).where(QuestProgress.user_id==user.id,QuestProgress.period_key=='all',QuestProgress.claimed.is_(True),QuestProgress.quest_key.like('achievement_%')).order_by(QuestProgress.id.desc()).limit(3))).all()
+            if claimed:
+                lines.append('🏅 <b>Достижения</b>')
+                for item in claimed:
+                    key=item.quest_key.replace('achievement_','',1)
+                    achievement=next((a for a in ACHIEVEMENTS if a[0]==key),None)
+                    if achievement: lines.append('• '+html.escape(achievement[1]))
+        lines.append(f'📈 Лучший рейтинг сезона: {user.lifetime_rating}')
+        text_value=f"{frame['top']}\\n"+'\\n'.join(lines)+f"\\n{frame['bottom']}"
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
+        kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
+        kb.adjust(1)
+        photo_setting=await session.get(AppSetting,f'profile_photo:{user.id}')
+        photo_id=str(photo_setting.setting_value or '') if photo_setting else ''
+        if photo_id:
+            try:
+                await target.answer_photo(photo=photo_id,caption=text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+                return
+            except Exception as e:
+                print(f'Не удалось показать фото профиля {user.id}: {e}')
+        await target.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+
+    async def profile_edit_pending(message:Message):
+        async with Session() as session:
+            state=await session.get(AppSetting,f'profile_edit_state:{message.from_user.id}')
+            return bool(state and state.setting_value)
+
+    @dp.message(profile_edit_pending)
+    async def profile_edit_input(m:Message):
+        async with Session() as s:
+            try: u=await active_user(s,m.from_user)
+            except ValueError as e: await m.answer(str(e)); return
+            state=await s.get(AppSetting,f'profile_edit_state:{m.from_user.id}')
+            mode=state.setting_value if state else ''
+            if mode=='name':
+                value=' '.join((m.text or '').split()).strip()
+                if not value or len(value)>24:
+                    await m.answer('Ник должен содержать от 1 до 24 символов. Отправьте другой вариант.')
+                    return
+                setting=await s.get(AppSetting,f'profile_name:{m.from_user.id}')
+                if setting is None: s.add(AppSetting(setting_key=f'profile_name:{m.from_user.id}',setting_value=value))
+                else: setting.setting_value=value
+            elif mode=='photo':
+                photos=m.photo or []
+                if not photos:
+                    await m.answer('Отправьте изображение как фото, не как файл.')
+                    return
+                setting=await s.get(AppSetting,f'profile_photo:{m.from_user.id}')
+                if setting is None: s.add(AppSetting(setting_key=f'profile_photo:{m.from_user.id}',setting_value=photos[-1].file_id))
+                else: setting.setting_value=photos[-1].file_id
+            else:
+                await m.answer('Не удалось определить действие. Откройте оформление профиля ещё раз.')
+                return
+            await s.delete(state)
+            await s.commit()
+            await m.answer('✅ Изменения сохранены.')
+            await render_player_profile(m,u,s)
+
     @dp.message(F.text=='👤 Профиль')
     async def profile(m):
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-            selected=await s.get(AppSetting,f'profile_frame:{u.id}')
-            frame_id=selected.setting_value if selected and selected.setting_value in PROFILE_FRAMES else 'classic'
-            frame=PROFILE_FRAMES[frame_id]
+            await render_player_profile(m,u,s)
+
+    @dp.callback_query(F.data=='profile:customize')
+    async def profile_customize(c:CallbackQuery):
+        async with Session() as s:
+            try: u=await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            name=await s.get(AppSetting,f'profile_name:{u.id}')
+            photo=await s.get(AppSetting,f'profile_photo:{u.id}')
+            stats=await s.get(AppSetting,f'profile_show_stats:{u.id}')
+            achievements=await s.get(AppSetting,f'profile_show_achievements:{u.id}')
             kb=InlineKeyboardBuilder()
-            kb.button(text='🖼️ Рамки профиля',callback_data='profile:frames')
-            kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
+            kb.button(text='✏️ Изменить ник',callback_data='profile:edit:name')
+            kb.button(text='📷 Изменить фото',callback_data='profile:edit:photo')
+            kb.button(text='🖼️ Выбрать рамку',callback_data='profile:frames')
+            kb.button(text=('🙈 Скрыть статистику' if not stats or stats.setting_value!='0' else '👁 Показать статистику'),callback_data='profile:toggle:stats')
+            kb.button(text=('🙈 Скрыть достижения' if not achievements or achievements.setting_value!='0' else '👁 Показать достижения'),callback_data='profile:toggle:achievements')
+            kb.button(text='⬅️ В профиль',callback_data='player:profile')
             kb.adjust(1)
-            await m.answer(f"{frame['top']}\n{await profile_text(u)}\n{frame['bottom']}",parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer(
+                '🎨 <b>ОФОРМЛЕНИЕ ПРОФИЛЯ</b>\\n\\n'
+                f'Ник: <b>{html.escape((name.setting_value if name else "") or u.first_name or str(u.id))}</b>\\n'
+                f'Фото: {"установлено" if photo and photo.setting_value else "не установлено"}\\n'
+                f'Статистика: {"скрыта" if stats and stats.setting_value=="0" else "показывается"}\\n'
+                f'Достижения: {"скрыты" if achievements and achievements.setting_value=="0" else "показываются"}\\n\\n'
+                'Настройки меняют только отображение профиля. Игровые показатели и полученные награды нельзя подменить вручную.',
+                parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('profile:edit:'))
+    async def profile_edit_start(c:CallbackQuery):
+        mode=c.data.split(':',2)[2]
+        if mode not in ('name','photo'):
+            await c.answer('Неизвестное действие.',show_alert=True); return
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            key=f'profile_edit_state:{c.from_user.id}'
+            state=await s.get(AppSetting,key)
+            if state is None: s.add(AppSetting(setting_key=key,setting_value=mode))
+            else: state.setting_value=mode
+            await s.commit()
+        await c.message.answer('Отправьте новый ник (до 24 символов).' if mode=='name' else 'Отправьте новое фото профиля одним изображением.')
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('profile:toggle:'))
+    async def profile_toggle(c:CallbackQuery):
+        mode=c.data.split(':',2)[2]
+        if mode not in ('stats','achievements'):
+            await c.answer('Неизвестная настройка.',show_alert=True); return
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            key=f'profile_show_{mode}:{c.from_user.id}'
+            setting=await s.get(AppSetting,key)
+            current=setting.setting_value if setting else '1'
+            value='0' if current!='0' else '1'
+            if setting is None: s.add(AppSetting(setting_key=key,setting_value=value))
+            else: setting.setting_value=value
+            await s.commit()
+        await c.answer('Настройка сохранена.')
+        await profile_customize(c)
 
     @dp.callback_query(F.data=='profile:frames')
     async def profile_frames(c:CallbackQuery):
