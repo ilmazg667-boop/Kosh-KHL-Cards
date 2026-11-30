@@ -5879,7 +5879,8 @@ async def main():
             photo=photo_id,
             caption=('🏒 УГАДАЙ ХОККЕИСТА!\nОдна общая загадка для всего чата. Каждый участник может отправлять сколько угодно ответов. '
                      f'Первый правильный ответ приносит {GUESSPHOTO_REWARD} монет!\n\n'
-                     f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.'),
+                     f'Подсказки за монеты: позиция — {prices["position"]}, первая буква — {prices["first_letter"]}, клуб — {prices["club"]}.\\n'
+                     'Ответьте на это фото сообщением с именем игрока или напишите /guess имя игрока.'),
             reply_markup=guessphoto_hint_keyboard()
         )
 
@@ -5940,11 +5941,22 @@ async def main():
         prefix='Подсказка уже куплена ранее.\n' if already_purchased else f'Списано {price} 🪙.\n'
         await c.answer(prefix+hint_text,show_alert=True)
 
-    @dp.message(lambda m: m.chat.type in ('group','supergroup') and m.text and not m.text.startswith('/'))
+    @dp.message(Command('guess'))
+    @dp.message(lambda m: m.from_user and m.chat.type in ('group','supergroup') and m.text and not m.text.startswith('/'))
     async def guessphoto_player_guess_handler(m:Message):
+        guess_text=(m.text or '').strip()
+        if guess_text.startswith('/'):
+            parts=guess_text.split(maxsplit=1)
+            guess_text=parts[1].strip() if len(parts)>1 else ''
+            if not guess_text:
+                await m.answer('Напишите ответ после команды: /guess имя игрока')
+                return
         async with Session() as s:
             game=await s.scalar(select(GuessPhotoGroupSession).where(GuessPhotoGroupSession.chat_id==m.chat.id).with_for_update())
-            if not game: return
+            if not game:
+                if (m.text or '').startswith('/guess'):
+                    await m.answer('Сейчас нет активной загадки. Запустите её командой /guessphoto.')
+                return
             player=await s.get(GuessPhotoPlayer,game.player_id)
             if not player:
                 await s.delete(game)
@@ -5958,7 +5970,7 @@ async def main():
             user_state=attempts.get(str(m.from_user.id),0)
             used=int(user_state.get('attempts',0)) if isinstance(user_state,dict) else int(user_state or 0)
             normalize=lambda value:' '.join(''.join(ch for ch in str(value or '').casefold() if ch.isalnum() or ch.isspace()).split())
-            answer=normalize(m.text)
+            answer=normalize(guess_text)
             expected=normalize(player.player_name)
             if answer==expected or (len(expected.split())>1 and expected.split()[-1]==answer):
                 user.coins+=GUESSPHOTO_REWARD
