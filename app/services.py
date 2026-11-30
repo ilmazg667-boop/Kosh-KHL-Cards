@@ -107,9 +107,13 @@ async def claim_daily(session, user):
     return coins,gems,bonus,reward_name
 
 def pack_card_exclusion():
-    # Exclusive Semён Koshelev variants are granted only through their
-    # dedicated Battle Pass reward, never as random pack drops.
-    return ~((Card.player_name=='Семён Кошелев') & Card.ovr.in_([95,99]))
+    # Event-exclusive cards are never available from random packs.
+    excluded = (
+        ((Card.player_name=='Семён Кошелев') & Card.ovr.in_([95,99])) |
+        ((Card.player_name.ilike('%Голдобин%')) & (Card.ovr==93)) |
+        ((Card.player_name.ilike('%Серебряков%')) & (Card.ovr==92))
+    )
+    return ~excluded
 
 
 def unique_player_cards(cards):
