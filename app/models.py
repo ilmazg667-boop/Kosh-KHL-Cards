@@ -381,3 +381,15 @@ class GuessPhotoGroupSession(Base):
     started_by: Mapped[int] = mapped_column(BigInteger, default=0)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+
+
+class EventProgress(Base):
+    __tablename__ = 'event_progress'
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    event_key: Mapped[str] = mapped_column(String(20), primary_key=True)
+    snowflakes: Mapped[int] = mapped_column(Integer, default=0)
+    opened_days: Mapped[list] = mapped_column(JSON, default=list)
+    paid_days: Mapped[list] = mapped_column(JSON, default=list)
+    claimed_achievements: Mapped[list] = mapped_column(JSON, default=list)
+    selected_prize: Mapped[str] = mapped_column(String(20), default='')
+    perfect_bonus_claimed: Mapped[bool] = mapped_column(Boolean, default=False)
