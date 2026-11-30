@@ -18,7 +18,6 @@ from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match
 from .team_art import render_team_art_image
-from .profile_art import render_profile_card
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
 from .services import (get_or_create_user, lineup, claim_daily, open_pack, equip_card,
