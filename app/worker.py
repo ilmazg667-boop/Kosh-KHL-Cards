@@ -22,30 +22,57 @@ def _counter(value):
 
 def goalie(cards): return next((c.ovr for c in cards if c.position=='G'),70)
 
+_MATCH_IMAGE_CACHE={}
+
 async def current_lineup(session,user_id):
-    rows=(await session.scalars(select(OwnedCard).where(OwnedCard.user_id==user_id,OwnedCard.slot!=''))).all()
-    cards=[]
-    for row in rows:
-        c=await session.get(Card,row.card_id)
-        if c: cards.append(c)
-    return cards
+    # Fetch all six cards in one joined query instead of one query per slot.
+    return (await session.scalars(
+        select(Card).join(OwnedCard,OwnedCard.card_id==Card.id)
+        .where(OwnedCard.user_id==user_id,OwnedCard.slot!='')
+    )).all()
 
 async def choose_ai_roster(session,desired_power):
-    """Choose a complete real-club six from imported cards; no synthetic club is presented as real."""
-    clubs=(await session.scalars(select(Card.club).where(Card.active.is_(True),Card.source!='demo',Card.club.notin_(['','—','DEMO'])).distinct())).all()
+    """Choose a complete real-club six with one catalogue query."""
+    rows=(await session.scalars(
+        select(Card).where(
+            Card.active.is_(True),Card.source!='demo',
+            Card.club.notin_(['','—','DEMO']),
+            Card.position.in_(['LW','C','RW','LD','RD','G'])
+        ).order_by(Card.club,Card.position,Card.season.desc(),Card.ovr.desc())
+    )).all()
+    by_club={}
+    for card in rows:
+        positions=by_club.setdefault(card.club,{})
+        positions.setdefault(card.position,card)
     candidates=[]
-    for club in clubs:
-        roster=[]
-        for pos in ('LW','C','RW','LD','RD','G'):
-            card=await session.scalar(select(Card).where(Card.active.is_(True),Card.club==club,Card.position==pos,Card.source!='demo').order_by(Card.season.desc(),Card.ovr.desc()).limit(1))
-            if card: roster.append(card)
-        if len(roster)==6:
+    for club,positions in by_club.items():
+        if all(pos in positions for pos in ('LW','C','RW','LD','RD','G')):
+            roster=[positions[pos] for pos in ('LW','C','RW','LD','RD','G')]
             candidates.append((abs(team_power(roster)-desired_power),club,roster))
     if not candidates: return None
     candidates.sort(key=lambda x:x[0])
-    pool=candidates[:min(5,len(candidates))]
-    chosen=random.choice(pool)
+    chosen=random.choice(candidates[:min(5,len(candidates))])
     return chosen[1],chosen[2]
+
+async def _download_match_photo(bot,file_id,semaphore):
+    if file_id in _MATCH_IMAGE_CACHE:
+        return file_id,_MATCH_IMAGE_CACHE[file_id]
+    async with semaphore:
+        if file_id in _MATCH_IMAGE_CACHE:
+            return file_id,_MATCH_IMAGE_CACHE[file_id]
+        try:
+            telegram_file=await bot.get_file(file_id)
+            downloaded=await bot.download_file(telegram_file.file_path)
+            data=downloaded.read() if hasattr(downloaded,'read') else downloaded
+            if data:
+                if len(_MATCH_IMAGE_CACHE)>=160:
+                    _MATCH_IMAGE_CACHE.pop(next(iter(_MATCH_IMAGE_CACHE)))
+                _MATCH_IMAGE_CACHE[file_id]=data
+            return file_id,data
+        except Exception:
+            logger.exception('Could not download match image file_id=%s',file_id)
+            return file_id,None
+
 
 async def send(bot, chat_id, text, parse_mode=None):
     if not chat_id or not bot:
@@ -129,58 +156,62 @@ async def prepare_match(match_id,bot=None):
             (away,away_chem,m.away_power,away_display,'🔵 ВТОРАЯ КОМАНДА')
         ]
 
-        placeholder_image_bytes=None
-        placeholder_setting=await s.get(AppSetting,'team_card_placeholder')
-        if bot and placeholder_setting and placeholder_setting.setting_value.startswith('tgfile:'):
-            try:
-                placeholder_file=await bot.get_file(placeholder_setting.setting_value.split(':',1)[1])
-                placeholder_download=await bot.download_file(placeholder_file.file_path)
-                placeholder_image_bytes=placeholder_download.read() if hasattr(placeholder_download,'read') else placeholder_download
-            except Exception:
-                logger.exception('Could not download configured team placeholder image')
-
         if bot:
             from aiogram.types import BufferedInputFile
             from .team_art import render_team_art_image
 
-            # Render each team's artwork once and reuse it for every recipient.
-            # Cache Telegram file downloads within this match to avoid duplicate requests.
-            image_cache={}
+            # Download Telegram-hosted card art concurrently and cache it across matches.
+            image_file_ids=list(dict.fromkeys(
+                str(card.image_url).split(':',1)[1]
+                for roster,_,_,_,_ in lineups for card in roster
+                if str(card.image_url or '').startswith('tgfile:')
+                and card.rarity in ('Эпический','Мифический','Легендарный','Хроматический','Легенда','Икона')
+            ))
+            placeholder_setting=await s.get(AppSetting,'team_card_placeholder')
+            placeholder_file_id=(placeholder_setting.setting_value.split(':',1)[1]
+                if placeholder_setting and placeholder_setting.setting_value.startswith('tgfile:') else None)
+            if placeholder_file_id:
+                image_file_ids.append(placeholder_file_id)
+            semaphore=asyncio.Semaphore(8)
+            downloaded=await asyncio.gather(*(
+                _download_match_photo(bot,file_id,semaphore) for file_id in dict.fromkeys(image_file_ids)
+            ))
+            image_cache=dict(downloaded)
+            placeholder_image_bytes=image_cache.get(placeholder_file_id) if placeholder_file_id else None
+
             prepared_lineups=[]
             position_icons={'LW':'⚡','C':'🏒','RW':'⚡','LD':'🛡','RD':'🛡','G':'🥅'}
-            for roster,chem_value,power_value,team_name,label in lineups:
-                try:
-                    visual_rows=[]
-                    for card in roster:
-                        image_bytes=None
-                        image_url=str(card.image_url or '')
-                        if image_url.startswith('tgfile:') and card.rarity in ('Эпический','Мифический','Легендарный','Хроматический','Легенда','Икона'):
-                            file_id=image_url.split(':',1)[1]
-                            if file_id not in image_cache:
-                                try:
-                                    telegram_file=await bot.get_file(file_id)
-                                    downloaded=await bot.download_file(telegram_file.file_path)
-                                    image_cache[file_id]=downloaded.read() if hasattr(downloaded,'read') else downloaded
-                                except Exception:
-                                    image_cache[file_id]=None
-                                    logger.exception('Could not download player card image: card_id=%s',card.id)
-                            image_bytes=image_cache[file_id]
-                        visual_rows.append((image_bytes,card))
-                    artwork=render_team_art_image(visual_rows,power_value,chem_value,team_name,placeholder_image_bytes=placeholder_image_bytes)
-                    players_text='\n'.join(
-                        f"{position_icons.get(card.position,'🏒')} <b>{card.position}</b> — {html.escape(card.player_name)} · <b>{card.ovr} OVR</b>"
-                        for card in roster
-                    ) or 'Игроки состава не найдены'
-                    caption=(f'{label}\n'
-                             f'🏒 <b>{html.escape(team_name)}</b>\n'
-                             f'{players_text}\n\n'
-                             f'💪 <b>Сила команды: {power_value} OVR</b>\n'
-                             f'🤝 <b>Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}</b>\n'
-                             f'⚡ Бонус к эффективности: <b>+{chemistry_bonus_percent(chem_value)}%</b>\n'
-                             f'🏆 Матч #{m.id}')
-                    prepared_lineups.append((artwork,caption,team_name))
-                except Exception:
-                    logger.exception('Could not prepare combined lineup: match=%s team=%s',m.id,team_name)
+            async def prepare_art(roster,chem_value,power_value,team_name,label):
+                visual_rows=[]
+                for card in roster:
+                    image_url=str(card.image_url or '')
+                    image_bytes=image_cache.get(image_url.split(':',1)[1]) if image_url.startswith('tgfile:') and card.rarity in ('Эпический','Мифический','Легендарный','Хроматический','Легенда','Икона') else None
+                    visual_rows.append((image_bytes,card))
+                artwork=await asyncio.to_thread(
+                    render_team_art_image,visual_rows,power_value,chem_value,team_name,
+                    placeholder_image_bytes=placeholder_image_bytes
+                )
+                players_text='\\n'.join(
+                    f"{position_icons.get(card.position,'🏒')} <b>{card.position}</b> — {html.escape(card.player_name)} · <b>{card.ovr} OVR</b>"
+                    for card in roster
+                ) or 'Игроки состава не найдены'
+                caption=(f'{label}\\n'
+                         f'🏒 <b>{html.escape(team_name)}</b>\\n'
+                         f'{players_text}\\n\\n'
+                         f'💪 <b>Сила команды: {power_value} OVR</b>\\n'
+                         f'🤝 <b>Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}</b>\\n'
+                         f'⚡ Бонус к эффективности: <b>+{chemistry_bonus_percent(chem_value)}%</b>\\n'
+                         f'🏆 Матч #{m.id}')
+                return artwork,caption,team_name
+            results=await asyncio.gather(*(
+                prepare_art(roster,chem_value,power_value,team_name,label)
+                for roster,chem_value,power_value,team_name,label in lineups
+            ),return_exceptions=True)
+            for result in results:
+                if isinstance(result,Exception):
+                    logger.error('Could not prepare combined lineup for match %s: %s',m.id,result)
+                else:
+                    prepared_lineups.append(result)
 
             for chat_id in recipients:
                 for artwork,caption,team_name in prepared_lineups:
