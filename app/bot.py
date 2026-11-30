@@ -11,7 +11,7 @@ from sqlalchemy import select, desc, func, or_
 from sqlalchemy.exc import IntegrityError
 from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
-from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite,
+from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
     QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession)
 from .seed import seed_cards
@@ -278,11 +278,13 @@ async def answer_card_photo(message, card, caption, reply_markup=None, session=N
 
 async def send_team_art(target, session, uid, bot=None, replace_message=False, team_name='Моя команда'):
     from aiogram.types import BufferedInputFile
-    from .game import chemistry
+    from .game import chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress
     rows=await lineup(session,uid)
     cards=[card for _,card in rows]
     strength=team_power(cards)
     ch=await chemistry(session,cards)
+    await record_chemistry_progress(session,uid,ch)
+    await session.commit()
     stats=await lineup_player_stats(session,cards)
     stat_lines=[]
     for _,card in rows:
@@ -296,7 +298,7 @@ async def send_team_art(target, session, uid, bot=None, replace_message=False, t
     # Reopening an unchanged team reuses Telegram's stored photo instead of
     # downloading six card images and rendering/uploading the same PNG again.
     fingerprint_source = repr((
-        str(team_name or 'Моя команда'), strength, ch, placeholder_id,
+        str(team_name or 'Моя команда'), strength, ch, chemistry_level(ch), chemistry_bonus_percent(ch), placeholder_id,
         tuple((card.id, card.position, card.player_name, card.ovr, str(card.image_url or '')) for _, card in rows),
     ))
     fingerprint = hashlib.sha256(fingerprint_source.encode('utf-8')).hexdigest()
@@ -368,7 +370,12 @@ async def send_team_art(target, session, uid, bot=None, replace_message=False, t
         )
         photo = BufferedInputFile(image_bytes, filename='kosh-team.png')
 
-    caption = f'🏒 <b>{html.escape(team_name or "Моя команда")}</b>\n📊 <b>Статистика игроков за все завершённые матчи:</b>\n' + ('\n'.join(stat_lines) if stat_lines else 'Пока нет игроков в составе.') + '\n\nСостав обновляется автоматически после каждой замены карточки.'
+    caption = (f'🏒 <b>{html.escape(team_name or "Моя команда")}</b>\n'
+               f'🤝 <b>Сыгранность: {ch}/40 · {chemistry_level(ch)}</b>\n'
+               f'⚡ Бонус к эффективности в матчах: <b>+{chemistry_bonus_percent(ch)}%</b>\n\n'
+               f'📊 <b>Статистика игроков за все завершённые матчи:</b>\n'
+               + ('\n'.join(stat_lines) if stat_lines else 'Пока нет игроков в составе.')
+               + '\n\nСыгранность учитывает реальные совместные матчи из подтверждённой базы и совпадение клуба.')
     sent_message = None
     if api_bot is not None:
         if getattr(target, 'photo', None):
@@ -2436,6 +2443,9 @@ async def main():
         ('cards_60','💎 Коллекционер мирового уровня','Собрать 350 карточек','cards',350,100000,75,'cards'),
         ('rating_1000','⭐ Звезда высшей лиги','Достичь рейтинга 2500','rating',2500,25000,22,'rating'),
         ('rating_3000','👑 Икона хоккея','Достичь рейтинга 6000','rating',6000,100000,75,'rating'),
+        ('chemistry_10','🤝 Командная связь','Достичь сыгранности 10','chemistry',10,12000,10,'chemistry'),
+        ('chemistry_20','🏒 Сыгранный коллектив','Достичь сыгранности 20','chemistry',20,30000,25,'chemistry'),
+        ('chemistry_40','🔥 Идеальное взаимопонимание','Достичь сыгранности 40','chemistry',40,75000,60,'chemistry'),
     ]
     ACHIEVEMENT_GROUPS = {
         'matches':('🏒 Матчи','Количество сыгранных матчей'),
@@ -2443,13 +2453,15 @@ async def main():
         'wins':('🏆 Победы','Количество одержанных побед'),
         'cards':('🃏 Карточки','Размер вашей коллекции'),
         'rating':('⭐ Рейтинг','Ваш текущий рейтинг сезона'),
+        'chemistry':('🤝 Сыгранность','Максимальная сыгранность, достигнутая вашим составом'),
     }
 
     async def achievement_stats(session, user):
         owned_count=await session.scalar(select(func.count(OwnedCard.id)).where(OwnedCard.user_id==user.id)) or 0
         matches=(await session.scalars(select(Match).where(Match.status=='completed',or_(Match.home_user_id==user.id,Match.away_user_id==user.id)))).all()
         goals=sum((len(match.home_goals or []) if match.home_user_id==user.id else 0)+(len(match.away_goals or []) if match.away_user_id==user.id else 0) for match in matches)
-        return {'games':int(user.games or 0),'wins':int(user.wins or 0),'rating':int(user.rating or 0),'cards':int(owned_count),'goals':goals}
+        chemistry_progress=await session.get(ChemistryProgress,user.id)
+        return {'games':int(user.games or 0),'wins':int(user.wins or 0),'rating':int(user.rating or 0),'cards':int(owned_count),'goals':goals,'chemistry':int(chemistry_progress.best_score or 0) if chemistry_progress else 0}
 
     async def achievement_global_counts(session):
         counts={}
@@ -2466,6 +2478,8 @@ async def main():
             elif stat=='cards':
                 card_counts=select(OwnedCard.user_id.label('uid'),func.count(OwnedCard.id).label('total')).group_by(OwnedCard.user_id).subquery()
                 counts[key]=int(await session.scalar(select(func.count(card_counts.c.uid)).join(User,User.id==card_counts.c.uid).where(User.is_banned.is_(False),card_counts.c.total>=goal)) or 0)
+            elif stat=='chemistry':
+                counts[key]=int(await session.scalar(select(func.count(ChemistryProgress.user_id)).join(User,User.id==ChemistryProgress.user_id).where(User.is_banned.is_(False),ChemistryProgress.best_score>=goal)) or 0)
             else:
                 counts[key]=sum(1 for uid,total in goal_totals.items() if uid in active_ids and total>=goal)
         return counts
