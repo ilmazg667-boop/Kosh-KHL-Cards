@@ -2693,6 +2693,7 @@ async def main():
         'sniper': {'name':'Снайперская точность','top':'🎯━━━━━━━━━━━━🎯','bottom':'🎯━━━━━━━━━━━━🎯','description':'Открывается за 1 500 заброшенных шайб.'},
         'collector': {'name':'Мастер коллекции','top':'💎━━━━━━━━━━━━💎','bottom':'💎━━━━━━━━━━━━💎','description':'Открывается за 500 карточек в коллекции.'},
         'chemistry': {'name':'Химия победы','top':'🤝━━━━━━━━━━━━🤝','bottom':'🤝━━━━━━━━━━━━🤝','description':'Открывается за 50 побед с сыгранностью от 32/40.'},
+        'winter_champion': {'name':'Зимнее чудо','top':'❄️════════════❄️','bottom':'❄️════════════❄️','description':'Эксклюзивная рамка за полное прохождение адвент-календаря.'},
     }
     ACHIEVEMENT_FRAME_REWARDS = {
         'frame_veteran':'veteran',
@@ -5493,7 +5494,11 @@ async def main():
         for won in reversed(win_flags):
             if not won: break
             current+=1
-        streak=current
+        best=0; run=0
+        for won in win_flags:
+            run=run+1 if won else 0
+            best=max(best,run)
+        streak=best
         event_progress=await advent_progress(session,uid,year)
         packs=int(event_progress.packs_opened or 0)
         user=await session.get(User,uid)
@@ -5652,6 +5657,44 @@ async def main():
                 user.coins+=15000; progress.snowflakes+=50
                 details.extend(['+15 000 монет','+50 снежинок'])
         progress.opened_days=sorted(set(progress.opened_days or [])|{day})
+        # Cumulative event milestones are awarded once, independently of daily gifts.
+        milestones={7:('milestone_7','+1 000 монет'),14:('milestone_14','Редкая карточка'),21:('milestone_21','Элитная карточка'),30:('milestone_30','+30 снежинок'),31:('milestone_31','Рамка «Зимнее чудо»')}
+        opened_count=len(progress.opened_days or [])
+        for threshold,(key,description) in milestones.items():
+            claimed=set(progress.claimed_achievements or [])
+            if opened_count>=threshold and key not in claimed:
+                if threshold==7:
+                    user.coins+=1000
+                elif threshold==14:
+                    card,_=await advent_grant_card(session,uid,['Редкий','Элитный'])
+                    description=f'Редкая карточка: {card.player_name} · {card.ovr} OVR'
+                elif threshold==21:
+                    card,_=await advent_grant_card(session,uid,['Эпический','Мифический','Легендарный'])
+                    description=f'Элитная карточка: {card.player_name} · {card.ovr} OVR'
+                elif threshold==30:
+                    progress.snowflakes+=30
+                elif threshold==31:
+                    setting=await session.get(AppSetting,f'profile_frames:{uid}')
+                    try: unlocked=set(json.loads(setting.setting_value or '[]')) if setting else {'classic'}
+                    except (TypeError,ValueError): unlocked={'classic'}
+                    unlocked.update({'classic','winter_champion'})
+                    value=json.dumps(sorted(unlocked),ensure_ascii=False)
+                    if setting: setting.setting_value=value
+                    else: session.add(AppSetting(setting_key=f'profile_frames:{uid}',setting_value=value))
+                progress.claimed_achievements=sorted(claimed|{key})
+                details.append(f'🏅 Достижение: {description}')
+        if opened_count==31 and not progress.paid_days and not progress.perfect_bonus_claimed:
+            user.coins+=10000
+            progress.snowflakes+=100
+            progress.perfect_bonus_claimed=True
+            details.append('🏆 Идеальный декабрь: +10 000 монет, +100 снежинок и рамка «Зимнее чудо»')
+            setting=await session.get(AppSetting,f'profile_frames:{uid}')
+            try: unlocked=set(json.loads(setting.setting_value or '[]')) if setting else {'classic'}
+            except (TypeError,ValueError): unlocked={'classic'}
+            unlocked.update({'classic','winter_champion'})
+            value=json.dumps(sorted(unlocked),ensure_ascii=False)
+            if setting: setting.setting_value=value
+            else: session.add(AppSetting(setting_key=f'profile_frames:{uid}',setting_value=value))
         return label,details
 
     @dp.callback_query(F.data.startswith('advent:claim:'))
