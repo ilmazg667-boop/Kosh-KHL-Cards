@@ -3447,14 +3447,80 @@ async def main():
             admin_steps[c.from_user.id]={'kind':'promo','step':'code','data':{}}
             await c.message.answer('🎟 Шаг 1 из 4. Введите промокод латинскими буквами или цифрами (до 40 символов).')
         elif action[1]=='promo_stats':
+            page=max(0,int(action[2])) if len(action)>2 else 0
+            page_size=8
             async with Session() as s:
-                codes=(await s.scalars(select(PromoCode).order_by(PromoCode.created_at.desc()).limit(30))).all()
-                total=await s.scalar(select(func.count(PromoRedemption.id))) or 0
-            lines=[f'📈 СТАТИСТИКА ПРОМОКОДОВ\nВсего активаций: {total}']
+                total_codes=await s.scalar(select(func.count(PromoCode.code))) or 0
+                codes=(await s.scalars(select(PromoCode).order_by(PromoCode.created_at.desc()).offset(page*page_size).limit(page_size))).all()
+                total_uses=await s.scalar(select(func.count(PromoRedemption.id))) or 0
+            kb=InlineKeyboardBuilder()
             for p in codes:
-                lines.append(f'\n🎟 {p.code} — {"🟢 активен" if p.active else "🔴 выключен"}\nАктиваций: {p.uses_count}'+(f'/{p.max_uses}' if p.max_uses else ' (без лимита)')+f'\nНаграда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · Карточек: {len(p.reward_card_ids or [])}')
-            if not codes: lines.append('Промокодов пока нет.')
-            await c.message.answer(''.join(lines),reply_markup=admin_back_keyboard())
+                kb.button(text=f'🎟 {p.code} · {p.uses_count} активац.',callback_data=f'adm:promo_view:{p.code}:{page}')
+            if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'adm:promo_stats:{page-1}')
+            if (page+1)*page_size<total_codes: kb.button(text='Следующая ➡️',callback_data=f'adm:promo_stats:{page+1}')
+            kb.button(text='⬅️ В управление промокодами',callback_data='adm:promos')
+            kb.adjust(1)
+            pages=max(1,(total_codes+page_size-1)//page_size)
+            await c.message.answer(f'📈 <b>ПРОМОКОДЫ</b> · страница {page+1}/{pages}\nВсего кодов: {total_codes} · активаций: {total_uses}\nВыберите промокод для подробной статистики.',reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1]=='promo_view':
+            code=action[2].upper()
+            page=max(0,int(action[3])) if len(action)>3 else 0
+            async with Session() as s:
+                p=await s.get(PromoCode,code)
+                if not p:
+                    await c.answer('Промокод не найден.',show_alert=True); return
+                activations=await s.scalar(select(func.count(PromoRedemption.id)).where(PromoRedemption.promo_code==code)) or 0
+                unique_users=await s.scalar(select(func.count(func.distinct(PromoRedemption.user_id))).where(PromoRedemption.promo_code==code)) or 0
+                latest=await s.scalar(select(func.max(PromoRedemption.created_at)).where(PromoRedemption.promo_code==code))
+            status='🟢 открыт' if p.active else '🔴 закрыт'
+            opened=p.created_at.strftime('%d.%m.%Y %H:%M UTC') if p.created_at else 'неизвестно'
+            closed=p.closed_at.strftime('%d.%m.%Y %H:%M UTC') if p.closed_at else 'не закрыт'
+            limit=str(p.max_uses) if p.max_uses else 'без лимита'
+            latest_text=latest.strftime('%d.%m.%Y %H:%M UTC') if latest else 'активаций пока не было'
+            kb=InlineKeyboardBuilder()
+            if p.active:
+                kb.button(text='🔒 Закрыть промокод',callback_data=f'adm:promo_close:{code}:{page}')
+            else:
+                kb.button(text='🔓 Открыть снова',callback_data=f'adm:promo_open:{code}:{page}')
+            kb.button(text='⬅️ К списку промокодов',callback_data=f'adm:promo_stats:{page}')
+            kb.adjust(1)
+            await c.message.answer(
+                f'🎟 <b>{html.escape(p.code)}</b> · {status}\n'
+                f'Открыт: {opened}\nЗакрыт: {closed}\n'
+                f'Активаций: <b>{activations}/{limit}</b>\nУникальных игроков: {unique_users}\n'
+                f'Последняя активация: {latest_text}\n'
+                f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
+                reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1] in ('promo_close','promo_open'):
+            code=action[2].upper()
+            page=max(0,int(action[3])) if len(action)>3 else 0
+            async with Session() as s:
+                p=await s.get(PromoCode,code)
+                if not p:
+                    await c.answer('Промокод не найден.',show_alert=True); return
+                if action[1]=='promo_close':
+                    p.active=False
+                    p.closed_at=p.closed_at or now()
+                else:
+                    p.active=True
+                    p.closed_at=None
+                await s.commit()
+            await c.answer('Промокод закрыт.' if action[1]=='promo_close' else 'Промокод снова открыт.')
+            action[1]='promo_view'
+            action[2]=code
+            action[3]=str(page)
+            # Render the updated detail view below.
+            async with Session() as s:
+                p=await s.get(PromoCode,code)
+                activations=await s.scalar(select(func.count(PromoRedemption.id)).where(PromoRedemption.promo_code==code)) or 0
+                unique_users=await s.scalar(select(func.count(func.distinct(PromoRedemption.user_id))).where(PromoRedemption.promo_code==code)) or 0
+                latest=await s.scalar(select(func.max(PromoRedemption.created_at)).where(PromoRedemption.promo_code==code))
+            opened=p.created_at.strftime('%d.%m.%Y %H:%M UTC') if p.created_at else 'неизвестно'
+            closed=p.closed_at.strftime('%d.%m.%Y %H:%M UTC') if p.closed_at else 'не закрыт'
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🔒 Закрыть промокод' if p.active else '🔓 Открыть снова',callback_data=f'adm:{"promo_close" if p.active else "promo_open"}:{code}:{page}')
+            kb.button(text='⬅️ К списку промокодов',callback_data=f'adm:promo_stats:{page}'); kb.adjust(1)
+            await c.message.answer(f'🎟 <b>{html.escape(p.code)}</b> · {"🟢 открыт" if p.active else "🔴 закрыт"}\nОткрыт: {opened}\nЗакрыт: {closed}\nАктиваций: <b>{activations}/{p.max_uses if p.max_uses else "без лимита"}</b>\nУникальных игроков: {unique_users}\nПоследняя активация: {latest.strftime("%d.%m.%Y %H:%M UTC") if latest else "активаций пока не было"}\nНаграда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',reply_markup=kb.as_markup(),parse_mode='HTML')
 
         elif action[1]=='messages':
             async with Session() as s:
@@ -4282,10 +4348,24 @@ async def main():
             if not u:
                 await m.answer('Сначала запустите бота командой /start.')
                 return
+            claimed=await s.get(AppSetting,f'secret_koshelev_claimed:{u.id}')
+            if claimed:
+                await m.answer('🤫 Секрет Кошелева можно найти только один раз. Ты уже получил свой личный промокод.')
+                return
             setting=await s.get(AppSetting,user_key)
             code=(setting.setting_value or '').strip().upper() if setting else ''
-            promo=await s.get(PromoCode,code) if code else None
-            if not promo or not promo.active:
+            if code:
+                # Legacy users who already found the secret are grandfathered into the one-time rule.
+                s.add(AppSetting(setting_key=f'secret_koshelev_claimed:{u.id}',setting_value='1'))
+                await s.commit()
+                owner=await s.get(AppSetting,f'secret_koshelev_owner:{code}')
+                promo=await s.get(PromoCode,code)
+                if owner and owner.setting_value==str(u.id) and promo and promo.active and (not promo.max_uses or promo.uses_count<promo.max_uses):
+                    pass
+                else:
+                    await m.answer('🤫 Ты уже находил секрет Кошелева. Повторно получить этот секретный промокод нельзя.')
+                    return
+            else:
                 card=await s.scalar(select(Card).where(Card.active.is_(True),Card.ovr>=85).order_by(func.random()).limit(1))
                 if not card:
                     await m.answer('Пока нет доступных карточек с рейтингом 85+. Попробуйте позже.')
@@ -4297,11 +4377,9 @@ async def main():
                 promo=PromoCode(code=code,reward_coins=10000,reward_gems=100,reward_xp=2500,
                     reward_card_ids=[card.id],max_uses=1,uses_count=0,active=True)
                 s.add(promo)
-                if setting:
-                    setting.setting_value=code
-                else:
-                    s.add(AppSetting(setting_key=user_key,setting_value=code))
+                s.add(AppSetting(setting_key=user_key,setting_value=code))
                 s.add(AppSetting(setting_key=f'secret_koshelev_owner:{code}',setting_value=str(u.id)))
+                s.add(AppSetting(setting_key=f'secret_koshelev_claimed:{u.id}',setting_value='1'))
                 await s.commit()
             await m.answer(
                 '🤫 <b>Ты нашёл секрет Кошелева!</b>\n\n'
@@ -4336,6 +4414,9 @@ async def main():
             if used:
                 await m.answer('Вы уже активировали этот промокод.'); return
             u.coins+=promo.reward_coins; u.gems+=promo.reward_gems; promo.uses_count+=1
+            if promo.max_uses and promo.uses_count>=promo.max_uses:
+                promo.active=False
+                promo.closed_at=now()
             awarded_cards=[]
             for card_id in (promo.reward_card_ids or []):
                 card=await s.get(Card,card_id)
