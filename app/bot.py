@@ -2680,7 +2680,10 @@ async def main():
                 q=await s.scalar(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.quest_key=='achievement_'+key,QuestProgress.period_key=='all'))
                 claimed=bool(q and q.claimed)
                 group_title=ACHIEVEMENT_GROUPS[group][0]
-                lines=[f'<b>{group_title} · {index+1}/{len(items)}</b>',f'<b>{title}</b>','━━━━━━━━━━━━━━',description,f'\n{bar}',f'<b>{pct}%</b> · {current}/{goal}',f'👥 Выполнили игроки: <b>{global_counts.get(key,0)}</b>',f'🎁 Награда: <b>{coins:,}</b> 🪙 · <b>{gems}</b> 💎'.replace(',',' '),('✅ Награда уже получена' if claimed else ('🎉 Цель выполнена! Заберите награду.' if current>=goal else '🔒 Продолжайте играть!'))]
+                frame_reward=ACHIEVEMENT_FRAME_REWARDS.get(key)
+                reward_line=f'🎁 Награда: <b>{coins:,}</b> 🪙 · <b>{gems}</b> 💎'.replace(',',' ')
+                if frame_reward: reward_line+=f"\n🖼️ Рамка профиля: <b>{html.escape(PROFILE_FRAMES[frame_reward]['name'])}</b>"
+                lines=[f'<b>{group_title} · {index+1}/{len(items)}</b>',f'<b>{title}</b>','━━━━━━━━━━━━━━',description,f'\n{bar}',f'<b>{pct}%</b> · {current}/{goal}',f'👥 Выполнили игроки: <b>{global_counts.get(key,0)}</b>',reward_line,('✅ Награда уже получена' if claimed else ('🎉 Цель выполнена! Заберите награду.' if current>=goal else '🔒 Продолжайте играть!'))]
                 kb=InlineKeyboardBuilder()
                 if current>=goal and not claimed: kb.button(text='🎁 Забрать награду',callback_data=f'achievementclaim:{key}')
                 nav=[]
