@@ -39,6 +39,7 @@ async def init_db():
                 'tournament_entries': {'games': 'INTEGER NOT NULL DEFAULT 0'},
                 'trade_offers': {'sender_coins': 'INTEGER NOT NULL DEFAULT 0', 'sender_gems': 'INTEGER NOT NULL DEFAULT 0', 'receiver_coins': 'INTEGER NOT NULL DEFAULT 0', 'receiver_gems': 'INTEGER NOT NULL DEFAULT 0', 'sender_confirmed': 'BOOLEAN NOT NULL DEFAULT 0', 'receiver_confirmed': 'BOOLEAN NOT NULL DEFAULT 0', 'expires_at': 'DATETIME', 'sender_message_id': 'INTEGER NOT NULL DEFAULT 0', 'receiver_message_id': 'INTEGER NOT NULL DEFAULT 0'},
                 'cards': {'rating_boosted': 'BOOLEAN NOT NULL DEFAULT 0'},
+                'chemistry_pairs': {'special_link': 'BOOLEAN NOT NULL DEFAULT 0'},
             }.items():
                 result = await conn.exec_driver_sql(f'PRAGMA table_info({table})')
                 existing = {row[1] for row in result.fetchall()}
@@ -77,6 +78,7 @@ async def init_db():
                 'ALTER TABLE trade_offers ADD COLUMN IF NOT EXISTS sender_message_id INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE trade_offers ADD COLUMN IF NOT EXISTS receiver_message_id INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE cards ADD COLUMN IF NOT EXISTS rating_boosted BOOLEAN NOT NULL DEFAULT FALSE',
+                'ALTER TABLE chemistry_pairs ADD COLUMN IF NOT EXISTS special_link BOOLEAN NOT NULL DEFAULT FALSE',
                 "UPDATE matches SET result_sent=TRUE WHERE status='completed' AND finished_at < NOW() - INTERVAL '1 hour'"
             ):
                 await conn.exec_driver_sql(statement)
