@@ -90,7 +90,12 @@ def chemistry_level(value):
 
 
 def chemistry_bonus_percent(value):
-    return round(max(0,min(40,int(value or 0)))*15/40)
+    """Piecewise bonus curve matching the agreed milestones: 10=3%, 20=6%, 30=10%, 40=15%."""
+    score=max(0,min(40,int(value or 0)))
+    if score<=10: return round(score*0.3)
+    if score<=20: return round(3+(score-10)*0.3)
+    if score<=30: return round(6+(score-20)*0.4)
+    return round(10+(score-30)*0.5)
 
 
 async def record_chemistry_progress(session,user_id,value):
@@ -140,9 +145,9 @@ def simulate(home_power, away_power, home_goalie, away_goalie, home_chem=0, away
     # Five-minute major penalties keep their full duration even if the advantaged team scores.
     home_rate=max(0.45, 3.4 + (home_power-away_power)*0.055 + (80-away_goalie)*0.018 + home_pp_minutes*0.075 - home_sh_minutes*0.11)
     away_rate=max(0.45, 3.4 + (away_power-home_power)*0.055 + (80-home_goalie)*0.018 + away_pp_minutes*0.075 - away_sh_minutes*0.11)
-    # At maximum chemistry, scoring effectiveness receives the agreed +15% bonus.
-    home_rate*=1+(max(0,min(40,int(home_chem or 0)))/40)*0.15
-    away_rate*=1+(max(0,min(40,int(away_chem or 0)))/40)*0.15
+    # Apply the same milestone curve that is shown to players (maximum +15%).
+    home_rate*=1+chemistry_bonus_percent(home_chem)/100
+    away_rate*=1+chemistry_bonus_percent(away_chem)/100
     home, away=poisson(home_rate), poisson(away_rate)
     for side, count, rate in [('home',home,home_rate),('away',away,away_rate)]:
         used=set()
