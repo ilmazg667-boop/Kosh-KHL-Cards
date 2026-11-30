@@ -2446,6 +2446,12 @@ async def main():
         ('chemistry_10','🤝 Командная связь','Достичь сыгранности 10','chemistry',10,12000,10,'chemistry'),
         ('chemistry_20','🏒 Сыгранный коллектив','Достичь сыгранности 20','chemistry',20,30000,25,'chemistry'),
         ('chemistry_40','🔥 Идеальное взаимопонимание','Достичь сыгранности 40','chemistry',40,75000,60,'chemistry'),
+        ('chem_matches_16','🤝 Командная практика','Сыграть 10 матчей с сыгранностью от 16/40','chem_matches_16',10,12000,10,'chemistry'),
+        ('chem_matches_24','🏒 Слаженная команда','Сыграть 25 матчей с сыгранностью от 24/40','chem_matches_24',25,30000,25,'chemistry'),
+        ('chem_matches_32','🔥 На одной волне','Сыграть 50 матчей с сыгранностью от 32/40','chem_matches_32',50,65000,50,'chemistry'),
+        ('chem_wins_16','🥅 Победа сообща','Одержать 5 побед с сыгранностью от 16/40','chem_wins_16',5,15000,12,'chemistry'),
+        ('chem_wins_24','🏆 Сила сыгранности','Одержать 15 побед с сыгранностью от 24/40','chem_wins_24',15,40000,35,'chemistry'),
+        ('chem_wins_32','👑 Непобедимая связка','Одержать 30 побед с сыгранностью от 32/40','chem_wins_32',30,80000,70,'chemistry'),
     ]
     ACHIEVEMENT_GROUPS = {
         'matches':('🏒 Матчи','Количество сыгранных матчей'),
@@ -2461,7 +2467,13 @@ async def main():
         matches=(await session.scalars(select(Match).where(Match.status=='completed',or_(Match.home_user_id==user.id,Match.away_user_id==user.id)))).all()
         goals=sum((len(match.home_goals or []) if match.home_user_id==user.id else 0)+(len(match.away_goals or []) if match.away_user_id==user.id else 0) for match in matches)
         chemistry_progress=await session.get(ChemistryProgress,user.id)
-        return {'games':int(user.games or 0),'wins':int(user.wins or 0),'rating':int(user.rating or 0),'cards':int(owned_count),'goals':goals,'chemistry':int(chemistry_progress.best_score or 0) if chemistry_progress else 0}
+        match_counts=chemistry_progress.match_counts or {} if chemistry_progress else {}
+        win_counts=chemistry_progress.win_counts or {} if chemistry_progress else {}
+        stats={'games':int(user.games or 0),'wins':int(user.wins or 0),'rating':int(user.rating or 0),'cards':int(owned_count),'goals':goals,'chemistry':int(chemistry_progress.best_score or 0) if chemistry_progress else 0}
+        for threshold in (16,24,32):
+            stats[f'chem_matches_{threshold}']=int(match_counts.get(str(threshold),0) or 0)
+            stats[f'chem_wins_{threshold}']=int(win_counts.get(str(threshold),0) or 0)
+        return stats
 
     async def achievement_global_counts(session):
         counts={}
@@ -2480,6 +2492,11 @@ async def main():
                 counts[key]=int(await session.scalar(select(func.count(card_counts.c.uid)).join(User,User.id==card_counts.c.uid).where(User.is_banned.is_(False),card_counts.c.total>=goal)) or 0)
             elif stat=='chemistry':
                 counts[key]=int(await session.scalar(select(func.count(ChemistryProgress.user_id)).join(User,User.id==ChemistryProgress.user_id).where(User.is_banned.is_(False),ChemistryProgress.best_score>=goal)) or 0)
+            elif stat.startswith('chem_matches_') or stat.startswith('chem_wins_'):
+                field='match_counts' if stat.startswith('chem_matches_') else 'win_counts'
+                threshold=stat.rsplit('_',1)[-1]
+                rows=(await session.scalars(select(ChemistryProgress).join(User,User.id==ChemistryProgress.user_id).where(User.is_banned.is_(False)))).all()
+                counts[key]=sum(1 for row in rows if int((getattr(row,field) or {}).get(threshold,0) or 0)>=goal)
             else:
                 counts[key]=sum(1 for uid,total in goal_totals.items() if uid in active_ids and total>=goal)
         return counts
