@@ -5522,10 +5522,8 @@ async def main():
         kb=InlineKeyboardBuilder()
         opened=set(progress.opened_days or [])
         for day in range(1,32):
-            # Future dates are not shown as buttons; they become available on their day.
-            if day>today:
-                continue
             if day in opened: label=f'✅ {day}'
+            elif day>today: label=f'🔒 {day}'
             else: label=f'🎁 {day}'
             kb.button(text=label,callback_data=f'advent:day:{day}')
         kb.adjust(4,4,4,4,4,4,4,4)
