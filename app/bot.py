@@ -2593,10 +2593,12 @@ async def main():
             else:
                 coins,gems,bonus,reward_name=reward
                 text=f'🎁 <b>{reward_name}</b>\n\n🪙 +{coins:,} монет'.replace(',',' ')
-                if gems: text+=f'\n💎 +{gems} кристаллов'
+                if gems:
+                    gem_word = 'кристалл' if gems % 10 == 1 and gems % 100 != 11 else 'кристалла' if 2 <= gems % 10 <= 4 and not 12 <= gems % 100 <= 14 else 'кристаллов'
+                    text += f'\n💎 +{gems} {gem_word}'
                 if bonus: text+='\n\n✨ Редкая удача! Вам выпал ежедневный джекпот!'
                 text+='\n\nЗаглядывайте завтра — вас ждёт новый случайный набор наград!'
-                await m.answer(text)
+                await m.answer(text,parse_mode='HTML')
 
     @dp.message(F.text=='🏆 Рейтинг')
     @dp.message(Command('leaderboard'))
