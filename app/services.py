@@ -734,11 +734,16 @@ async def import_chemistry(session,path):
     with open(path,newline='',encoding='utf-8-sig') as f:
         for r in csv.DictReader(f):
             a=r['player_key_a'].strip(); b=r['player_key_b'].strip(); games=int(r['shared_games'])
+            special_raw=str(r.get('special_link',r.get('special','')) or '').strip().lower()
+            special=special_raw in ('1','true','yes','да','y')
             if not a or not b or a==b or games<0: raise ValueError(f'Invalid chemistry row: {r}')
-            a,b=sorted((a,b)); rows.append((a,b,games))
+            a,b=sorted((a,b)); rows.append((a,b,games,special))
     from .models import ChemistryPair
-    for a,b,games in rows:
+    for a,b,games,special in rows:
         old=await session.scalar(select(ChemistryPair).where(ChemistryPair.player_key_a==a,ChemistryPair.player_key_b==b))
-        if old: old.shared_games=games
-        else: session.add(ChemistryPair(player_key_a=a,player_key_b=b,shared_games=games))
+        if old:
+            old.shared_games=games
+            old.special_link=special
+        else:
+            session.add(ChemistryPair(player_key_a=a,player_key_b=b,shared_games=games,special_link=special))
     await session.commit(); return len(rows)
