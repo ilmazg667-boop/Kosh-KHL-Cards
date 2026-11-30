@@ -13,7 +13,7 @@ from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
-    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession)
+    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match
@@ -33,14 +33,14 @@ def keyboard():
         ('🏒 Моя команда','team'),('⚔️ Матчи','matches'),
         ('🃏 Карточки','cards'),('📦 Паки','packs'),
         ('🏪 Рынок','market'),('🔨 Аукционы','auctions'),
-        ('🏆 Топы','tops'),('🎁 Ежедневная награда','daily'),
+        ('🏆 Топы','tops'),('🎉 Ивенты','events'),('🎁 Ежедневная награда','daily'),
         ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
         ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
-    kb.adjust(2,2,2,2,2,2,2,2,1)
+    kb.adjust(2,2,2,2,2,2,2,2,2,1)
     return kb.as_markup()
 MOSCOW=ZoneInfo('Europe/Moscow')
 def format_msk(value, naive_is_utc=True):
@@ -5419,13 +5419,301 @@ async def main():
 
 
 
+
+    # 🎄 Advent event: December 1–31. Progress is persisted per player and event year.
+    ADVENT_GIFTS = {
+        1:('1 000 монет','calendar',1000), 2:('5 снежинок','snowflakes',5),
+        3:('Обычный пак','pack_common',1), 4:('1 500 монет','coins',1500),
+        5:('Редкий пак','pack_rare',1), 6:('10 снежинок','snowflakes',10),
+        7:('Случайная карточка','card_random',1), 8:('2 500 монет','coins',2500),
+        9:('Обычный пак ×2','pack_common',2), 10:('15 снежинок','snowflakes',15),
+        11:('Редкий пак','pack_rare',1), 12:('Особый праздничный пак','pack_holiday',1),
+        13:('3 000 монет','coins',3000), 14:('Случайная карточка','card_random',1),
+        15:('20 снежинок','snowflakes',20), 16:('Элитный пак','pack_elite',1),
+        17:('4 000 монет','coins',4000), 18:('Редкий пак ×2','pack_rare',2),
+        19:('Карточка повышенной редкости','card_high',1), 20:('25 снежинок','snowflakes',25),
+        21:('Праздничный пак','pack_holiday',1), 22:('5 000 монет','coins',5000),
+        23:('Эксклюзивный зимний пак','pack_exclusive',1), 24:('Случайная зимняя карточка','card_winter',1),
+        25:('30 снежинок','snowflakes',30), 26:('Элитный пак ×2','pack_elite',2),
+        27:('7 000 монет','coins',7000), 28:('Карточка высокой редкости','card_high',1),
+        29:('Легендарный праздничный пак','pack_legend',1), 30:('50 снежинок','snowflakes',50),
+        31:('Главный приз на выбор','final',1)
+    }
+    ADVENT_TASKS = {
+        1:('Зайти в календарь',0,0,0,0), 2:('Сыграть 1 матч',1,0,0,0),
+        3:('Открыть 1 пак',0,0,0,1), 4:('Забить 2 гола',0,0,2,0),
+        5:('Сыграть 2 матча',2,0,0,0), 6:('Получить ежедневную награду',0,0,0,0),
+        7:('Сыграть 3 матча',3,0,0,0), 8:('Выиграть 1 матч',0,1,0,0),
+        9:('Открыть 2 пака',0,0,0,2), 10:('Забить 5 голов',0,0,5,0),
+        11:('Сыграть 3 матча',3,0,0,0), 12:('Выиграть 2 матча',0,2,0,0),
+        13:('Провести 4 матча',4,0,0,0), 14:('Забить 7 голов',0,0,7,0),
+        15:('Получить ежедневную награду',0,0,0,0), 16:('Сыграть 5 матчей',5,0,0,0),
+        17:('Выиграть 3 матча',0,3,0,0), 18:('Открыть 3 пака',0,0,0,3),
+        19:('Забить 10 голов',0,0,10,0), 20:('Сыграть 5 матчей',5,0,0,0),
+        21:('Выиграть 4 матча',0,4,0,0), 22:('Провести 6 матчей',6,0,0,0),
+        23:('Выполнить 3 победы',0,3,0,0), 24:('Забить 12 голов',0,0,12,0),
+        25:('Сыграть 7 матчей',7,0,0,0), 26:('Выиграть 5 матчей',0,5,0,0),
+        27:('Провести 8 матчей',8,0,0,0), 28:('Забить 15 голов',0,0,15,0),
+        29:('Выиграть 6 матчей',0,6,0,0), 30:('Выполнить 3 любых задания события',0,0,0,0),
+        31:('Финал: 15 матчей · 8 побед · 30 голов · 10 паков · 3 победы подряд',15,8,30,10)
+    }
+
+    async def advent_progress(session, uid, year=None):
+        year=year or now().year
+        row=await session.get(EventProgress,(uid,str(year)))
+        if row is None:
+            row=EventProgress(user_id=uid,event_key=str(year),snowflakes=0,opened_days=[],paid_days=[],claimed_achievements=[])
+            session.add(row)
+            await session.flush()
+        return row
+
+    async def advent_stats(session, uid, year):
+        start=datetime(year,12,1,tzinfo=MOSCOW)
+        end=now()
+        matches=(await session.scalars(select(Match).where(
+            Match.status=='completed', Match.finished_at>=start, Match.finished_at<=end,
+            or_(Match.home_user_id==uid,Match.away_user_id==uid)
+        ).order_by(Match.finished_at))).all()
+        games=wins=goals=streak=0
+        win_flags=[]
+        for match in matches:
+            home=match.home_user_id==uid
+            games+=1
+            goals+=len(match.home_goals or []) if home else len(match.away_goals or [])
+            won=(match.home_score>match.away_score) if home else (match.away_score>match.home_score)
+            wins+=int(won); win_flags.append(won)
+        current=0
+        for won in reversed(win_flags):
+            if not won: break
+            current+=1
+        streak=current
+        packs=await session.scalar(select(func.count(OwnedCard.id)).where(OwnedCard.user_id==uid,OwnedCard.created_at>=start))
+        user=await session.get(User,uid)
+        return {'games':games,'wins':wins,'goals':goals,'packs':int(packs or 0),'streak':streak,
+                'daily':bool(user and user.daily_claimed==now().date().isoformat())}
+
+    def advent_task_done(day,stats,progress):
+        if day==1: return True
+        if day in (6,15): return stats['daily']
+        if day==30: return len(progress.opened_days or [])>=3
+        if day==31:
+            return stats['games']>=15 and stats['wins']>=8 and stats['goals']>=30 and stats['packs']>=10 and stats['streak']>=3
+        task=ADVENT_TASKS[day]
+        return stats['games']>=task[1] and stats['wins']>=task[2] and stats['goals']>=task[3] and stats['packs']>=task[4]
+
+    def advent_cost(day,today):
+        passed=today-day
+        return 10 if passed<=5 else 15 if passed<=10 else 20 if passed<=20 else 25
+
+    def advent_calendar_keyboard(progress,today):
+        kb=InlineKeyboardBuilder()
+        opened=set(progress.opened_days or [])
+        for day in range(1,32):
+            if day in opened: label=f'✅ {day}'
+            elif day>today: label=f'🔒 {day}'
+            else: label=f'🎁 {day}'
+            kb.button(text=label,callback_data=f'advent:day:{day}')
+        kb.adjust(4,4,4,4,4,4,4,4)
+        kb.row(InlineKeyboardButton(text='⬅️ К выбору ивентов',callback_data='eventmenu:home'))
+        return kb.as_markup()
+
+    async def events(message):
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
+        kb.button(text='⬅️ Главное меню',callback_data='player:home')
+        kb.adjust(1)
+        await message.answer('🎉 <b>ИВЕНТЫ</b>\nВыбери событие:',reply_markup=kb.as_markup(),parse_mode='HTML')
+
+    async def show_advent(target,uid,edit=False):
+        year=now().year
+        async with Session() as session:
+            progress=await advent_progress(session,uid,year)
+            today=now().day if now().month==12 else (0 if now().month<12 else 32)
+            stats=await advent_stats(session,uid,year)
+            opened=len(progress.opened_days or [])
+            text_value=(f'🎄 <b>АДВЕНТ-КАЛЕНДАРЬ · ДЕКАБРЬ {year}</b>\n'
+                f'❄️ Снежинки: <b>{progress.snowflakes}</b>\n'
+                f'🎁 Открыто окошек: <b>{opened}/31</b>\n'
+                f'🏒 Матчи: {stats["games"]} · 🏆 Победы: {stats["wins"]} · 🎯 Голы: {stats["goals"]}\n\n'
+                'Выбирай только доступные окошки. Будущие дни закрыты.')
+            await session.commit()
+        markup=advent_calendar_keyboard(progress,today)
+        if edit:
+            try: await target.edit_text(text_value,reply_markup=markup,parse_mode='HTML')
+            except Exception: await target.answer(text_value,reply_markup=markup,parse_mode='HTML')
+        else:
+            await target.answer(text_value,reply_markup=markup,parse_mode='HTML')
+
+    @dp.callback_query(F.data=='eventmenu:home')
+    async def eventmenu_home(c:CallbackQuery):
+        await c.answer()
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
+        kb.button(text='⬅️ Главное меню',callback_data='player:home')
+        kb.adjust(1)
+        await c.message.answer('🎉 <b>ИВЕНТЫ</b>\nВыбери событие:',reply_markup=kb.as_markup(),parse_mode='HTML')
+
+    @dp.callback_query(F.data=='eventmenu:advent')
+    async def eventmenu_advent(c:CallbackQuery):
+        await c.answer()
+        await show_advent(c.message,c.from_user.id)
+
+    @dp.callback_query(F.data.startswith('advent:day:'))
+    async def advent_day(c:CallbackQuery):
+        try: day=int(c.data.rsplit(':',1)[1])
+        except ValueError: await c.answer('Окошко не найдено.',show_alert=True); return
+        if not 1<=day<=31: await c.answer('Окошко не найдено.',show_alert=True); return
+        year=now().year
+        async with Session() as session:
+            progress=await advent_progress(session,c.from_user.id,year)
+            today=now().day if now().month==12 else (0 if now().month<12 else 32)
+            if day>today:
+                await c.answer('Это окошко откроется в свой день.',show_alert=True); return
+            stats=await advent_stats(session,c.from_user.id,year)
+            opened=set(progress.opened_days or [])
+            if day in opened:
+                status='✅ Подарок уже получен.'
+                can_claim=False; cost=0
+            else:
+                missed=day<today
+                cost=advent_cost(day,today) if missed else 0
+                done=advent_task_done(day,stats,progress)
+                can_claim=missed or done
+                status=('⏳ Задание выполнено — подарок можно забрать.' if done else '📋 Задание пока не выполнено.')
+                if missed: status=f'🕰 Пропущенный день. Открытие стоит {cost} ❄️.'
+            gift=ADVENT_GIFTS[day][0]
+            task=ADVENT_TASKS[day][0]
+            text_value=(f'🎁 <b>ОКОШКО {day}/31</b>\n'
+                f'Подарок: <b>{html.escape(gift)}</b>\n'
+                f'Задание: {html.escape(task)}\n\n{status}\n'
+                f'❄️ Ваши снежинки: <b>{progress.snowflakes}</b>')
+            kb=InlineKeyboardBuilder()
+            if can_claim: kb.button(text=('🎁 Забрать подарок' if not (day<today) else f'❄️ Открыть за {cost}'),callback_data=f'advent:claim:{day}')
+            kb.button(text='⬅️ К календарю',callback_data='eventmenu:advent')
+            kb.adjust(1)
+            await session.commit()
+        await c.message.answer(text_value,reply_markup=kb.as_markup(),parse_mode='HTML')
+        await c.answer()
+
+    async def advent_grant_card(session,uid,rarities=None,exact_name=None,ovr=None):
+        query=select(Card).where(Card.active.is_(True),Card.source!='demo')
+        if exact_name:
+            query=query.where(Card.player_name.ilike(f'%{exact_name}%'),Card.ovr==ovr,Card.league.ilike('%Эксклюзив%'))
+        elif rarities:
+            query=query.where(Card.rarity.in_(rarities),
+                ~(((Card.player_name.ilike('%Голдобин%')) & (Card.ovr==93)) |
+                  ((Card.player_name.ilike('%Серебряков%')) & (Card.ovr==92))))
+        card=await session.scalar(query.order_by(func.random()).limit(1))
+        if not card: raise ValueError('Нужная карточка пока не найдена в каталоге. Сообщите администратору.')
+        owned=OwnedCard(user_id=uid,card_id=card.id,slot='')
+        session.add(owned)
+        await session.flush()
+        return card,owned
+
+    async def advent_reward(session,uid,day,progress):
+        user=await session.scalar(select(User).where(User.id==uid).with_for_update())
+        label,kind,amount=ADVENT_GIFTS[day]
+        details=[]
+        if kind in ('calendar','coins'):
+            user.coins+=amount; details.append(f'+{amount:,} монет'.replace(',',' '))
+        elif kind=='snowflakes':
+            progress.snowflakes+=amount; details.append(f'+{amount} снежинок')
+        elif kind.startswith('pack_'):
+            rarity_map={'pack_common':['Обычный','Редкий'],'pack_rare':['Редкий','Элитный'],
+                'pack_holiday':['Элитный','Эпический','Мифический'],'pack_elite':['Эпический','Мифический','Легендарный'],
+                'pack_exclusive':['Легендарный','Легенда'],'pack_legend':['Легендарный','Легенда','Икона']}
+            for _ in range(amount):
+                card,_=await advent_grant_card(session,uid,rarity_map[kind])
+                details.append(f'{card.player_name} · {card.ovr} OVR')
+        elif kind in ('card_random','card_high','card_winter'):
+            rarities=['Редкий','Элитный','Сверхредкий','Эпический'] if kind=='card_random' else ['Эпический','Мифический','Легендарный','Легенда','Икона']
+            card,_=await advent_grant_card(session,uid,rarities)
+            details.append(f'{card.player_name} · {card.ovr} OVR')
+        elif kind=='final':
+            if not progress.selected_prize: raise ValueError('Сначала выберите главный приз.')
+            if progress.selected_prize=='A':
+                card,_=await advent_grant_card(session,uid,exact_name='Голдобин',ovr=93)
+                details.append(f'Эксклюзив: {card.player_name} · 93 OVR')
+            elif progress.selected_prize=='C':
+                card,_=await advent_grant_card(session,uid,exact_name='Серебряков',ovr=92)
+                details.append(f'Эксклюзив: {card.player_name} · 92 OVR')
+            else:
+                for _ in range(2):
+                    card,_=await advent_grant_card(session,uid,['Эпический','Мифический','Легендарный'])
+                    details.append(f'{card.player_name} · {card.ovr} OVR')
+                user.coins+=15000; progress.snowflakes+=50
+                details.extend(['+15 000 монет','+50 снежинок'])
+        progress.opened_days=sorted(set(progress.opened_days or [])|{day})
+        return label,details
+
+    @dp.callback_query(F.data.startswith('advent:claim:'))
+    async def advent_claim(c:CallbackQuery):
+        try: day=int(c.data.rsplit(':',1)[1])
+        except ValueError: await c.answer('Окошко не найдено.',show_alert=True); return
+        year=now().year
+        try:
+            async with Session() as session:
+                progress=await advent_progress(session,c.from_user.id,year)
+                today=now().day if now().month==12 else (0 if now().month<12 else 32)
+                if day>today or not 1<=day<=31: raise ValueError('Будущие окошки открывать нельзя.')
+                opened=set(progress.opened_days or [])
+                if day in opened: raise ValueError('Этот подарок уже получен.')
+                if day<today:
+                    cost=advent_cost(day,today)
+                    if progress.snowflakes<cost: raise ValueError(f'Не хватает снежинок: нужно {cost} ❄️.')
+                    progress.snowflakes-=cost
+                    progress.paid_days=sorted(set(progress.paid_days or [])|{day})
+                else:
+                    stats=await advent_stats(session,c.from_user.id,year)
+                    if not advent_task_done(day,stats,progress): raise ValueError('Сначала выполни задание этого дня.')
+                if day==31 and not progress.selected_prize:
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='🏒 A · Голдобин 93 OVR',callback_data='advent:prize:A')
+                    kb.button(text='📦 B · 2 элитных пака + 15 000 монет + 50 ❄️',callback_data='advent:prize:B')
+                    kb.button(text='🥅 C · Серебряков 92 OVR + 5 000 монет',callback_data='advent:prize:C')
+                    kb.button(text='⬅️ К финальному заданию',callback_data='advent:day:31')
+                    kb.adjust(1)
+                    await session.commit()
+                    await c.message.answer('🏆 <b>ВЫБЕРИ ГЛАВНЫЙ ПРИЗ</b>\nВыбор нельзя будет изменить.',reply_markup=kb.as_markup(),parse_mode='HTML')
+                    await c.answer()
+                    return
+                if day==31 and progress.selected_prize:
+                    stats=await advent_stats(session,c.from_user.id,year)
+                    if not advent_task_done(31,stats,progress): raise ValueError('Не выполнены все пять финальных испытаний.')
+                label,details=await advent_reward(session,c.from_user.id,day,progress)
+                progress.snowflakes+=3 if day not in (2,6,10,15,20,25,30) else 0
+                await session.commit()
+                result='\n'.join('• '+html.escape(x) for x in details)
+                await c.message.answer(f'🎉 <b>Подарок получен: {html.escape(label)}</b>\n{result}\n\n❄️ Снежинки: {progress.snowflakes}',parse_mode='HTML')
+                await c.answer('Подарок получен!')
+        except ValueError as exc:
+            await c.answer(str(exc),show_alert=True)
+
+    @dp.callback_query(F.data.startswith('advent:prize:'))
+    async def advent_choose_prize(c:CallbackQuery):
+        prize=c.data.rsplit(':',1)[1]
+        if prize not in ('A','B','C'): await c.answer('Неизвестный приз.',show_alert=True); return
+        async with Session() as session:
+            progress=await advent_progress(session,c.from_user.id,now().year)
+            if progress.selected_prize: await c.answer('Главный приз уже выбран.',show_alert=True); return
+            stats=await advent_stats(session,c.from_user.id,now().year)
+            if not advent_task_done(31,stats,progress): await c.answer('Сначала выполни все пять финальных испытаний.',show_alert=True); return
+            progress.selected_prize=prize
+            try:
+                label,details=await advent_reward(session,c.from_user.id,31,progress)
+            except ValueError as exc:
+                await session.rollback(); await c.answer(str(exc),show_alert=True); return
+            await session.commit()
+        await c.message.answer('🏆 <b>ФИНАЛЬНЫЙ ПРИЗ ПОЛУЧЕН!</b>\n'+'\n'.join('• '+html.escape(x) for x in details),parse_mode='HTML')
+        await c.answer('Выбор сохранён навсегда!')
+
     @dp.callback_query(F.data.startswith('player:'))
     async def player_menu_callback(c:CallbackQuery):
         action=c.data.split(':',1)[1]
         # Acknowledge the Telegram callback immediately; section rendering may do DB work.
         await c.answer()
         handlers={
-            'team':team,'play':play,'matches':matches,'support':support_start,'bug':bug_report_start,'cards':collection,
+            'team':team,'play':play,'matches':matches,'events':events,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
             'daily':daily,'tournament':tournament,'clans':clan,'battlepass':battlepass,
             'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
