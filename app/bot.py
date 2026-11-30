@@ -18,6 +18,8 @@ from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match
 from .team_art import render_team_art_image
+from .profile_art import render_profile_card
+from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
 from .services import (get_or_create_user, lineup, claim_daily, open_pack, equip_card,
     start_pve_match, start_pvp_queue, create_market_listing, buy_market_listing,
@@ -792,12 +794,46 @@ async def main():
                     photo_id=photos.photos[0][-1].file_id
             except Exception as e:
                 print(f'Не удалось получить аватар Telegram для профиля {user.id}: {e}')
-        if photo_id:
+        template_setting=await session.get(AppSetting,'profile_template_file_id')
+        template_id=str(template_setting.setting_value or '') if template_setting else ''
+        card_sent=False
+        if template_id:
             try:
-                await target.answer_photo(photo=photo_id)
+                template_file=await target.bot.get_file(template_id)
+                template_buffer=BytesIO()
+                await target.bot.download_file(template_file.file_path,template_buffer)
+                avatar_buffer=None
+                if photo_id:
+                    try:
+                        avatar_file=await target.bot.get_file(photo_id)
+                        avatar_buffer=BytesIO()
+                        await target.bot.download_file(avatar_file.file_path,avatar_buffer)
+                        avatar_buffer=avatar_buffer.getvalue()
+                    except Exception as e:
+                        print(f'Не удалось скачать фото игрока {user.id}: {e}')
+                card_stats=await achievement_stats(session,user)
+                achievement_names=[]
+                if not achievements_setting or achievements_setting.setting_value!='0':
+                    for item in claimed:
+                        key=item.quest_key.replace('achievement_','',1)
+                        achievement=next((a for a in ACHIEVEMENTS if a[0]==key),None)
+                        if achievement: achievement_names.append(achievement[1])
+                card_bytes=render_profile_card(
+                    template_buffer.getvalue(),avatar_buffer,
+                    display_name or str(user.first_name or user.id),
+                    league_for_rating(user.rating),
+                    card_stats if not stats_setting or stats_setting.setting_value!='0' else {'games':0,'wins':0,'goals':0,'cards':0},
+                    achievement_names,frame['name']
+                )
+                await target.answer_photo(photo=__import__('aiogram').types.BufferedInputFile(card_bytes,filename='profile.jpg'),reply_markup=kb.as_markup())
+                card_sent=True
             except Exception as e:
-                print(f'Не удалось показать фото профиля {user.id}: {e}')
-        await target.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+                print(f'Не удалось собрать карточку профиля {user.id}: {e}')
+        if not card_sent:
+            if photo_id:
+                try: await target.answer_photo(photo=photo_id)
+                except Exception as e: print(f'Не удалось показать фото профиля {user.id}: {e}')
+            await target.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
 
     async def profile_edit_pending(message:Message):
         async with Session() as session:
