@@ -1260,7 +1260,11 @@ async def main():
         async with Session() as s:
             try:
                 u=await active_user(s,c.from_user)
-                oc,card=await open_pack(s,u,name)\n                if now().month==12:\n                    ep=await s.get(EventProgress,(u.id,str(now().year)))\n                    if ep is None:\n                        ep=EventProgress(user_id=u.id,event_key=str(now().year),snowflakes=0,packs_opened=1,opened_days=[],paid_days=[],claimed_achievements=[])\n                        s.add(ep)\n                    else: ep.packs_opened=int(ep.packs_opened or 0)+1\n                    await s.commit()
+                oc,card=await open_pack(s,u,name)
+                if now().month==12:
+                    ep=await s.get(EventProgress,(u.id,str(now().year)))\n                    if ep is None:
+                        ep=EventProgress(user_id=u.id,event_key=str(now().year),snowflakes=0,packs_opened=1,opened_days=[],paid_days=[],claimed_achievements=[])\n                        s.add(ep)
+                    else: ep.packs_opened=int(ep.packs_opened or 0)+1\n                    await s.commit()
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             oc_id=oc.id
             reveal=pack_reveal_text(card,oc,0)
@@ -5487,7 +5491,8 @@ async def main():
             if not won: break
             current+=1
         streak=current
-        event_progress=await advent_progress(session,uid,year)\n        packs=int(event_progress.packs_opened or 0)
+        event_progress=await advent_progress(session,uid,year)
+        packs=int(event_progress.packs_opened or 0)
         user=await session.get(User,uid)
         return {'games':games,'wins':wins,'goals':goals,'packs':packs,'streak':streak,
                 'daily':bool(user and user.daily_claimed==now().date().isoformat())}
