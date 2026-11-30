@@ -277,6 +277,12 @@ async def finish_match(match_id,bot):
         if not m: return
         already_settled = (m.status == 'completed')
         home=await s.get(User,m.home_user_id); away=await s.get(User,m.away_user_id) if m.away_user_id else None
+        # Chemistry values must be rebuilt from the card IDs persisted at kickoff.
+        # The local variables from prepare_match() do not exist in this worker task.
+        home_cards=(await s.scalars(select(Card).where(Card.id.in_(m.home_card_ids or [])))).all() if m.home_card_ids else []
+        away_cards=(await s.scalars(select(Card).where(Card.id.in_(m.away_card_ids or [])))).all() if m.away_card_ids else []
+        home_chem=await chemistry(s,home_cards) if home_cards else 0
+        away_chem=await chemistry(s,away_cards) if away_cards else 0
         if not already_settled:
             m.status='completed'; m.finished_at=now(); m.minute=65 if any(e.get('minute')==65 for e in (m.events or [])) else 60
         if not already_settled:
@@ -410,16 +416,19 @@ async def finish_match(match_id,bot):
         )
         if not claimed or claimed.result_sent:
             return
-        claimed.result_sent = True
-        await s.commit()
 
         home_ok = await send(bot,m.home_user_id,format_result(m,home,away,for_home=True),parse_mode='HTML')
         away_ok = True
         if away:
             away_ok = await send(bot,m.away_user_id,format_result(m,home,away,for_home=False),parse_mode='HTML')
+        # Mark sent only after successful delivery. Failed Telegram sends stay pending
+        # and are retried by the worker's pending_results poll.
+        if home_ok and away_ok:
+            claimed.result_sent = True
+        await s.commit()
         logger.info(
-            'Match #%s result notification claimed once; home_delivered=%s away_delivered=%s',
-            match_id, home_ok, away_ok
+            'Match #%s result notification delivery: home_delivered=%s away_delivered=%s retry_pending=%s',
+            match_id, home_ok, away_ok, not (home_ok and away_ok)
         )
 
 def format_result(m,home_user,away_user,for_home=True):
