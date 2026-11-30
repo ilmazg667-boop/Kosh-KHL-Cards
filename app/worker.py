@@ -7,7 +7,7 @@ from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
 from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
-from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
+from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
@@ -251,6 +251,11 @@ async def finish_match(match_id,bot):
         if not already_settled:
             winner=m.home_user_id if m.home_score>m.away_score else m.away_user_id
             loser=m.away_user_id if winner==m.home_user_id else m.home_user_id
+            # Snapshot chemistry is counted once when the match is settled, not when it starts.
+            if m.home_user_id:
+                await record_chemistry_match(s,m.home_user_id,home_chem,m.home_score>m.away_score)
+            if m.away_user_id:
+                await record_chemistry_match(s,m.away_user_id,away_chem,m.away_score>m.home_score)
             is_ot=m.shootout
             overtime=m.overtime
             if m.mode in ('pve','tournament'):
