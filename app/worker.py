@@ -7,7 +7,7 @@ from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
 from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
-from .game import simulate, team_power, chemistry, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
+from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
@@ -81,7 +81,7 @@ async def prepare_match(match_id,bot=None):
             m.status='cancelled'; await s.commit(); await send(bot,m.home_user_id,'Матч отменён: сначала соберите полный состав из шести позиций.'); return
         m.home_power=team_power(home); m.home_goalie=goalie(home)
         m.home_card_ids=[c.id for c in home]
-        home_chem=await chemistry(s,home); away_chem=0; away=[]
+        home_chem=await chemistry(s,home); await record_chemistry_progress(s,m.home_user_id,home_chem); away_chem=0; away=[]
         if m.mode!='pve' and m.away_user_id:
             away=await current_lineup(s,m.away_user_id)
             if len(away)!=6 or {c.position for c in away}!={'LW','C','RW','LD','RD','G'}:
@@ -89,6 +89,7 @@ async def prepare_match(match_id,bot=None):
             m.away_power=team_power(away); m.away_goalie=goalie(away)
             m.away_card_ids=[c.id for c in away]
             away_chem=await chemistry(s,away)
+            await record_chemistry_progress(s,m.away_user_id,away_chem)
         elif m.mode in ('pve','bot'):
             chosen=await choose_ai_roster(s,m.home_power)
             if chosen:
@@ -174,7 +175,8 @@ async def prepare_match(match_id,bot=None):
                              f'🏒 <b>{html.escape(team_name)}</b>\n'
                              f'{players_text}\n\n'
                              f'💪 <b>Сила команды: {power_value} OVR</b>\n'
-                             f'🤝 <b>Сыгранность: {chem_value}/40</b>\n'
+                             f'🤝 <b>Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}</b>\n'
+                             f'⚡ Бонус к эффективности: <b>+{chemistry_bonus_percent(chem_value)}%</b>\n'
                              f'🏆 Матч #{m.id}')
                     prepared_lineups.append((artwork,caption,team_name))
                 except Exception:
@@ -196,7 +198,7 @@ async def prepare_match(match_id,bot=None):
             for chat_id in recipients:
                 for roster,chem_value,power_value,team_name,label in lineups:
                     players_text='\n'.join(f'{card.position} — {card.player_name} · {card.ovr} OVR' for card in roster) or 'Игроки состава не найдены'
-                    await send(bot,chat_id,f'{label}\n🏒 {team_name}\n{players_text}\n💪 Сила команды: {power_value} OVR\n🤝 Сыгранность: {chem_value}/40')
+                    await send(bot,chat_id,f'{label}\n🏒 {team_name}\n{players_text}\n💪 Сила команды: {power_value} OVR\n🤝 Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}\n⚡ Бонус к эффективности: +{chemistry_bonus_percent(chem_value)}%')
 
 async def progress_referral_match(session, invitee_id):
     referral=await session.scalar(select(ReferralInvite).where(ReferralInvite.invitee_id==invitee_id).with_for_update())
