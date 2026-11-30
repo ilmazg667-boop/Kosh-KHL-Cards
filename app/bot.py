@@ -761,8 +761,60 @@ async def main():
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-            kb=InlineKeyboardBuilder(); kb.button(text='🏒 Рефералы',callback_data='profile:referrals'); kb.adjust(1)
-            await m.answer(await profile_text(u),parse_mode='HTML',reply_markup=kb.as_markup())
+            selected=await s.get(AppSetting,f'profile_frame:{u.id}')
+            frame_id=selected.setting_value if selected and selected.setting_value in PROFILE_FRAMES else 'classic'
+            frame=PROFILE_FRAMES[frame_id]
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🖼️ Рамки профиля',callback_data='profile:frames')
+            kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
+            kb.adjust(1)
+            await m.answer(f"{frame['top']}\\n{await profile_text(u)}\\n{frame['bottom']}",parse_mode='HTML',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data=='profile:frames')
+    async def profile_frames(c:CallbackQuery):
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            setting=await s.get(AppSetting,f'profile_frames:{c.from_user.id}')
+            try: unlocked=set(json.loads(setting.setting_value or '[]')) if setting else {'classic'}
+            except (TypeError,ValueError): unlocked={'classic'}
+            unlocked.add('classic')
+            selected=await s.get(AppSetting,f'profile_frame:{c.from_user.id}')
+            selected_id=selected.setting_value if selected and selected.setting_value in unlocked else 'classic'
+            lines=['🖼️ <b>РАМКИ ПРОФИЛЯ</b>','━━━━━━━━━━━━━━','Выберите оформление профиля. Новые рамки открываются за достижения.']
+            kb=InlineKeyboardBuilder()
+            for frame_id,frame in PROFILE_FRAMES.items():
+                status='✅ Активна' if frame_id==selected_id else ('🔓 Доступна' if frame_id in unlocked else '🔒 Закрыта')
+                lines.append(f"\\n{frame['top']}\\n<b>{html.escape(frame['name'])}</b> — {status}\\n{frame['description']}\\n{frame['bottom']}")
+                if frame_id in unlocked and frame_id!=selected_id:
+                    kb.button(text=f"Выбрать: {frame['name']}",callback_data=f'profileframe:set:{frame_id}')
+            kb.adjust(1)
+            kb.button(text='⬅️ В профиль',callback_data='player:profile')
+            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('profileframe:set:'))
+    async def profile_frame_set(c:CallbackQuery):
+        frame_id=c.data.split(':',2)[2]
+        if frame_id not in PROFILE_FRAMES:
+            await c.answer('Рамка не найдена.',show_alert=True); return
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            setting=await s.get(AppSetting,f'profile_frames:{c.from_user.id}')
+            try: unlocked=set(json.loads(setting.setting_value or '[]')) if setting else {'classic'}
+            except (TypeError,ValueError): unlocked={'classic'}
+            unlocked.add('classic')
+            if frame_id not in unlocked:
+                await c.answer('Эта рамка ещё не открыта. Выполните соответствующее достижение.',show_alert=True); return
+            selected=await s.get(AppSetting,f'profile_frame:{c.from_user.id}')
+            if selected is None:
+                s.add(AppSetting(setting_key=f'profile_frame:{c.from_user.id}',setting_value=frame_id))
+            else:
+                selected.setting_value=frame_id
+            await s.commit()
+        await c.answer('Рамка профиля установлена!')
+        await c.message.answer(f"🖼️ Установлена рамка «{html.escape(PROFILE_FRAMES[frame_id]['name'])}». Откройте профиль, чтобы увидеть оформление.")
 
     @dp.callback_query(F.data=='profile:referrals')
     async def profile_referrals(c:CallbackQuery):
@@ -2482,6 +2534,22 @@ async def main():
             except ValueError as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
 
+    PROFILE_FRAMES = {
+        'classic': {'name':'Классическая','top':'╭──────────────╮','bottom':'╰──────────────╯','description':'Стандартное оформление профиля.'},
+        'veteran': {'name':'Железный ветеран','top':'╔══════════════╗','bottom':'╚══════════════╝','description':'Открывается за 1 000 сыгранных матчей.'},
+        'champion': {'name':'Корона чемпиона','top':'♛━━━━━━━━━━━━♛','bottom':'♛━━━━━━━━━━━━♛','description':'Открывается за 500 побед.'},
+        'sniper': {'name':'Снайперская точность','top':'🎯━━━━━━━━━━━━🎯','bottom':'🎯━━━━━━━━━━━━🎯','description':'Открывается за 1 500 заброшенных шайб.'},
+        'collector': {'name':'Мастер коллекции','top':'💎━━━━━━━━━━━━💎','bottom':'💎━━━━━━━━━━━━💎','description':'Открывается за 500 карточек в коллекции.'},
+        'chemistry': {'name':'Химия победы','top':'🤝━━━━━━━━━━━━🤝','bottom':'🤝━━━━━━━━━━━━🤝','description':'Открывается за 50 побед с сыгранностью от 32/40.'},
+    }
+    ACHIEVEMENT_FRAME_REWARDS = {
+        'frame_veteran':'veteran',
+        'frame_champion':'champion',
+        'frame_sniper':'sniper',
+        'frame_collector':'collector',
+        'frame_chemistry':'chemistry',
+    }
+
     ACHIEVEMENTS = [
         ('first_match','🏒 Закалённый боец','Сыграть 20 матчей','games',20,5000,8,'matches'),
         ('games_10','🏒 Опытный хоккеист','Сыграть 100 матчей','games',100,18000,18,'matches'),
@@ -2508,6 +2576,11 @@ async def main():
         ('chem_wins_16','🥅 Победа сообща','Одержать 5 побед с сыгранностью от 16/40','chem_wins_16',5,15000,12,'chemistry'),
         ('chem_wins_24','🏆 Сила сыгранности','Одержать 15 побед с сыгранностью от 24/40','chem_wins_24',15,40000,35,'chemistry'),
         ('chem_wins_32','👑 Непобедимая связка','Одержать 30 побед с сыгранностью от 32/40','chem_wins_32',30,80000,70,'chemistry'),
+        ('frame_veteran','🛡️ Железный ветеран','Сыграть 1 000 завершённых матчей','games',1000,15000,12,'frames'),
+        ('frame_champion','👑 Корона чемпиона','Одержать 500 побед','wins',500,18000,15,'frames'),
+        ('frame_sniper','🎯 Снайперская точность','Забить 1 500 голов','goals',1500,18000,15,'frames'),
+        ('frame_collector','💎 Мастер коллекции','Собрать 500 карточек','cards',500,20000,18,'frames'),
+        ('frame_chemistry','🤝 Химия победы','Одержать 50 побед с сыгранностью от 32/40','chem_wins_32',50,20000,18,'frames'),
     ]
     ACHIEVEMENT_GROUPS = {
         'matches':('🏒 Матчи','Количество сыгранных матчей'),
@@ -2516,6 +2589,7 @@ async def main():
         'cards':('🃏 Карточки','Размер вашей коллекции'),
         'rating':('⭐ Рейтинг','Ваш текущий рейтинг сезона'),
         'chemistry':('🤝 Сыгранность','Максимальная сыгранность, достигнутая вашим составом'),
+        'frames':('🖼️ Рамки профиля','Особые косметические рамки, открываемые за сложные достижения'),
     }
 
     async def achievement_stats(session, user):
@@ -2659,11 +2733,23 @@ async def main():
                 q.claimed=True
             u.coins=(u.coins or 0)+coins
             u.gems=(u.gems or 0)+gems
+            frame_id=ACHIEVEMENT_FRAME_REWARDS.get(key)
+            if frame_id:
+                frames_setting=await s.get(AppSetting,f'profile_frames:{u.id}')
+                try: unlocked=set(json.loads(frames_setting.setting_value or '[]')) if frames_setting else {'classic'}
+                except (TypeError,ValueError): unlocked={'classic'}
+                unlocked.update(('classic',frame_id))
+                encoded=json.dumps(sorted(unlocked),ensure_ascii=False)
+                if frames_setting is None:
+                    s.add(AppSetting(setting_key=f'profile_frames:{u.id}',setting_value=encoded))
+                else:
+                    frames_setting.setting_value=encoded
             await s.commit()
         await c.answer('Награда успешно получена!')
         try:
             await c.message.answer(
-                f'🏅 <b>{html.escape(title)}</b>\n\n🎉 Награда зачислена: <b>+{coins:,}</b> 🪙 и <b>+{gems}</b> 💎'.replace(',',' '),
+                (f'🏅 <b>{html.escape(title)}</b>\n\n🎉 Награда зачислена: <b>+{coins:,}</b> 🪙 и <b>+{gems}</b> 💎'.replace(',',' ')
+                 + (f"\n🖼️ Открыта рамка профиля: <b>{html.escape(PROFILE_FRAMES[frame_id]['name'])}</b>" if frame_id else '')),
                 parse_mode='HTML'
             )
         except Exception:
