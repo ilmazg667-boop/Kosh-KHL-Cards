@@ -191,16 +191,16 @@ async def prepare_match(match_id,bot=None):
                     render_team_art_image,visual_rows,power_value,chem_value,team_name,
                     placeholder_image_bytes=placeholder_image_bytes
                 )
-                players_text='\\n'.join(
+                players_text='\n'.join(
                     f"{position_icons.get(card.position,'🏒')} <b>{card.position}</b> — {html.escape(card.player_name)} · <b>{card.ovr} OVR</b>"
                     for card in roster
                 ) or 'Игроки состава не найдены'
-                caption=(f'{label}\\n'
-                         f'🏒 <b>{html.escape(team_name)}</b>\\n'
-                         f'{players_text}\\n\\n'
-                         f'💪 <b>Сила команды: {power_value} OVR</b>\\n'
-                         f'🤝 <b>Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}</b>\\n'
-                         f'⚡ Бонус к эффективности: <b>+{chemistry_bonus_percent(chem_value)}%</b>\\n'
+                caption=(f'{label}\n'
+                         f'🏒 <b>{html.escape(team_name)}</b>\n'
+                         f'{players_text}\n\n'
+                         f'💪 <b>Сила команды: {power_value} OVR</b>\n'
+                         f'🤝 <b>Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}</b>\n'
+                         f'⚡ Бонус к эффективности: <b>+{chemistry_bonus_percent(chem_value)}%</b>\n'
                          f'🏆 Матч #{m.id}')
                 return artwork,caption,team_name
             results=await asyncio.gather(*(
