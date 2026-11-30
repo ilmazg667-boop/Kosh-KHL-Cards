@@ -54,18 +54,51 @@ def rarity_pick(odds):
     return random.choices([r for r,w in odds],[w for r,w in odds],k=1)[0]
 
 async def chemistry(session, cards):
-    """Uses only imported shared-game records; club membership itself gives no bonus."""
+    """Calculate chemistry from verified real-life shared-game imports and exact real-club matches."""
     from .models import ChemistryPair
-    keys = sorted({c.player_key for c in cards if c.player_key})
-    if len(keys) < 2: return 0
-    pairs=[]
-    for i,a in enumerate(keys):
-        for b in keys[i+1:]:
-            pairs.append(and_(ChemistryPair.player_key_a==a, ChemistryPair.player_key_b==b))
-    if not pairs: return 0
-    records=(await session.scalars(select(ChemistryPair).where(or_(*pairs)))).all()
-    # Every qualifying pair contributes a small bonus; cap as requested at 40.
-    return min(40, sum(min(4, r.shared_games // 10) for r in records))
+    by_key={}
+    for card in cards:
+        key=str(card.player_key or '').strip()
+        if key and key not in by_key:
+            by_key[key]=card
+    keys=sorted(by_key)
+    score=0
+    invalid_clubs={'','—','-','demo','unknown','без клуба'}
+    for index,a in enumerate(keys):
+        club_a=str(by_key[a].club or '').strip().casefold()
+        if club_a in invalid_clubs: continue
+        for b in keys[index+1:]:
+            club_b=str(by_key[b].club or '').strip().casefold()
+            if club_a==club_b and club_b not in invalid_clubs: score+=1
+    if len(keys)<2: return min(40,score)
+    pairs=[and_(ChemistryPair.player_key_a==a,ChemistryPair.player_key_b==b)
+           for i,a in enumerate(keys) for b in keys[i+1:]]
+    records=(await session.scalars(select(ChemistryPair).where(or_(*pairs)))).all() if pairs else []
+    for record in records:
+        score+=min(4,max(0,int(record.shared_games or 0))//10)
+        if record.special_link: score+=2
+    return min(40,score)
+
+
+def chemistry_level(value):
+    value=max(0,min(40,int(value or 0)))
+    if value>=32: return 'Максимальная'
+    if value>=24: return 'Хорошая'
+    if value>=16: return 'Средняя'
+    if value>=8: return 'Развивающаяся'
+    return 'Начальная'
+
+
+def chemistry_bonus_percent(value):
+    return round(max(0,min(40,int(value or 0)))*15/40)
+
+
+async def record_chemistry_progress(session,user_id,value):
+    from .models import ChemistryProgress
+    row=await session.get(ChemistryProgress,user_id)
+    score=max(0,min(40,int(value or 0)))
+    if row is None: session.add(ChemistryProgress(user_id=user_id,best_score=score))
+    elif score>int(row.best_score or 0): row.best_score=score
 
 def poisson(lam):
     # Knuth algorithm; suitable for the low expected goals of hockey.
@@ -105,8 +138,11 @@ def simulate(home_power, away_power, home_goalie, away_goalie, home_chem=0, away
     away_sh_minutes=sum(max(0,p['end']-p['minute']) for p in penalties if p['side']=='away')
     # A power play boosts the advantaged team and suppresses scoring by the shorthanded team.
     # Five-minute major penalties keep their full duration even if the advantaged team scores.
-    home_rate=max(0.45, 3.4 + (home_power-away_power)*0.055 + (home_chem-away_chem)*0.006 + (80-away_goalie)*0.018 + home_pp_minutes*0.075 - home_sh_minutes*0.11)
-    away_rate=max(0.45, 3.4 + (away_power-home_power)*0.055 + (away_chem-home_chem)*0.006 + (80-home_goalie)*0.018 + away_pp_minutes*0.075 - away_sh_minutes*0.11)
+    home_rate=max(0.45, 3.4 + (home_power-away_power)*0.055 + (80-away_goalie)*0.018 + home_pp_minutes*0.075 - home_sh_minutes*0.11)
+    away_rate=max(0.45, 3.4 + (away_power-home_power)*0.055 + (80-home_goalie)*0.018 + away_pp_minutes*0.075 - away_sh_minutes*0.11)
+    # At maximum chemistry, scoring effectiveness receives the agreed +15% bonus.
+    home_rate*=1+(max(0,min(40,int(home_chem or 0)))/40)*0.15
+    away_rate*=1+(max(0,min(40,int(away_chem or 0)))/40)*0.15
     home, away=poisson(home_rate), poisson(away_rate)
     for side, count, rate in [('home',home,home_rate),('away',away,away_rate)]:
         used=set()
