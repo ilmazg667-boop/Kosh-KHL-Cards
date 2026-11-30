@@ -40,6 +40,7 @@ async def init_db():
                 'trade_offers': {'sender_coins': 'INTEGER NOT NULL DEFAULT 0', 'sender_gems': 'INTEGER NOT NULL DEFAULT 0', 'receiver_coins': 'INTEGER NOT NULL DEFAULT 0', 'receiver_gems': 'INTEGER NOT NULL DEFAULT 0', 'sender_confirmed': 'BOOLEAN NOT NULL DEFAULT 0', 'receiver_confirmed': 'BOOLEAN NOT NULL DEFAULT 0', 'expires_at': 'DATETIME', 'sender_message_id': 'INTEGER NOT NULL DEFAULT 0', 'receiver_message_id': 'INTEGER NOT NULL DEFAULT 0'},
                 'cards': {'rating_boosted': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'chemistry_pairs': {'special_link': 'BOOLEAN NOT NULL DEFAULT 0'},
+                'chemistry_progress': {'match_counts': "JSON NOT NULL DEFAULT '{}'", 'win_counts': "JSON NOT NULL DEFAULT '{}'"},
             }.items():
                 result = await conn.exec_driver_sql(f'PRAGMA table_info({table})')
                 existing = {row[1] for row in result.fetchall()}
@@ -79,6 +80,8 @@ async def init_db():
                 'ALTER TABLE trade_offers ADD COLUMN IF NOT EXISTS receiver_message_id INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE cards ADD COLUMN IF NOT EXISTS rating_boosted BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE chemistry_pairs ADD COLUMN IF NOT EXISTS special_link BOOLEAN NOT NULL DEFAULT FALSE',
+                "ALTER TABLE chemistry_progress ADD COLUMN IF NOT EXISTS match_counts JSONB NOT NULL DEFAULT '{}'::jsonb",
+                "ALTER TABLE chemistry_progress ADD COLUMN IF NOT EXISTS win_counts JSONB NOT NULL DEFAULT '{}'::jsonb",
                 "UPDATE matches SET result_sent=TRUE WHERE status='completed' AND finished_at < NOW() - INTERVAL '1 hour'"
             ):
                 await conn.exec_driver_sql(statement)
