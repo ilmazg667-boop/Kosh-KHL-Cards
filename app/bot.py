@@ -5479,7 +5479,7 @@ async def main():
         start=datetime(year,12,1,tzinfo=MOSCOW)
         end=now()
         matches=(await session.scalars(select(Match).where(
-            Match.status=='completed', Match.finished_at>=start, Match.finished_at<=end,
+            Match.status=='completed', Match.mode.in_(['pve','ranked','pvp','bot','clan','tournament']), Match.finished_at>=start, Match.finished_at<=end,
             or_(Match.home_user_id==uid,Match.away_user_id==uid)
         ).order_by(Match.finished_at))).all()
         games=wins=goals=streak=0
@@ -5649,7 +5649,8 @@ async def main():
                 details.append(f'Эксклюзив: {card.player_name} · 93 OVR')
             elif progress.selected_prize=='C':
                 card,_=await advent_grant_card(session,uid,exact_name='Серебряков',ovr=92)
-                details.append(f'Эксклюзив: {card.player_name} · 92 OVR')
+                user.coins+=5000
+                details.extend([f'Эксклюзив: {card.player_name} · 92 OVR','+5 000 монет'])
             else:
                 for _ in range(2):
                     card,_=await advent_grant_card(session,uid,['Эпический','Мифический','Легендарный'])
