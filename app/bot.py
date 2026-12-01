@@ -1346,7 +1346,7 @@ async def main():
                 rows=await lineup(s,u.id); cards=[x for _,x in rows]
                 if len(rows)!=6 or {x.position for x in cards}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
                 active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
-                target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','searching','running','challenge'])))
+                target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,target)
                 if active: raise ValueError('У вас уже есть активный матч.')
                 if target_active: raise ValueError('У выбранного игрока уже есть активный матч.')
                 from .game import team_power
@@ -1467,7 +1467,7 @@ async def main():
                 if u.coins<bet: raise ValueError('Недостаточно монет для ставки.')
                 rows=await lineup(s,u.id); cards=[c for _,c in rows]
                 if len(rows)!=6 or {c.position for _,c in rows}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
-                active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','searching','running','challenge'])))
+                active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
                 target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','searching','running','challenge'])))
                 if active: raise ValueError('У вас уже есть активный матч.')
                 if target_active: raise ValueError('У выбранного игрока уже есть активный матч.')
@@ -1495,7 +1495,7 @@ async def main():
             if not m or m.status!='challenge' or m.away_user_id!=c.from_user.id: await c.answer('Вызов уже недоступен.',show_alert=True); return
             try: u=await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
-            active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.id!=mid,Match.status.in_(['queued','searching','running','challenge'])))
+            active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.id!=mid,Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
             if active: await c.answer('У вас уже есть другой активный матч.',show_alert=True); return
             u=await s.scalar(select(User).where(User.id==u.id).with_for_update())
             if u.coins<m.bet: await c.answer('Недостаточно монет для ставки.',show_alert=True); return
@@ -1537,7 +1537,7 @@ async def main():
         try: mid=int(c.data.split(':',1)[1])
         except ValueError: await c.answer('Некорректный номер матча.',show_alert=True); return
         async with Session() as s:
-            mt=await s.scalar(select(Match).where(Match.id==mid,Match.home_user_id==c.from_user.id,Match.status=='searching').with_for_update())
+            mt=await s.get(MatchQueue,c.from_user.id)
             if not mt:
                 await c.answer('Этот поиск уже завершён или отменён.',show_alert=True); return
             await s.delete(mt); await s.commit()
