@@ -505,7 +505,7 @@ def format_result(m,home_user,away_user,for_home=True):
         if m.bet and won:
             coins_awarded += int(m.bet)*2
     gems_awarded = 1 if won else 0
-    title+=f"\n\n🎁 <b>Награда за матч:</b>\n🪙 Монеты: <b>+{coins_awarded}</b>\n💎 Кристаллы: <b>+{gems_awarded}</b>"
+    title+=f"\n\n💰 <b>Начислено за матч:</b>\n🪙 Монеты: <b>+{coins_awarded}</b>\n💎 Кристаллы: <b>+{gems_awarded}</b>"
     title+="\n\nПосмотреть трансляцию: /match"
     return title
 
