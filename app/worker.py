@@ -781,19 +781,29 @@ async def matchmaking(bot=None):
                     (second.user_id,f'✅ Соперник найден! Матч #{match.id} начинается: {first.home_name} — {second.home_name}.')])
                 await s.delete(first); await s.delete(second); paired.update({first.user_id,second.user_id}); break
         cutoff=now().astimezone(timezone.utc)-timedelta(seconds=30)
+        bot_offers=[]
         for queue in waiting:
-            if queue.user_id in paired or queue.mode in ('ranked','clan'): continue
+            if queue.user_id in paired or queue.mode!='pvp' or queue.bot_offer_sent: continue
             created=queue.created_at
             if created and created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
             if not created or created>cutoff: continue
-            match=Match(mode='bot',status='queued',home_user_id=queue.user_id,away_user_id=0,
-                home_name=queue.home_name,away_name=f'Клуб КХЛ · {queue.league}',home_power=queue.home_power,
-                away_power=queue.home_power,home_goalie=queue.home_goalie,away_goalie=queue.home_power,league=queue.league)
-            s.add(match); await s.flush()
-            notifications.append((queue.user_id,f'🤖 Соперник не найден за 30 секунд. Матч против клуба КХЛ начинается! Номер матча #{match.id}.'))
-            await s.delete(queue)
+            queue.bot_offer_sent=True
+            bot_offers.append(queue.user_id)
         await s.commit()
     for uid,message in notifications: await send(bot,uid,message)
+    if bot:
+        from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+        for uid in bot_offers:
+            try:
+                await bot.send_message(
+                    uid,
+                    '🔎 Не удалось найти соперника за 30 секунд. Поиск можно продолжить или сыграть с ботом.',
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                        InlineKeyboardButton(text='🎮 Играть с ботом',callback_data='matchbot:start')
+                    ]])
+                )
+            except Exception:
+                logger.exception('Could not send bot-match offer to user=%s',uid)
     if notifications: logger.info('Matchmaking started %s real matches',len(notifications))
 
 async def guarded_process_match(match_id,bot,redis_client=None):
