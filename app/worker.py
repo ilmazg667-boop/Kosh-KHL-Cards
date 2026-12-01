@@ -146,8 +146,8 @@ async def prepare_match(match_id,bot=None):
             m.home_power,m.away_power,m.home_goalie,m.away_goalie,home_chem,away_chem,
             home_names,away_names,home_goalie_name,away_goalie_name,home_team_name,away_team_name
         )
-        if m.mode=='pve' and hs==as_:
-            # Every PvE match has a winner; OT/skill is represented by tie-break goal.
+        if m.mode in ('pve','bot') and hs==as_:
+            # Every AI match has a winner; OT/skill is represented by tie-break goal.
             if random.random()<.5: hs+=1
             else: as_+=1
         m.home_score=hs; m.away_score=as_; m.shootout=so; m.overtime=ot; m.events=events
