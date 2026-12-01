@@ -1579,7 +1579,7 @@ async def main():
     async def matchbot_start_button(c:CallbackQuery):
         async with Session() as s:
             queue=await s.get(MatchQueue,c.from_user.id,with_for_update=True)
-            if not queue or queue.mode!='pvp':
+            if not queue or queue.mode not in ('pvp','ranked'):
                 await c.answer('Поиск уже завершён или отменён.',show_alert=True)
                 return
             active=await s.scalar(select(Match.id).where(
