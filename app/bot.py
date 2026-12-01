@@ -1532,6 +1532,38 @@ async def main():
             await m.answer(f'Вызов #{row.id} отменён. Ставка {row.bet} 🪙 возвращена.')
 
 
+    @dp.callback_query(F.data == 'matchbot:start')
+    async def matchbot_start_button(c:CallbackQuery):
+        async with Session() as s:
+            queue=await s.get(MatchQueue,c.from_user.id,with_for_update=True)
+            if not queue or queue.mode!='pvp':
+                await c.answer('Поиск уже завершён или отменён.',show_alert=True)
+                return
+            active=await s.scalar(select(Match.id).where(
+                or_(Match.home_user_id==c.from_user.id,Match.away_user_id==c.from_user.id),
+                Match.status.in_(['queued','challenge','running'])
+            ))
+            if active:
+                await s.delete(queue)
+                await s.commit()
+                await c.answer('У вас уже начался другой матч.',show_alert=True)
+                return
+            match=Match(mode='bot',status='queued',home_user_id=c.from_user.id,away_user_id=0,
+                home_name=queue.home_name,away_name=f'Клуб КХЛ · {queue.league}',
+                home_power=queue.home_power,away_power=queue.home_power,
+                home_goalie=queue.home_goalie,away_goalie=queue.home_power,league=queue.league)
+            s.add(match)
+            await s.delete(queue)
+            await s.commit()
+            await s.refresh(match)
+            match_id=match.id
+        await c.answer('Матч с ботом создан!')
+        try:
+            await c.message.edit_text(f'🤖 Соперник не найден — вы выбрали игру с ботом. Начинается матч #{match_id}!')
+        except Exception:
+            pass
+        await prepare_match(match_id,c.bot)
+
     @dp.callback_query(F.data.startswith('match_cancel:'))
     async def match_cancel_button(c:CallbackQuery):
         try: mid=int(c.data.split(':',1)[1])
