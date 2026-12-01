@@ -11,7 +11,7 @@ from sqlalchemy import select, desc, func, or_, delete, text
 from sqlalchemy.exc import IntegrityError
 from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
-from .models import (User, Card, OwnedCard, Match, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
+from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
     QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress)
 from .seed import seed_cards
@@ -1345,7 +1345,7 @@ async def main():
                 if target==u.id: raise ValueError('Нельзя вызвать самого себя.')
                 rows=await lineup(s,u.id); cards=[x for _,x in rows]
                 if len(rows)!=6 or {x.position for x in cards}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
-                active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','searching','running','challenge'])))
+                active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
                 target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','searching','running','challenge'])))
                 if active: raise ValueError('У вас уже есть активный матч.')
                 if target_active: raise ValueError('У выбранного игрока уже есть активный матч.')
@@ -1381,7 +1381,7 @@ async def main():
         except ValueError:
             await c.answer('Некорректный номер поиска.',show_alert=True); return
         async with Session() as s:
-            mt=await s.scalar(select(Match).where(Match.id==mid,Match.home_user_id==c.from_user.id,Match.status=='searching').with_for_update())
+            mt=await s.get(MatchQueue,c.from_user.id)
             if not mt:
                 await c.answer('Поиск уже завершён или отменён — соперник мог найтись.',show_alert=True); return
             await s.delete(mt)
@@ -1407,28 +1407,20 @@ async def main():
             try:
                 u=await active_user(s,c.from_user)
                 match=await start_pvp_queue(s,u,ranked)
-                if match.status=='queued' and match.away_user_id==u.id:
-                    await c.bot.send_message(match.home_user_id,
-                        f'✅ Соперник найден! Матч #{match.id}: {match.home_name} — {u.first_name or u.id}. Матч скоро начнётся.')
+                if isinstance(match,Match):
+                    await c.bot.send_message(match.home_user_id,f'✅ Соперник найден! Матч #{match.id}: {match.home_name} — {u.first_name or u.id}. Матч начинается.')
                     await c.message.answer(f'✅ Соперник найден! Матч #{match.id} начинается.')
                 else:
-                    kb=InlineKeyboardBuilder(); kb.button(text='❌ Отменить поиск',callback_data=f'match_cancel:{match.id}')
-                    status_msg=await c.message.answer(f'🔎 Ищем соперника: 30 сек.\nНомер матча появится после подбора соперника.',reply_markup=kb.as_markup())
+                    kb=InlineKeyboardBuilder(); kb.button(text='❌ Отменить поиск',callback_data=f'match_cancel:{u.id}')
+                    status_msg=await c.message.answer('🔎 Ищем соперника в вашей лиге. Номер матча появится только после старта игры.',reply_markup=kb.as_markup())
                     async def countdown():
                         for left in (25,20,15,10,5,0):
                             await asyncio.sleep(5)
                             async with Session() as check:
-                                current=await check.get(Match,match.id)
-                                if not current or current.status!='searching': return
-                            try: await status_msg.edit_text(f'🔎 Ищем соперника: {left} сек.\nНомер матча появится после подбора соперника.',reply_markup=kb.as_markup())
+                                current=await check.get(MatchQueue,u.id)
+                                if not current: return
+                            try: await status_msg.edit_text(f'🔎 Ищем соперника в вашей лиге: {left} сек.\nНомер матча появится после старта игры.',reply_markup=kb.as_markup())
                             except Exception: pass
-                        async with Session() as check:
-                            current=await check.get(Match,match.id)
-                            if not current or current.status!='searching': return
-                        bot_kb=InlineKeyboardBuilder()
-                        bot_kb.button(text='🤖 Играть с ботом',callback_data=f'pve_after_timeout:{match.id}')
-                        try: await c.bot.send_message(c.from_user.id,'Не удалось найти соперника за 30 секунд. Можете продолжить поиск или сыграть с ботом:',reply_markup=bot_kb.as_markup())
-                        except Exception: pass
                     asyncio.create_task(countdown())
             except ValueError as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
@@ -1577,8 +1569,11 @@ async def main():
             try: await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
             mt=await get_match_for_user(s,m.from_user.id)
-            if not mt: await m.answer('Матчей пока нет.'); return
-            if mt.status=='searching': await m.answer('🔎 Поиск соперника продолжается. Номер матча появится после подбора игрока или бота.'); return
+            if not mt:
+                queue=await s.get(MatchQueue,m.from_user.id)
+                if queue: await m.answer(f'🔎 Поиск соперника продолжается в лиге {queue.league}. Номер матча появится после начала игры.')
+                else: await m.answer('Матчей пока нет.')
+                return
             if mt.status=='challenge': await m.answer(f'⏳ Ожидается ответ на вызов #{mt.id}.'); return
             if mt.status in ('queued','running'):
                 events=mt.events or []; recent=events[max(0,mt.event_index-5):mt.event_index]
@@ -1590,7 +1585,7 @@ async def main():
     @dp.message(Command('cancelmatch'))
     async def cancel_match(m):
         async with Session() as s:
-            mt=await s.scalar(select(Match).where(Match.home_user_id==m.from_user.id,Match.status=='searching').order_by(Match.id.desc()))
+            mt=await s.get(MatchQueue,m.from_user.id)
             if not mt: await m.answer('Активного поиска нет.'); return
             await s.delete(mt); await s.commit(); await m.answer('Поиск отменён. Матч не создавался.')
 
