@@ -5,7 +5,7 @@ from sqlalchemy import select, func, desc, or_, update
 from sqlalchemy.exc import IntegrityError
 from .models import (User, Card, OwnedCard, MarketListing, TradeOffer, Auction, AuctionBid,
     DailyTournament, TournamentEntry, Clan, ClanMember, BattlePassProgress, QuestProgress,
-    Season, AuditLog, Match, PackConfig, ClanInvite, EconomyLedger)
+    Season, AuditLog, Match, MatchQueue, PackConfig, ClanInvite, EconomyLedger)
 from .game import POSITIONS, PACKS, RARITIES, RARITY_RANGES, rarity_pick, adjust_pack_odds, league_for_rating
 from .seed import read_csv_cards
 from .economy import available_bid_balance, auction_payout_and_fee
@@ -254,39 +254,28 @@ async def start_pvp_queue(session,user,ranked=False,mode=None):
     user=await session.scalar(select(User).where(User.id==user.id).with_for_update())
     items=await lineup(session,user.id); cards=[c for _,c in items]
     if len(items)!=6 or {c.position for c in cards}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести игроков.')
-    already=await session.scalar(select(Match.id).where(or_(Match.home_user_id==user.id,Match.away_user_id==user.id),Match.status.in_(['queued','searching','challenge','running'])))
-    if already: raise ValueError('У вас уже есть активный поиск или вызов.')
+    active=await session.scalar(select(Match.id).where(or_(Match.home_user_id==user.id,Match.away_user_id==user.id),Match.status.in_(['queued','challenge','running'])))
+    if active or await session.get(MatchQueue,user.id): raise ValueError('У вас уже есть активный матч или поиск соперника.')
     from .game import team_power
     p=team_power(cards); g=next(c.ovr for c in cards if c.position=='G')
     league=league_for_rating(user.rating)
     match_mode='clan' if mode=='clan' else ('ranked' if ranked else 'pvp')
     if match_mode not in ('pvp','ranked','clan'): raise ValueError('Неизвестный PvP-режим.')
-    # Join the oldest compatible waiting player immediately instead of relying
-    # only on the background worker's polling interval.
-    candidate_modes=[match_mode]
-    candidates=(await session.scalars(
-        select(Match).where(Match.status=='searching',Match.mode.in_(candidate_modes),
-            Match.league==league,Match.home_user_id!=user.id).order_by(Match.created_at,Match.id).with_for_update()
-    )).all()
+    candidates=(await session.scalars(select(MatchQueue).where(MatchQueue.mode==match_mode,MatchQueue.league==league,
+        MatchQueue.user_id!=user.id).order_by(MatchQueue.created_at,MatchQueue.user_id).with_for_update())).all()
     for candidate in candidates:
         if match_mode=='clan':
             mine=await session.scalar(select(ClanMember).where(ClanMember.user_id==user.id))
-            theirs=await session.scalar(select(ClanMember).where(ClanMember.user_id==candidate.home_user_id))
-            if not mine or not theirs or mine.clan_id==theirs.clan_id:
-                continue
-        candidate.mode=match_mode
-        candidate.away_user_id=user.id
-        candidate.away_name=user.first_name or str(user.id)
-        candidate.away_power=p
-        candidate.away_goalie=g
-        candidate.status='queued'
-        await session.commit()
-        await session.refresh(candidate)
-        return candidate
-
-    m=Match(mode=match_mode,status='searching',home_user_id=user.id,
-        home_name=user.first_name or str(user.id),home_power=p,home_goalie=g,league=league)
-    session.add(m); await session.commit(); await session.refresh(m); return m
+            theirs=await session.scalar(select(ClanMember).where(ClanMember.user_id==candidate.user_id))
+            if not mine or not theirs or mine.clan_id==theirs.clan_id: continue
+        match=Match(mode=match_mode,status='queued',home_user_id=candidate.user_id,away_user_id=user.id,
+            home_name=candidate.home_name,away_name=user.first_name or str(user.id),home_power=candidate.home_power,
+            away_power=p,home_goalie=candidate.home_goalie,away_goalie=g,league=league)
+        session.add(match); await session.delete(candidate); await session.commit(); await session.refresh(match)
+        return match
+    queue=MatchQueue(user_id=user.id,mode=match_mode,home_name=user.first_name or str(user.id),
+        home_power=p,home_goalie=g,league=league)
+    session.add(queue); await session.commit(); return queue
 
 async def create_market_listing(session,user_id,owned_id,price):
     if price<1 or price>100_000_000: raise ValueError('Цена должна быть от 1 до 100 000 000 монет.')
