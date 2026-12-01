@@ -3027,7 +3027,7 @@ async def main():
     _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -3219,6 +3219,56 @@ async def main():
         if not admin(c.from_user.id):
             await c.answer('⛔ Нет доступа',show_alert=True); return
         action=c.data.split(':')
+        if action[1]=='setall':
+            if len(action)>2 and action[2]=='menu':
+                kb=InlineKeyboardBuilder()
+                kb.button(text='🪙 Установить монеты всем',callback_data='adm:setall:coins')
+                kb.button(text='💎 Установить кристаллы всем',callback_data='adm:setall:gems')
+                kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer('🌍 <b>ЕДИНЫЙ БАЛАНС ДЛЯ ВСЕХ</b>\\nВыберите валюту. Значение будет установлено каждому зарегистрированному игроку вместо текущего баланса.',parse_mode='HTML',reply_markup=kb.as_markup())
+            elif len(action)>2 and action[2] in ('coins','gems'):
+                kind='setallcoins' if action[2]=='coins' else 'setallgems'
+                admin_steps[c.from_user.id]={'kind':kind,'step':'amount'}
+                currency='монет 🪙' if action[2]=='coins' else 'кристаллов 💎'
+                await c.message.answer(f'Введите новое количество {currency} для каждого игрока. Текущий баланс будет заменён.\\n\\nДля отмены: /canceladmin')
+            elif len(action)>2 and action[2] in ('confirm','cancel'):
+                state=admin_steps.get(c.from_user.id)
+                if not state or state.get('kind') not in ('setallcoins','setallgems') or state.get('step')!='confirm':
+                    await c.answer('Действие уже завершено или отменено.',show_alert=True); return
+                if action[2]=='cancel':
+                    admin_steps.pop(c.from_user.id,None)
+                    await c.message.answer('Массовая установка баланса отменена.',reply_markup=admin_keyboard())
+                else:
+                    kind=state['kind']; amount=state['amount']
+                    field='coins' if kind=='setallcoins' else 'gems'
+                    emoji='🪙' if field=='coins' else '💎'
+                    currency='монет' if field=='coins' else 'кристаллов'
+                    async with Session() as s:
+                        players=(await s.scalars(select(User))).all()
+                        for player in players:
+                            old_value=int(getattr(player,field) or 0)
+                            setattr(player,field,amount)
+                            delta=amount-old_value
+                            if delta:
+                                s.add(EconomyLedger(user_id=player.id,currency=field,amount=delta,reason='admin_set_all',reference_id=0))
+                        await audit(s,c.from_user.id,'admin_set_all_'+field,0,f'{amount}; players={len(players)}')
+                        player_ids=[player.id for player in players]
+                        await s.commit()
+                    admin_steps.pop(c.from_user.id,None)
+                    notice=(f'🎁 <b>Администрация установила единый баланс!</b>\\n\\n'
+                            f'Ваш новый баланс: <b>{amount:,} {currency} {emoji}</b>.')
+                    delivered=0; failed=0
+                    for player_id in player_ids:
+                        try:
+                            await c.bot.send_message(player_id,notice,parse_mode='HTML')
+                            delivered+=1
+                        except Exception:
+                            failed+=1
+                        if (delivered+failed)%25==0:
+                            await asyncio.sleep(1)
+                    await c.message.answer(f'✅ Баланс установлен всем игрокам.\\nВалюта: {currency}\\nНовое значение: {amount:,} {emoji}\\nИгроков: {len(player_ids)}\\nУведомлений доставлено: {delivered}\\nНе доставлено: {failed}',reply_markup=admin_keyboard())
+            await c.answer()
+            return
         if action[1]=='contests':
             if len(action)>2 and action[2]=='create':
                 admin_steps[c.from_user.id]={'kind':'contest_create','step':'places_count','data':{}}
@@ -4584,6 +4634,16 @@ async def main():
                         await s.commit()
                     admin_steps.pop(m.from_user.id,None)
                     await m.answer(f'✅ Промокод {data["code"]} создан!\nНаграда: {data["coins"]} 🪙 · {data["gems"]} 💎 · {data["xp"]} XP · Premium: {"да" if data["premium"] else "нет"}\nЛимит: {limit if limit else "без ограничений"}',reply_markup=admin_keyboard())
+                return
+            if kind in ('setallcoins','setallgems') and step=='amount':
+                amount=int(m.text.strip())
+                if amount<0 or amount>1000000000: raise ValueError()
+                state['amount']=amount; state['step']='confirm'
+                currency='монет 🪙' if kind=='setallcoins' else 'кристаллов 💎'
+                kb=InlineKeyboardBuilder()
+                kb.button(text='✅ Подтвердить для всех',callback_data='adm:setall:confirm')
+                kb.button(text='❌ Отмена',callback_data='adm:setall:cancel'); kb.adjust(1)
+                await m.answer(f'⚠️ <b>Подтвердите массовое изменение</b>\\n\\nКаждому зарегистрированному игроку будет установлен баланс <b>{amount:,} {currency}</b>. Старый баланс будет заменён.\\nИгроки получат уведомление.\\n\\nПродолжить?',parse_mode='HTML',reply_markup=kb.as_markup())
                 return
             if step=='user':
                 try:
