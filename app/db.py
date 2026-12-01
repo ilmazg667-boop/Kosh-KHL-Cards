@@ -67,6 +67,7 @@ async def init_db():
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS xp_awarded INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS premium_awarded BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE matches ADD COLUMN IF NOT EXISTS result_sent BOOLEAN NOT NULL DEFAULT FALSE',
+                'ALTER TABLE match_queue ADD COLUMN IF NOT EXISTS bot_offer_sent BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE event_progress ADD COLUMN IF NOT EXISTS packs_opened INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE battlepass_progress ADD COLUMN IF NOT EXISTS xp_curve BOOLEAN NOT NULL DEFAULT FALSE',
                 "ALTER TABLE daily_tournaments ADD COLUMN IF NOT EXISTS title VARCHAR(100) NOT NULL DEFAULT ''",
