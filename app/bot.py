@@ -1462,8 +1462,24 @@ async def main():
                             async with Session() as check:
                                 current=await check.get(MatchQueue,u.id)
                                 if not current: return
-                            try: await status_msg.edit_text(f'🔎 Ищем соперника в вашей лиге: {left} сек.\nНомер матча появится после старта игры.',reply_markup=kb.as_markup())
-                            except Exception: pass
+                                try:
+                                    await status_msg.edit_text(f'🔎 Ищем соперника в вашей лиге: {left} сек.\\nНомер матча появится после старта игры.',reply_markup=kb.as_markup())
+                                except Exception: pass
+                        # The 30-second fallback is triggered here as well as by the worker,
+                        # so the offer still appears if the worker polling loop is delayed.
+                        async with Session() as check:
+                            current=await check.get(MatchQueue,u.id,with_for_update=True)
+                            if not current or current.mode not in ('pvp','ranked') or current.bot_offer_sent:
+                                return
+                            current.bot_offer_sent=True
+                            await check.commit()
+                        offer_kb=InlineKeyboardBuilder()
+                        offer_kb.button(text='🎮 Играть с ботом',callback_data='matchbot:start')
+                        await c.bot.send_message(
+                            u.id,
+                            '🔎 Не удалось найти соперника за 30 секунд. Поиск можно продолжить или сыграть с ботом.',
+                            reply_markup=offer_kb.as_markup()
+                        )
                     asyncio.create_task(countdown())
             except ValueError as e: await c.answer(str(e),show_alert=True); return
         await c.answer()
