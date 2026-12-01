@@ -200,8 +200,6 @@ def simulate(home_power, away_power, home_goalie, away_goalie, home_chem=0, away
             if minor:
                 minor['end']=minute
     # Refresh the goal commentary using the corrected special-teams state.
-    goal_flags={(side,g['minute'],g['scorer']):g['powerplay']
-                for side,goals in (('home',home_goals),('away',away_goals)) for g in goals}
     for event in events:
         if event.get('type')=='goal':
             key=(event.get('side'),event.get('minute'))
