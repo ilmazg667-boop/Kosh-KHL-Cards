@@ -1,7 +1,7 @@
 import random
 from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo
-from sqlalchemy import select, func, desc, or_
+from sqlalchemy import select, func, desc, or_, update
 from sqlalchemy.exc import IntegrityError
 from .models import (User, Card, OwnedCard, MarketListing, TradeOffer, Auction, AuctionBid,
     DailyTournament, TournamentEntry, Clan, ClanMember, BattlePassProgress, QuestProgress,
@@ -81,9 +81,7 @@ async def audit(session, actor, action, target=0, details=''):
     session.add(AuditLog(actor_id=actor,action=action,target_id=target,details=details))
 
 async def claim_daily(session, user):
-    user=await session.scalar(select(User).where(User.id==user.id).with_for_update())
     today=now().date().isoformat()
-    if user.daily_claimed==today: return None
     # A varied daily reward pool: each day grants a different bundle.
     reward=random.choices(
         ['wallet','crystals','contract','jackpot'],
@@ -102,7 +100,21 @@ async def claim_daily(session, user):
         coins=random.randint(3000,5000); gems=random.randint(5,10)
         reward_name='ДЖЕКПОТ ДНЯ'
     bonus=reward=='jackpot'
-    user.daily_claimed=today; user.coins+=coins; user.gems+=gems
+    # Claim and credit the wallet in one conditional UPDATE. Unlike SELECT FOR UPDATE,
+    # this also prevents duplicate rewards on SQLite, where row-level locks are ignored.
+    result=await session.execute(
+        update(User)
+        .where(User.id==user.id, User.daily_claimed!=today)
+        .values(
+            daily_claimed=today,
+            coins=User.coins+coins,
+            gems=User.gems+gems,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        await session.rollback()
+        return None
     await session.commit()
     return coins,gems,bonus,reward_name
 
