@@ -99,6 +99,7 @@ class MatchQueue(Base):
     home_goalie: Mapped[int] = mapped_column(Integer, default=70)
     league: Mapped[str] = mapped_column(String(20), default='')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    bot_offer_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
 class MarketListing(Base):
     __tablename__ = 'market_listings'
