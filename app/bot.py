@@ -801,6 +801,49 @@ async def main():
 
     @dp.message(profile_edit_pending)
     async def profile_edit_input(m:Message):
+        # A stale profile-edit state must not swallow contest registration messages.
+        if (m.text or '').strip().casefold()=='участвую':
+            async with Session() as s:
+                state=await s.get(AppSetting,f'profile_edit_state:{m.from_user.id}')
+                if state:
+                    await s.delete(state)
+                active=(await s.scalars(select(AppSetting).where(
+                    AppSetting.setting_key.like('contest_history:%')
+                ).order_by(desc(AppSetting.setting_key)).limit(50))).all()
+                current=None
+                for row in active:
+                    try: data=json.loads(row.setting_value or '{}')
+                    except Exception: continue
+                    try: ends=datetime.fromisoformat(data.get('ends_at',''))
+                    except Exception: continue
+                    if ends.tzinfo is None: ends=ends.replace(tzinfo=timezone.utc)
+                    if data.get('status')=='active' and ends>now():
+                        current=row
+                        break
+                if not current:
+                    await s.commit()
+                    await m.answer('Сейчас нет открытых конкурсов. Следите за объявлениями!')
+                    return
+                data=json.loads(current.setting_value or '{}')
+                if m.from_user.id in [int(x) for x in data.get('participants',[])]:
+                    await s.commit()
+                    await m.answer('Вы уже участвуете в конкурсе!')
+                    return
+                user=await s.get(User,m.from_user.id)
+                if not user:
+                    await s.commit()
+                    await m.answer('Сначала нажмите /start, чтобы зарегистрироваться.')
+                    return
+                if user.is_banned:
+                    await s.commit()
+                    await m.answer('Заблокированные аккаунты не могут участвовать в конкурсах.')
+                    return
+                data.setdefault('participants',[]).append(m.from_user.id)
+                current.setting_value=json.dumps(data,ensure_ascii=False)
+                await s.commit()
+                count=len(data['participants'])
+            await m.answer(f'✅ Вы участвуете в конкурсе!\\nУчастников сейчас: {count}. Удачи! 🎉')
+            return
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
