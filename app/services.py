@@ -238,8 +238,8 @@ async def start_pve_match(session,user,league):
     from .game import PVE_REWARDS, team_power
     user=await session.scalar(select(User).where(User.id==user.id).with_for_update())
     if league not in PVE_REWARDS: raise ValueError('Неизвестная лига соперника.')
-    active=await session.scalar(select(Match.id).where(or_(Match.home_user_id==user.id,Match.away_user_id==user.id),Match.status.in_(['queued','searching','challenge','running'])))
-    if active: raise ValueError('У вас уже есть активный матч или поиск соперника.')
+    active=await session.scalar(select(Match.id).where(or_(Match.home_user_id==user.id,Match.away_user_id==user.id),Match.status.in_(['queued','challenge','running'])))
+    if active or await session.get(MatchQueue,user.id): raise ValueError('У вас уже есть активный матч или поиск соперника.')
     items=await lineup(session,user.id); cards=[c for _,c in items]
     if len(items)!=6 or {c.position for c in cards}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
     league=league_for_rating(user.rating)
