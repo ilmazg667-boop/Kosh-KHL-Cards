@@ -2437,11 +2437,18 @@ async def main():
                 lines.extend(['','🛠 <b>УПРАВЛЕНИЕ СОСТАВОМ</b>','<code>/clan role ID admin</code> — назначить администратора','<code>/clan role ID member</code> — снять роль администратора','<code>/clan kick ID</code> — исключить участника'])
                 await c.message.answer('\n'.join(lines),parse_mode='HTML')
             elif action=='top':
-                clans=(await s.scalars(select(Clan).order_by(desc(Clan.points),desc(Clan.rating),Clan.created_at).limit(15))).all()
-                lines=['🏆 <b>РЕЙТИНГ КЛАНОВ</b>','<i>Сначала учитываются очки битв, затем рейтинг клана.</i>','━━━━━━━━━━━━━━']
-                for idx,cl in enumerate(clans,1):
+                clans=(await s.execute(
+                    select(Clan,func.coalesce(func.sum(User.rating),0).label('members_rating'))
+                    .outerjoin(ClanMember,ClanMember.clan_id==Clan.id)
+                    .outerjoin(User,User.id==ClanMember.user_id)
+                    .group_by(Clan.id)
+                    .order_by(desc(Clan.points),desc(func.coalesce(func.sum(User.rating),0)),Clan.created_at,Clan.id)
+                    .limit(15)
+                )).all()
+                lines=['🏆 <b>РЕЙТИНГ КЛАНОВ</b>','<i>Очки рейтинговых матчей, затем сумма рейтинга всех участников.</i>','━━━━━━━━━━━━━━']
+                for idx,(cl,members_rating) in enumerate(clans,1):
                     count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id))
-                    lines.append(f'{idx}. 🛡 <b>{html.escape(cl.name)}</b>\n   ⚔️ {cl.points or 0} очков · ⭐ {cl.rating or 0} · 👥 {count}/25')
+                    lines.append(f'{idx}. 🛡 <b>{html.escape(cl.name)}</b>\n   ⚔️ {cl.points or 0} очков · ⭐ {members_rating or 0} · 👥 {count}/25')
                 if not clans: lines.append('Пока нет созданных кланов.')
                 await c.message.answer('\n'.join(lines),parse_mode='HTML')
             elif action=='battle':
