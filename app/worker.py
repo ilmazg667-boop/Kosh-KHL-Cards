@@ -783,7 +783,7 @@ async def matchmaking(bot=None):
         cutoff=now().astimezone(timezone.utc)-timedelta(seconds=30)
         bot_offers=[]
         for queue in waiting:
-            if queue.user_id in paired or queue.mode!='pvp' or queue.bot_offer_sent: continue
+            if queue.user_id in paired or queue.mode not in ('pvp','ranked') or queue.bot_offer_sent: continue
             created=queue.created_at
             if created and created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
             if not created or created>cutoff: continue
