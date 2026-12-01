@@ -52,7 +52,7 @@ async def choose_ai_roster(session,desired_power,league='КХЛ'):
         'Нефтехимик','Салават Юлаев','Северсталь','Сибирь','СКА',
         'Спартак','Торпедо','Трактор','ЦСКА','Шанхай Дрэгонс','Сочи'
     ]
-    clubs=sorted(by_club) or fallback_clubs
+    clubs=sorted(set(by_club).union(fallback_clubs))
     club=random.choice(clubs)
     target=max(low,min(high,int(desired_power)+random.randint(-3,3)))
     roster=[]
