@@ -7,7 +7,7 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
+from .models import Match, MatchQueue, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
@@ -744,81 +744,48 @@ async def expire_challenges(session,bot):
 
 async def expire_match_searches(session,bot):
     cutoff=now().astimezone(timezone.utc)-timedelta(minutes=10)
-    rows=(await session.scalars(select(Match).where(Match.status=='searching',Match.created_at<cutoff))).all()
-    for match in rows:
-        await send(bot,match.home_user_id,'⌛ Поиск соперника завершён без подбора за 10 минут. Матч не был создан — попробуйте запустить поиск ещё раз.')
-        await session.delete(match)
+    rows=(await session.scalars(select(MatchQueue).where(MatchQueue.created_at<cutoff))).all()
+    for queue in rows:
+        await send(bot,queue.user_id,'⌛ Поиск соперника завершён без подбора за 10 минут. Матч не был создан — попробуйте запустить поиск ещё раз.')
+        await session.delete(queue)
     if rows: await session.commit()
 
 async def matchmaking(bot=None):
     notifications=[]
     async with Session() as s:
-        waiting=(await s.scalars(
-            select(Match).where(Match.status=='searching').order_by(Match.created_at,Match.id)
-        )).all()
-        if waiting:
-            logger.info('Matchmaking found %s searching requests: %s', len(waiting), [(m.id, m.home_user_id, m.mode) for m in waiting])
+        waiting=(await s.scalars(select(MatchQueue).order_by(MatchQueue.created_at,MatchQueue.user_id).with_for_update())).all()
         paired=set()
-
-        # First pair waiting players. Do this BEFORE the 30-second bot fallback.
         for first in waiting:
-            if first.id in paired:
-                continue
+            if first.user_id in paired: continue
             for second in waiting:
-                if second.id==first.id or second.id in paired:
-                    continue
-                if second.home_user_id==first.home_user_id:
-                    continue
-                first_group=first.mode if first.mode in ('clan','ranked') else 'pvp'
-                second_group=second.mode if second.mode in ('clan','ranked') else 'pvp'
-                if first_group!=second_group or (first.league or 'ЮХЛ')!=(second.league or 'ЮХЛ'):
-                    continue
-                if first_group=='clan':
-                    c1=await s.scalar(select(ClanMember).where(ClanMember.user_id==first.home_user_id))
-                    c2=await s.scalar(select(ClanMember).where(ClanMember.user_id==second.home_user_id))
-                    if not c1 or not c2 or c1.clan_id==c2.clan_id:
-                        continue
-
-                # One row is the real match; remove the other player's queue placeholder.
-                first.mode=first_group
-                first.away_user_id=second.home_user_id
-                first.away_name=second.home_name
-                first.away_power=second.home_power
-                first.away_goalie=second.home_goalie
-                first.status='queued'
-                notifications.append((first.home_user_id,
-                    f'✅ Соперник найден! Матч #{first.id}: {first.home_name} — {second.home_name}. Сейчас отправим составы.'))
-                notifications.append((second.home_user_id,
-                    f'✅ Соперник найден! Ваш матч #{first.id}: {first.home_name} — {second.home_name}. Сейчас отправим составы.'))
-                await s.delete(second)
-                paired.update({first.id,second.id})
-                break
-
-        # Only searches still unmatched after pairing become bot matches at 30 seconds.
+                if second.user_id==first.user_id or second.user_id in paired: continue
+                if first.mode!=second.mode or first.league!=second.league: continue
+                if first.mode=='clan':
+                    c1=await s.scalar(select(ClanMember).where(ClanMember.user_id==first.user_id))
+                    c2=await s.scalar(select(ClanMember).where(ClanMember.user_id==second.user_id))
+                    if not c1 or not c2 or c1.clan_id==c2.clan_id: continue
+                match=Match(mode=first.mode,status='queued',home_user_id=first.user_id,away_user_id=second.user_id,
+                    home_name=first.home_name,away_name=second.home_name,home_power=first.home_power,
+                    away_power=second.home_power,home_goalie=first.home_goalie,away_goalie=second.home_goalie,league=first.league)
+                s.add(match); await s.flush()
+                notifications.extend([(first.user_id,f'✅ Соперник найден! Матч #{match.id} начинается: {first.home_name} — {second.home_name}.'),
+                    (second.user_id,f'✅ Соперник найден! Матч #{match.id} начинается: {first.home_name} — {second.home_name}.')])
+                await s.delete(first); await s.delete(second); paired.update({first.user_id,second.user_id}); break
         cutoff=now().astimezone(timezone.utc)-timedelta(seconds=30)
-        for match in waiting:
-            if match.id in paired or match.status!='searching':
-                continue
-            created=match.created_at
-            if created and created.tzinfo is None:
-                created=created.replace(tzinfo=timezone.utc)
-            if not created or created>cutoff or match.mode in ('ranked','clan'):
-                continue
-            match.mode='bot'
-            match.away_user_id=0
-            match.away_name=f'Клуб КХЛ · {match.league or "КХЛ"}'
-            match.away_power=max(55,min(100,match.home_power))
-            match.away_goalie=max(55,min(100,match.away_power))
-            match.status='queued'
-            notifications.append((match.home_user_id,
-                f'🤖 За 30 секунд соперник не найден. Матч #{match.id} начинается против бота!'))
-
+        for queue in waiting:
+            if queue.user_id in paired or queue.mode in ('ranked','clan'): continue
+            created=queue.created_at
+            if created and created.tzinfo is None: created=created.replace(tzinfo=timezone.utc)
+            if not created or created>cutoff: continue
+            match=Match(mode='bot',status='queued',home_user_id=queue.user_id,away_user_id=0,
+                home_name=queue.home_name,away_name=f'Клуб КХЛ · {queue.league}',home_power=queue.home_power,
+                away_power=queue.home_power,home_goalie=queue.home_goalie,away_goalie=queue.home_power,league=queue.league)
+            s.add(match); await s.flush()
+            notifications.append((queue.user_id,f'🤖 Соперник не найден за 30 секунд. Матч против клуба КХЛ начинается! Номер матча #{match.id}.'))
+            await s.delete(queue)
         await s.commit()
-
-    for user_id,message in notifications:
-        await send(bot,user_id,message)
-    if notifications:
-        logger.info('Matchmaking sent %s notifications', len(notifications))
+    for uid,message in notifications: await send(bot,uid,message)
+    if notifications: logger.info('Matchmaking started %s real matches',len(notifications))
 
 async def guarded_process_match(match_id,bot,redis_client=None):
     lock=None
