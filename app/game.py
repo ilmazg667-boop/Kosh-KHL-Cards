@@ -186,6 +186,31 @@ def simulate(home_power, away_power, home_goalie, away_goalie, home_chem=0, away
             assist_text=f"; ассисты: <b>{assist}</b> и <b>{assist2}</b>" if assist2 else f"; ассист: <b>{assist}</b>"
             pp_label=' 🔵 <b>РЕАЛИЗОВАННОЕ БОЛЬШИНСТВО!</b>' if goal['powerplay'] else ''
             events.append({'minute':minute,'type':'goal','side':side,'text':f"🥅 ГООООЛ! <b>{scorer}</b> ({team_name}) забивает {finish}{assist_text}{pp_label}"})
+    # A goal during a standard two-minute minor penalty ends that penalty
+    # immediately; major penalties are not terminated by a power-play goal.
+    goal_timeline=sorted(
+        [(g['minute'],side,g) for side,goals in (('home',home_goals),('away',away_goals)) for g in goals],
+        key=lambda item:(item[0], 0 if item[1]=='home' else 1)
+    )
+    for minute,side,goal in goal_timeline:
+        active=[p for p in penalties if p['pp_side']==side and p['minute']<=minute<p['end']]
+        goal['powerplay']=bool(active)
+        if active:
+            minor=next((p for p in sorted(active,key=lambda p:p['end']) if p['duration']==2),None)
+            if minor:
+                minor['end']=minute
+    # Refresh the goal commentary using the corrected special-teams state.
+    goal_flags={(side,g['minute'],g['scorer']):g['powerplay']
+                for side,goals in (('home',home_goals),('away',away_goals)) for g in goals}
+    for event in events:
+        if event.get('type')=='goal':
+            key=(event.get('side'),event.get('minute'))
+            goal=next((g for side,goals in (('home',home_goals),('away',away_goals)) if side==key[0]
+                       for g in goals if g['minute']==key[1] and f"<b>{g['scorer']}</b>" in event['text']),None)
+            if goal:
+                event['text']=event['text'].replace(' 🔵 <b>РЕАЛИЗОВАННОЕ БОЛЬШИНСТВО!</b>','')
+                if goal['powerplay']:
+                    event['text']+=' 🔵 <b>РЕАЛИЗОВАННОЕ БОЛЬШИНСТВО!</b>'
     # Hockey teams typically produce dozens of shots, not just a handful.
     # Every non-goal shot is counted as a goalie save in the final box score.
     for side in ('home','away'):
