@@ -1468,7 +1468,7 @@ async def main():
                 rows=await lineup(s,u.id); cards=[c for _,c in rows]
                 if len(rows)!=6 or {c.position for _,c in rows}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
                 active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
-                target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','searching','running','challenge'])))
+                target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,target)
                 if active: raise ValueError('У вас уже есть активный матч.')
                 if target_active: raise ValueError('У выбранного игрока уже есть активный матч.')
                 from .game import team_power
@@ -1568,12 +1568,12 @@ async def main():
         async with Session() as s:
             try: await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-            mt=await get_match_for_user(s,m.from_user.id)
-            if not mt:
-                queue=await s.get(MatchQueue,m.from_user.id)
-                if queue: await m.answer(f'🔎 Поиск соперника продолжается в лиге {queue.league}. Номер матча появится после начала игры.')
-                else: await m.answer('Матчей пока нет.')
+            queue=await s.get(MatchQueue,m.from_user.id)
+            if queue:
+                await m.answer(f'🔎 Поиск соперника продолжается в лиге {queue.league}. Номер матча появится после начала игры.')
                 return
+            mt=await get_match_for_user(s,m.from_user.id)
+            if not mt: await m.answer('Матчей пока нет.'); return
             if mt.status=='challenge': await m.answer(f'⏳ Ожидается ответ на вызов #{mt.id}.'); return
             if mt.status in ('queued','running'):
                 events=mt.events or []; recent=events[max(0,mt.event_index-5):mt.event_index]
