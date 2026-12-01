@@ -325,7 +325,7 @@ async def finish_match(match_id,bot):
                         m.rating_change=home.rating-previous_rating
                     s.add(EconomyLedger(user_id=home.id,currency='coins',amount=reward,
                         reason='pve_match_win' if won else 'pve_match_loss',reference_id=m.id))
-                    if won and not is_ot: home.gems+=3
+                    if won: home.gems+=1
                     await progress_after_match(s,home.id,won,len(m.home_goals or []),home.rating)
             else:
                 if home: home.games+=1; home.wins+=int(winner==home.id); home.losses+=int(winner!=home.id)
@@ -338,8 +338,8 @@ async def finish_match(match_id,bot):
                     away.rating=max(0,away.rating+(-delta if winner==home.id else delta))
                     home.lifetime_rating=max(home.lifetime_rating,home.rating); away.lifetime_rating=max(away.lifetime_rating,away.rating)
                     m.rating_change=delta if winner==home.id else -delta
-                if home and winner==home.id and not is_ot: home.gems+=3
-                if away and winner==away.id and not is_ot: away.gems+=3
+                if home and winner==home.id: home.gems+=1
+                if away and winner==away.id: away.gems+=1
                 if m.mode in ('pvp','ranked') and home and away:
                     if winner==home.id: home.coins+=1000; away.coins+=500
                     else: away.coins+=1000; home.coins+=500
@@ -497,11 +497,15 @@ def format_result(m,home_user,away_user,for_home=True):
             f"\n🏒 Команда: <b>{html.escape(str(team_name))}</b>"
             f"\n📊 Почему лучший: <b>{goals_by_player[top]} гола(ов) + {assists_by_player[top]} ассиста(ов) = {goals_by_player[top]+assists_by_player[top]} результативных очка</b>."
         )
-    if m.mode=='pve' and for_home:
-        awarded=m.reward if m.home_score>m.away_score else int(m.reward*.5)
-        title+=f"\n🪙 Начислено: <b>{awarded}</b> монет"
+    won = own_goals_count > opp_goals_count
+    if m.mode in ('pve','tournament'):
+        coins_awarded = int(m.reward or 0) if won else int(int(m.reward or 0)*.5)
     else:
-        title+="\n🪙 Награда начислена автоматически."
+        coins_awarded = 1000 if won else 500
+        if m.bet and won:
+            coins_awarded += int(m.bet)*2
+    gems_awarded = 1 if won else 0
+    title+=f"\n\n🎁 <b>Награда за матч:</b>\n🪙 Монеты: <b>+{coins_awarded}</b>\n💎 Кристаллы: <b>+{gems_awarded}</b>"
     title+="\n\nПосмотреть трансляцию: /match"
     return title
 
