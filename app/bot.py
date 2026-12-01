@@ -3670,7 +3670,8 @@ async def main():
             except Exception:
                 await c.message.answer(text,reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='match_history':
-            kb=InlineKeyboardBuilder(); kb.button(text='🗑 Очистить историю всех матчей',callback_data='adm_match_clear_confirm'); kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)\n            await c.message.answer('🏒 История матчей администратора\\nВведите /matchinfo НОМЕР_МАТЧА, например /matchinfo 1.\\nНумерация матчей начинается с 1 и увеличивается автоматически.',reply_markup=kb.as_markup())
+            kb=InlineKeyboardBuilder(); kb.button(text='🗑 Очистить историю всех матчей',callback_data='adm_match_clear_confirm'); kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
+            await c.message.answer('🏒 История матчей администратора\nВведите /matchinfo НОМЕР_МАТЧА, например /matchinfo 1.\nНумерация матчей начинается с 1 и увеличивается автоматически.',reply_markup=kb.as_markup())
         elif action[1]=='trade_history':
             await c.message.answer('🔁 История обменов администратора\nВведите /tradeinfo НОМЕР_ОБМЕНА, например /tradeinfo 3.',reply_markup=admin_back_keyboard())
         elif action[1]=='wiz':
