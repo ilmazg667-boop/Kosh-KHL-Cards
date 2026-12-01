@@ -2845,7 +2845,7 @@ async def main():
                 if nav: kb.row(*nav)
                 kb.button(text='📂 К категориям',callback_data='player:achievements')
                 kb.adjust(1)
-                await c.message.answer('\n'.join(lines),parse_mode='HTML')
+                await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
             else:
                 await c.answer('Неизвестный раздел.',show_alert=True); return
         await c.answer()
