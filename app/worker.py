@@ -501,7 +501,7 @@ def format_result(m,home_user,away_user,for_home=True):
     if m.mode in ('pve','tournament'):
         coins_awarded = int(m.reward or 0) if won else int(int(m.reward or 0)*.5)
     else:
-        coins_awarded = 1000 if won else 500
+        coins_awarded = (1000 if won else 500) if m.mode in ('pvp','ranked','bot') else 0
         if m.bet and won:
             coins_awarded += int(m.bet)*2
     gems_awarded = 1 if won else 0
