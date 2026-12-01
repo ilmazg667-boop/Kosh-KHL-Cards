@@ -336,14 +336,19 @@ async def finish_match(match_id,bot):
                     stake=m.bet
                     if winner==home.id: home.coins+=stake*2
                     else: away.coins+=stake*2
-                if m.mode=='clan':
-                    for uid, pts in [(home.id if home else 0,3 if winner==(home.id if home else -1) else 0),(away.id if away else 0,3 if winner==(away.id if away else -1) else 0)]:
-                        member=await s.scalar(select(ClanMember).where(ClanMember.user_id==uid)) if uid else None
-                        if member:
-                            clan=await s.get(Clan,member.clan_id)
-                            if clan:
-                                clan.points=_counter(clan.points)+pts
-                                clan.rating=max(0,_counter(clan.rating)+(10 if pts else -2))
+                if m.mode=='ranked':
+                    # Ordinary ranked matches contribute to each participant's clan.
+                    # Win = 2 clan points; overtime/shootout loss = 1; regulation loss = 0.
+                    for uid in (home.id if home else 0,away.id if away else 0):
+                        if not uid: continue
+                        member=await s.scalar(select(ClanMember).where(ClanMember.user_id==uid))
+                        if not member: continue
+                        clan=await s.get(Clan,member.clan_id)
+                        if clan:
+                            if winner==uid:
+                                clan.points=_counter(clan.points)+2
+                            elif m.overtime or m.shootout:
+                                clan.points=_counter(clan.points)+1
                 if home: await progress_after_match(s,home.id,winner==home.id,len(m.home_goals or []),home.rating)
                 if away: await progress_after_match(s,away.id,winner==away.id,len(m.away_goals or []),away.rating)
             referral_rewards=[]
