@@ -7,9 +7,9 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, MatchQueue, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
-from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
-from .services import now, ensure_season, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
+from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
+from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve
+from .services import now, ensure_season, season_key, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
 logger=logging.getLogger('kosh.match_worker')
@@ -975,6 +975,27 @@ async def process_contests(bot):
                         s.add(OwnedCard(user_id=uid,card_id=card.id,slot=''))
                     else:
                         reward_label='Карточка недоступна — обратитесь к администратору'
+                elif reward_type in ('bp_levels','premium'):
+                    bp=await s.scalar(select(BattlePassProgress).where(
+                        BattlePassProgress.user_id==uid,
+                        BattlePassProgress.season==season_key()
+                    ).with_for_update())
+                    if not bp:
+                        bp=BattlePassProgress(user_id=uid,season=season_key(),xp=0,premium=False,
+                            claimed_free=[],claimed_premium=[],xp_curve=True)
+                        s.add(bp)
+                    ensure_bp_xp_curve(bp)
+                    if reward_type=='bp_levels':
+                        amount=max(1,min(100,int(prize.get('amount') or 1)))
+                        current_level=bp_level_from_xp(bp.xp)
+                        xp=sum(bp_xp_required(current_level+i+1)-bp_xp_required(current_level+i)
+                               for i in range(min(amount,100-current_level)))
+                        bp.xp=min(BP_MAX_XP,bp.xp+xp)
+                        actual=bp_level_from_xp(bp.xp)-current_level
+                        reward_label=f'{actual} уровней Battle Pass'
+                    else:
+                        bp.premium=True
+                        reward_label='Premium Battle Pass'
                 nickname=' '.join(x for x in (user.first_name,user.last_name) if x).strip() or 'Игрок'
                 winners.append({'place':place,'user_id':uid,'username':user.username,'nickname':nickname,'reward_label':reward_label})
                 reward_by_user[uid]=reward_label
