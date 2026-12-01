@@ -1,5 +1,6 @@
 """Persistent match/auction worker. Run separately: python -m app.worker"""
 import asyncio, os, random, logging, html, json
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, and_, func
@@ -31,28 +32,40 @@ async def current_lineup(session,user_id):
         .where(OwnedCard.user_id==user_id,OwnedCard.slot!='')
     )).all()
 
-async def choose_ai_roster(session,desired_power):
-    """Choose a complete real-club six with one catalogue query."""
-    rows=(await session.scalars(
-        select(Card).where(
-            Card.active.is_(True),Card.source!='demo',
-            Card.club.notin_(['','—','DEMO']),
-            Card.position.in_(['LW','C','RW','LD','RD','G'])
-        ).order_by(Card.club,Card.position,Card.season.desc(),Card.ovr.desc())
-    )).all()
+async def choose_ai_roster(session,desired_power,league='КХЛ'):
+    """Build a six-player AI roster under a real KHL club, scaled to the user's division."""
+    bands={'ЮХЛ':(55,64),'МХЛ':(65,74),'ВХЛ':(75,84),'КХЛ':(85,94),'НХЛ':(95,100)}
+    low,high=bands.get(league,(85,94))
+    catalogue=(await session.scalars(select(Card).where(
+        Card.active.is_(True),Card.source!='demo',Card.league=='КХЛ',
+        Card.club.notin_(['','—','DEMO']),
+        Card.position.in_(['LW','C','RW','LD','RD','G'])
+    ).order_by(Card.club,Card.position,Card.ovr.desc()))).all()
     by_club={}
-    for card in rows:
-        positions=by_club.setdefault(card.club,{})
-        positions.setdefault(card.position,card)
-    candidates=[]
-    for club,positions in by_club.items():
-        if all(pos in positions for pos in ('LW','C','RW','LD','RD','G')):
-            roster=[positions[pos] for pos in ('LW','C','RW','LD','RD','G')]
-            candidates.append((abs(team_power(roster)-desired_power),club,roster))
-    if not candidates: return None
-    candidates.sort(key=lambda x:x[0])
-    chosen=random.choice(candidates[:min(5,len(candidates))])
-    return chosen[1],chosen[2]
+    by_position={pos:[] for pos in ('LW','C','RW','LD','RD','G')}
+    for card in catalogue:
+        by_club.setdefault(card.club,{}).setdefault(card.position,[]).append(card)
+        by_position[card.position].append(card)
+    fallback_clubs=[
+        'Авангард','Ак Барс','Автомобилист','Адмирал','Амур','Барыс',
+        'Динамо Минск','Динамо Москва','Лада','Локомотив','Металлург',
+        'Нефтехимик','Салават Юлаев','Северсталь','Сибирь','СКА',
+        'Спартак','Торпедо','Трактор','ЦСКА','Шанхай Дрэгонс','Сочи'
+    ]
+    clubs=sorted(by_club) or fallback_clubs
+    club=random.choice(clubs)
+    target=max(low,min(high,int(desired_power)+random.randint(-3,3)))
+    roster=[]
+    for index,pos in enumerate(('LW','C','RW','LD','RD','G')):
+        options=by_club.get(club,{}).get(pos) or by_position[pos]
+        source=random.choice(options) if options else None
+        name=source.player_name if source else f'{club} · {pos}'
+        rating=max(low,min(high,target+random.randint(-3,3)))
+        roster.append(SimpleNamespace(
+            id=-(index+1),player_name=name,ovr=rating,position=pos,
+            image_url='',rarity='Обычный',club=club,league='КХЛ'
+        ))
+    return club,roster
 
 async def _download_match_photo(bot,file_id,semaphore):
     if file_id in _MATCH_IMAGE_CACHE:
@@ -118,13 +131,13 @@ async def prepare_match(match_id,bot=None):
             away_chem=await chemistry(s,away)
             await record_chemistry_progress(s,m.away_user_id,away_chem)
         elif m.mode in ('pve','bot'):
-            chosen=await choose_ai_roster(s,m.home_power)
+            chosen=await choose_ai_roster(s,m.home_power,m.league or 'КХЛ')
             if chosen:
                 m.away_name,away=chosen; m.away_power=team_power(away); m.away_goalie=goalie(away)
-                m.away_card_ids=[c.id for c in away]; away_chem=await chemistry(s,away)
+                m.away_card_ids=[]; away_chem=0
             else:
-                m.away_name='KHL Bot' if m.mode=='bot' else f'AI · {m.league}'; m.away_power=random.randint(max(65,m.home_power-10),min(100,m.home_power+10))
-                m.away_goalie=random.randint(max(65,m.away_power-4),min(100,m.away_power+4)); m.away_card_ids=[]
+                m.away_name=f'Клуб КХЛ · {m.league or "КХЛ"}'; m.away_power=max(55,min(100,m.home_power))
+                m.away_goalie=max(55,min(100,m.away_power)); m.away_card_ids=[]
         home_names=[f'{c.player_name} · {c.ovr} OVR' for c in home if c.position!='G']; away_names=[f'{c.player_name} · {c.ovr} OVR' for c in away if c.position!='G']
         home_goalie_name=next((f'{c.player_name} · {c.ovr} OVR' for c in home if c.position=='G'),'Вратарь команды')
         away_goalie_name=next((f'{c.player_name} · {c.ovr} OVR' for c in away if c.position=='G'),f'Вратарь {m.away_name or "соперника"}')
@@ -758,7 +771,7 @@ async def matchmaking(bot=None):
                     continue
                 first_group=first.mode if first.mode in ('clan','ranked') else 'pvp'
                 second_group=second.mode if second.mode in ('clan','ranked') else 'pvp'
-                if first_group!=second_group:
+                if first_group!=second_group or (first.league or 'ЮХЛ')!=(second.league or 'ЮХЛ'):
                     continue
                 if first_group=='clan':
                     c1=await s.scalar(select(ClanMember).where(ClanMember.user_id==first.home_user_id))
@@ -789,13 +802,13 @@ async def matchmaking(bot=None):
             created=match.created_at
             if created and created.tzinfo is None:
                 created=created.replace(tzinfo=timezone.utc)
-            if not created or created>cutoff or match.mode=='ranked':
+            if not created or created>cutoff or match.mode in ('ranked','clan'):
                 continue
             match.mode='bot'
             match.away_user_id=0
-            match.away_name='KHL Bot'
-            match.away_power=max(60,min(100,match.home_power+random.randint(-5,5)))
-            match.away_goalie=max(60,min(100,match.away_power+random.randint(-3,3)))
+            match.away_name=f'Клуб КХЛ · {match.league or "КХЛ"}'
+            match.away_power=max(55,min(100,match.home_power))
+            match.away_goalie=max(55,min(100,match.away_power))
             match.status='queued'
             notifications.append((match.home_user_id,
                 f'🤖 За 30 секунд соперник не найден. Матч #{match.id} начинается против бота!'))
