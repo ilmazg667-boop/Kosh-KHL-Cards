@@ -90,6 +90,16 @@ class Match(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     result_sent: Mapped[bool] = mapped_column(Boolean, default=False)
 
+class MatchQueue(Base):
+    __tablename__ = 'match_queue'
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    mode: Mapped[str] = mapped_column(String(20), index=True)
+    home_name: Mapped[str] = mapped_column(String(100), default='Игрок')
+    home_power: Mapped[int] = mapped_column(Integer, default=70)
+    home_goalie: Mapped[int] = mapped_column(Integer, default=70)
+    league: Mapped[str] = mapped_column(String(20), default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
 class MarketListing(Base):
     __tablename__ = 'market_listings'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
