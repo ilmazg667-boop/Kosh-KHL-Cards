@@ -2324,7 +2324,8 @@ async def main():
             mem=await s.scalar(select(ClanMember).where(ClanMember.user_id==m.from_user.id))
             if mem:
                 cl=await s.get(Clan,mem.clan_id); count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id))
-                await m.answer(f'🛡 <b>{html.escape(cl.name)}</b>\n━━━━━━━━━━━━━━\n{clan_role_label(mem.role)}\n👥 <b>Состав:</b> {count}/25\n⚔️ <b>Очки битв:</b> {cl.points:,}\n⭐ <b>Рейтинг клана:</b> {cl.rating:,}\n━━━━━━━━━━━━━━\n<i>Выберите раздел управления кланом:</i>'.replace(',',' '),parse_mode='HTML',reply_markup=clan_keyboard(True))
+                members_rating=await s.scalar(select(func.coalesce(func.sum(User.rating),0)).select_from(ClanMember).join(User,User.id==ClanMember.user_id).where(ClanMember.clan_id==cl.id)) or 0
+                await m.answer(f'🛡 <b>{html.escape(cl.name)}</b>\n━━━━━━━━━━━━━━\n{clan_role_label(mem.role)}\n👥 <b>Состав:</b> {count}/25\n⚔️ <b>Очки рейтинговых матчей:</b> {cl.points:,}\n⭐ <b>Сумма рейтинга игроков:</b> {members_rating:,}\n━━━━━━━━━━━━━━\n<i>Выберите раздел управления кланом:</i>'.replace(',',' '),parse_mode='HTML',reply_markup=clan_keyboard(True))
             else:
                 top=(await s.scalars(select(Clan).order_by(desc(Clan.points)).limit(10))).all()
                 await m.answer('🛡 <b>КЛАНОВАЯ СИСТЕМА</b>\n━━━━━━━━━━━━━━\n🤝 Объединяйтесь с другими игроками.\n⚔️ Сражайтесь за очки в недельной битве.\n🏆 Поднимайтесь в рейтинге и получайте награды.\n\n<i>Создайте собственный клан или вступите в уже существующий.</i>',parse_mode='HTML',reply_markup=clan_keyboard(False))
@@ -2407,9 +2408,16 @@ async def main():
                 await c.message.answer('✍️ <b>СОЗДАНИЕ КЛАНА</b>\nОтправьте название длиной от 3 до 30 символов.\nДля отмены используйте /cancelclan.',parse_mode='HTML')
             elif action=='join':
                 if member: await c.answer('Вы уже состоите в клане.',show_alert=True); return
-                clans=(await s.scalars(select(Clan).order_by(desc(Clan.points)).limit(20))).all()
+                clans=(await s.execute(
+                    select(Clan,func.coalesce(func.sum(User.rating),0).label('members_rating'))
+                    .outerjoin(ClanMember,ClanMember.clan_id==Clan.id)
+                    .outerjoin(User,User.id==ClanMember.user_id)
+                    .group_by(Clan.id)
+                    .order_by(desc(Clan.points),desc(func.coalesce(func.sum(User.rating),0)),Clan.created_at,Clan.id)
+                    .limit(20)
+                )).all()
                 kb=InlineKeyboardBuilder()
-                for cl in clans: kb.button(text=f'🛡 {cl.name} · {cl.points} очк.',callback_data=f'clanjoin:{cl.id}')
+                for cl,members_rating in clans: kb.button(text=f'🛡 {cl.name} · {cl.points} очк. · ⭐ {members_rating}',callback_data=f'clanjoin:{cl.id}')
                 kb.button(text='⬅️ Назад',callback_data='player:clans'); kb.adjust(1)
                 await c.message.answer('🔎 <b>ВЫБОР КЛАНА</b>\nНажмите на клан, в который хотите вступить:',parse_mode='HTML',reply_markup=kb.as_markup())
             elif action=='leave':
@@ -2969,11 +2977,18 @@ async def main():
             medals={1:'🥇',2:'🥈',3:'🥉'}
             lines=[]
             if category=='clans':
-                rows=(await s.scalars(select(Clan).order_by(desc(Clan.points),desc(Clan.rating),Clan.created_at,Clan.id).limit(15))).all()
-                lines=['🛡 <b>ТОП КЛАНОВ</b>','Сортировка: очки клановых матчей, затем рейтинг.','']
-                for i,cl in enumerate(rows,1):
+                rows=(await s.execute(
+                    select(Clan,func.coalesce(func.sum(User.rating),0).label('members_rating'))
+                    .outerjoin(ClanMember,ClanMember.clan_id==Clan.id)
+                    .outerjoin(User,User.id==ClanMember.user_id)
+                    .group_by(Clan.id)
+                    .order_by(desc(Clan.points),desc(func.coalesce(func.sum(User.rating),0)),Clan.created_at,Clan.id)
+                    .limit(15)
+                )).all()
+                lines=['🛡 <b>ТОП КЛАНОВ</b>','Сортировка: очки рейтинговых матчей, затем сумма рейтинга всех участников.','']
+                for i,(cl,members_rating) in enumerate(rows,1):
                     count=await s.scalar(select(func.count(ClanMember.id)).where(ClanMember.clan_id==cl.id)) or 0
-                    lines.append(f'{medals.get(i,str(i)+".")} <b>{html.escape(cl.name)}</b> — ⚔️ {cl.points or 0} очк. · ⭐ {cl.rating or 0} · 👥 {count}/25')
+                    lines.append(f'{medals.get(i,str(i)+".")} <b>{html.escape(cl.name)}</b> — ⚔️ {cl.points or 0} очк. · ⭐ {members_rating or 0} · 👥 {count}/25')
             elif category in ('coins','gems','rating'):
                 column={'coins':User.coins,'gems':User.gems,'rating':User.rating}[category]
                 rows=(await s.scalars(select(User).where(User.is_banned.is_(False)).order_by(desc(column),desc(User.rating),User.id).limit(15))).all()
