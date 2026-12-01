@@ -7,7 +7,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BufferedInputFile
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from sqlalchemy import select, desc, func, or_
+from sqlalchemy import select, desc, func, or_, delete, text
 from sqlalchemy.exc import IntegrityError
 from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
@@ -3670,7 +3670,7 @@ async def main():
             except Exception:
                 await c.message.answer(text,reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='match_history':
-            await c.message.answer('🏒 История матчей администратора\nВведите /matchinfo НОМЕР_МАТЧА, например /matchinfo 3.',reply_markup=admin_back_keyboard())
+            kb=InlineKeyboardBuilder(); kb.button(text='🗑 Очистить историю всех матчей',callback_data='adm_match_clear_confirm'); kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)\n            await c.message.answer('🏒 История матчей администратора\\nВведите /matchinfo НОМЕР_МАТЧА, например /matchinfo 1.\\nНумерация матчей начинается с 1 и увеличивается автоматически.',reply_markup=kb.as_markup())
         elif action[1]=='trade_history':
             await c.message.answer('🔁 История обменов администратора\nВведите /tradeinfo НОМЕР_ОБМЕНА, например /tradeinfo 3.',reply_markup=admin_back_keyboard())
         elif action[1]=='wiz':
@@ -5176,6 +5176,44 @@ async def main():
     async def admin_match_delete_cancel(c:CallbackQuery):
         if not admin(c.from_user.id): await c.answer('Нет доступа.',show_alert=True); return
         await c.message.answer('Удаление отменено.')
+        await c.answer()
+
+    @dp.callback_query(F.data=='adm_match_clear_confirm')
+    async def admin_match_clear_confirm(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('Нет доступа.',show_alert=True); return
+        kb=InlineKeyboardBuilder()
+        kb.button(text='⚠️ Да, очистить все матчи',callback_data='adm_match_clear_all')
+        kb.button(text='Отмена',callback_data='adm_match_clear_cancel')
+        kb.adjust(1)
+        await c.message.answer('⚠️ <b>Очистить всю историю матчей?</b> Будут удалены все записи матчей и события трансляций. Активные матчи должны быть завершены или отменены. После очистки следующий матч получит номер 1.',reply_markup=kb.as_markup(),parse_mode='HTML')
+        await c.answer()
+
+    @dp.callback_query(F.data=='adm_match_clear_all')
+    async def admin_match_clear_all(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            active=await s.scalar(select(func.count(Match.id)).where(Match.status.in_(['queued','searching','running','challenge']))) or 0
+            if active:
+                await c.answer(f'Сначала завершите или отмените активные матчи: {active}.',show_alert=True); return
+            total=await s.scalar(select(func.count(Match.id))) or 0
+            await s.execute(delete(Match))
+            dialect=s.bind.dialect.name
+            if dialect=='postgresql':
+                await s.execute(text("SELECT setval(pg_get_serial_sequence('matches','id'), 1, false)"))
+            elif dialect=='sqlite':
+                await s.execute(text("DELETE FROM sqlite_sequence WHERE name='matches'"))
+            await audit(s,c.from_user.id,'admin_match_clear_all',0,f'Удалено матчей: {total}; нумерация сброшена')
+            await s.commit()
+        await c.message.answer(f'🗑 История матчей очищена. Удалено записей: {total}. Следующий матч начнётся с номера 1.')
+        await c.answer('История очищена.')
+
+    @dp.callback_query(F.data=='adm_match_clear_cancel')
+    async def admin_match_clear_cancel(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('Нет доступа.',show_alert=True); return
+        await c.message.answer('Очистка истории отменена.')
         await c.answer()
 
     @dp.message(Command('tradeinfo'))
