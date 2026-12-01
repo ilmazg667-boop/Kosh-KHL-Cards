@@ -753,6 +753,15 @@ async def expire_match_searches(session,bot):
 async def matchmaking(bot=None):
     notifications=[]
     async with Session() as s:
+        # Move searches created by older versions out of match history.
+        legacy=(await s.scalars(select(Match).where(Match.status=='searching').with_for_update())).all()
+        for old_search in legacy:
+            if old_search.home_user_id and not await s.get(MatchQueue,old_search.home_user_id):
+                s.add(MatchQueue(user_id=old_search.home_user_id,mode=old_search.mode,
+                    home_name=old_search.home_name,home_power=old_search.home_power,
+                    home_goalie=old_search.home_goalie,league=old_search.league or '',
+                    created_at=old_search.created_at))
+            await s.delete(old_search)
         waiting=(await s.scalars(select(MatchQueue).order_by(MatchQueue.created_at,MatchQueue.user_id).with_for_update())).all()
         paired=set()
         for first in waiting:
