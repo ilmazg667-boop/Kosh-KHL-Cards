@@ -3225,12 +3225,12 @@ async def main():
                 kb.button(text='🪙 Установить монеты всем',callback_data='adm:setall:coins')
                 kb.button(text='💎 Установить кристаллы всем',callback_data='adm:setall:gems')
                 kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
-                await c.message.answer('🌍 <b>ЕДИНЫЙ БАЛАНС ДЛЯ ВСЕХ</b>\\nВыберите валюту. Значение будет установлено каждому зарегистрированному игроку вместо текущего баланса.',parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.message.answer('🌍 <b>ЕДИНЫЙ БАЛАНС ДЛЯ ВСЕХ</b>\nВыберите валюту. Значение будет установлено каждому зарегистрированному игроку вместо текущего баланса.',parse_mode='HTML',reply_markup=kb.as_markup())
             elif len(action)>2 and action[2] in ('coins','gems'):
                 kind='setallcoins' if action[2]=='coins' else 'setallgems'
                 admin_steps[c.from_user.id]={'kind':kind,'step':'amount'}
                 currency='монет 🪙' if action[2]=='coins' else 'кристаллов 💎'
-                await c.message.answer(f'Введите новое количество {currency} для каждого игрока. Текущий баланс будет заменён.\\n\\nДля отмены: /canceladmin')
+                await c.message.answer(f'Введите новое количество {currency} для каждого игрока. Текущий баланс будет заменён.\n\nДля отмены: /canceladmin')
             elif len(action)>2 and action[2] in ('confirm','cancel'):
                 state=admin_steps.get(c.from_user.id)
                 if not state or state.get('kind') not in ('setallcoins','setallgems') or state.get('step')!='confirm':
@@ -3255,7 +3255,7 @@ async def main():
                         player_ids=[player.id for player in players]
                         await s.commit()
                     admin_steps.pop(c.from_user.id,None)
-                    notice=(f'🎁 <b>Администрация установила единый баланс!</b>\\n\\n'
+                    notice=(f'🎁 <b>Администрация установила единый баланс!</b>\n\n'
                             f'Ваш новый баланс: <b>{amount:,} {currency} {emoji}</b>.')
                     delivered=0; failed=0
                     for player_id in player_ids:
@@ -3266,7 +3266,7 @@ async def main():
                             failed+=1
                         if (delivered+failed)%25==0:
                             await asyncio.sleep(1)
-                    await c.message.answer(f'✅ Баланс установлен всем игрокам.\\nВалюта: {currency}\\nНовое значение: {amount:,} {emoji}\\nИгроков: {len(player_ids)}\\nУведомлений доставлено: {delivered}\\nНе доставлено: {failed}',reply_markup=admin_keyboard())
+                    await c.message.answer(f'✅ Баланс установлен всем игрокам.\nВалюта: {currency}\nНовое значение: {amount:,} {emoji}\nИгроков: {len(player_ids)}\nУведомлений доставлено: {delivered}\nНе доставлено: {failed}',reply_markup=admin_keyboard())
             await c.answer()
             return
         if action[1]=='contests':
