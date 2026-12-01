@@ -242,10 +242,11 @@ async def start_pve_match(session,user,league):
     if active: raise ValueError('У вас уже есть активный матч или поиск соперника.')
     items=await lineup(session,user.id); cards=[c for _,c in items]
     if len(items)!=6 or {c.position for c in cards}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
+    league=league_for_rating(user.rating)
     p=team_power(cards); goalie=next(c.ovr for c in cards if c.position=='G')
-    opp=random.randint(max(65,p-10),min(100,p+10)); opp_g=random.randint(max(65,opp-4),min(100,opp+4))
+    opp=random.randint(max(55,p-5),min(100,p+5)); opp_g=random.randint(max(55,opp-3),min(100,opp+3))
     m=Match(mode='pve',status='queued',home_user_id=user.id,away_user_id=0,
-        home_name=user.first_name or f'Игрок {user.id}',away_name=f'AI · {league}',home_power=p,
+        home_name=user.first_name or f'Игрок {user.id}',away_name=f'Клуб КХЛ · {league}',home_power=p,
         away_power=opp,home_goalie=goalie,away_goalie=opp_g,league=league,reward=PVE_REWARDS[league])
     session.add(m); await session.commit(); await session.refresh(m); return m
 
@@ -257,6 +258,7 @@ async def start_pvp_queue(session,user,ranked=False,mode=None):
     if already: raise ValueError('У вас уже есть активный поиск или вызов.')
     from .game import team_power
     p=team_power(cards); g=next(c.ovr for c in cards if c.position=='G')
+    league=league_for_rating(user.rating)
     match_mode='clan' if mode=='clan' else ('ranked' if ranked else 'pvp')
     if match_mode not in ('pvp','ranked','clan'): raise ValueError('Неизвестный PvP-режим.')
     # Join the oldest compatible waiting player immediately instead of relying
@@ -264,7 +266,7 @@ async def start_pvp_queue(session,user,ranked=False,mode=None):
     candidate_modes=[match_mode]
     candidates=(await session.scalars(
         select(Match).where(Match.status=='searching',Match.mode.in_(candidate_modes),
-            Match.home_user_id!=user.id).order_by(Match.created_at,Match.id).with_for_update()
+            Match.league==league,Match.home_user_id!=user.id).order_by(Match.created_at,Match.id).with_for_update()
     )).all()
     for candidate in candidates:
         if match_mode=='clan':
@@ -283,7 +285,7 @@ async def start_pvp_queue(session,user,ranked=False,mode=None):
         return candidate
 
     m=Match(mode=match_mode,status='searching',home_user_id=user.id,
-        home_name=user.first_name or str(user.id),home_power=p,home_goalie=g)
+        home_name=user.first_name or str(user.id),home_power=p,home_goalie=g,league=league)
     session.add(m); await session.commit(); await session.refresh(m); return m
 
 async def create_market_listing(session,user_id,owned_id,price):
