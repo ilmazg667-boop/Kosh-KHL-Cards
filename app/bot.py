@@ -4238,7 +4238,8 @@ async def main():
             s.add(q); await s.commit(); await s.refresh(q)
             qid=q.id
         admin_steps.pop(target.from_user.id,None)
-        await target.message.answer(f'✅ Задание #{qid} создано и опубликовано в разделе «Ивенты».',reply_markup=admin_keyboard())
+        reply_target=getattr(target,'message',None) or target
+        await reply_target.answer(f'✅ Задание #{qid} создано и опубликовано в разделе «Ивенты».',reply_markup=admin_keyboard())
 
     @dp.callback_query(F.data.startswith('admcard:'))
     async def admin_card_picker(c:CallbackQuery):
