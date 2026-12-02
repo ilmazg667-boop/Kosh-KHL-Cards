@@ -7,7 +7,7 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
+from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
@@ -295,6 +295,97 @@ async def progress_referral_match(session, invitee_id):
     return {'inviter_id':inviter.id,'invitee_id':invitee.id,'pack_card':inviter_card.player_name,'new_cards':[card.player_name for card in newcomer_cards]}
 
 
+async def update_admin_quest_match(session, bot, user_id, won, goals):
+    """Advance active admin quests and atomically reserve the first finisher."""
+    quests=(await session.scalars(select(AdminQuest).where(AdminQuest.status=='active').order_by(AdminQuest.id).with_for_update())).all()
+    for quest in quests:
+        progress=await session.scalar(select(AdminQuestProgress).where(
+            AdminQuestProgress.quest_id==quest.id,AdminQuestProgress.user_id==user_id
+        ).with_for_update())
+        if not progress:
+            progress=AdminQuestProgress(quest_id=quest.id,user_id=user_id,progress=0,win_streak=0)
+            session.add(progress); await session.flush()
+        if quest.condition=='games':
+            progress.progress+=1
+        elif quest.condition=='wins':
+            if won: progress.progress+=1
+        elif quest.condition=='goals':
+            progress.progress+=max(0,int(goals or 0))
+        elif quest.condition=='win_streak':
+            progress.win_streak=(progress.win_streak+1) if won else 0
+            progress.progress=max(progress.progress,progress.win_streak)
+        else:
+            continue
+        if progress.progress<int(quest.target or 1):
+            continue
+        # The quest row lock ensures that only one player can win it.
+        quest.status='pending' if quest.reward_type=='other' else 'completed'
+        quest.winner_id=user_id
+        progress.completed=True
+        player=await session.get(User,user_id)
+        reward_label=quest.reward_text or 'Награда'
+        if player and quest.reward_type!='other':
+            if quest.reward_type=='coins':
+                amount=max(0,int(quest.reward_amount or 0)); player.coins+=amount
+                session.add(EconomyLedger(user_id=user_id,currency='coins',amount=amount,reason='admin_quest',reference_id=quest.id))
+                reward_label=f'{amount:,} монет 🪙'
+            elif quest.reward_type=='gems':
+                amount=max(0,int(quest.reward_amount or 0)); player.gems+=amount
+                session.add(EconomyLedger(user_id=user_id,currency='gems',amount=amount,reason='admin_quest',reference_id=quest.id))
+                reward_label=f'{amount:,} кристаллов 💎'
+            elif quest.reward_type=='premium':
+                season=await ensure_season(session)
+                bp=await session.scalar(select(BattlePassProgress).where(BattlePassProgress.user_id==user_id,BattlePassProgress.season==season.season_key).with_for_update())
+                if not bp:
+                    bp=BattlePassProgress(user_id=user_id,season=season.season_key,xp=0,premium=True,claimed_free=[],claimed_premium=[],xp_curve=True); session.add(bp)
+                else: bp.premium=True
+                reward_label='Premium Battle Pass 🎟'
+            elif quest.reward_type=='bp_levels':
+                season=await ensure_season(session)
+                bp=await session.scalar(select(BattlePassProgress).where(BattlePassProgress.user_id==user_id,BattlePassProgress.season==season.season_key).with_for_update())
+                if not bp:
+                    bp=BattlePassProgress(user_id=user_id,season=season.season_key,xp=0,premium=False,claimed_free=[],claimed_premium=[],xp_curve=True); session.add(bp); await session.flush()
+                await ensure_bp_xp_curve(bp)
+                current=bp_level_from_xp(bp.xp)
+                levels=max(1,int(quest.reward_amount or 1))
+                grant=sum(bp_xp_required(level) for level in range(current+1,min(100,current+levels)+1))
+                bp.xp=min(BP_MAX_XP,bp.xp+grant)
+                reward_label=f'{levels} уровней Battle Pass ⭐'
+            elif quest.reward_type=='card':
+                query=select(Card).where(Card.active.is_(True),Card.source!='demo')
+                if quest.reward_card_name:
+                    query=query.where(Card.player_name.ilike(f'%{quest.reward_card_name}%')).order_by(Card.ovr.desc(),Card.id.desc())
+                else:
+                    query=query.where(Card.rarity==quest.reward_rarity).order_by(func.random())
+                card=await session.scalar(query.limit(1))
+                if card:
+                    session.add(OwnedCard(user_id=user_id,card_id=card.id,slot=''))
+                    reward_label=f'{card.player_name} · {card.ovr} OVR 🃏'
+                else:
+                    quest.status='pending'; reward_label='Карточка не найдена в каталоге — требуется проверка администратора'
+            elif quest.reward_type=='pack':
+                pack_name=quest.reward_pack_name
+                if pack_name in PACKS:
+                    card=await award_pack_card(session,user_id,pack_name)
+                    reward_label=f'{pack_name} пак открыт: {card.player_name} · {card.ovr} OVR 📦' if card else f'{pack_name} пак'
+            for admin_id in ADMIN_IDS:
+                try:
+                    await bot.send_message(admin_id,f'🏁 Админ-задание #{quest.id} выполнено первым!\nИгрок: {player.first_name if player else user_id} · ID {user_id}\nЗадание: {html.escape(quest.title)}\nНаграда: {html.escape(reward_label)}')
+                except Exception:
+                    pass
+            try:
+                await bot.send_message(user_id,f'🏆 <b>ЗАДАНИЕ ВЫПОЛНЕНО!</b>\n{html.escape(quest.title)}\n🎁 Награда получена: {html.escape(reward_label)}',parse_mode='HTML')
+            except Exception:
+                pass
+        elif player:
+            for admin_id in ADMIN_IDS:
+                try:
+                    from aiogram.utils.keyboard import InlineKeyboardBuilder
+                    kb=InlineKeyboardBuilder(); kb.button(text='✅ Подтвердить выдачу',callback_data=f'admq:confirm:{quest.id}')
+                    await bot.send_message(admin_id,f'📩 Игрок выполнил админ-задание #{quest.id}.\nИгрок: {player.first_name or "Игрок"} · ID {user_id}\nЗадание: {html.escape(quest.title)}\nНаграда: {html.escape(reward_label)}\nВыдайте приз вручную и подтвердите:',reply_markup=kb.as_markup())
+                except Exception:
+                    pass
+
 async def finish_match(match_id,bot):
     async with Session() as s:
         m=await s.get(Match,match_id)
@@ -390,6 +481,8 @@ async def finish_match(match_id,bot):
                 (m.away_user_id, winner==m.away_user_id, m.away_score),
             ]
             participants=[item for item in participants if item[0]]
+            for uid,won,score in participants:
+                await update_admin_quest_match(s,bot,uid,won,len(m.home_goals or []) if uid==m.home_user_id else len(m.away_goals or []))
             if t and t.status=='open':
                 for uid,won,score in participants:
                     entry=await s.scalar(select(TournamentEntry).where(TournamentEntry.tournament_id==t.id,TournamentEntry.user_id==uid))
