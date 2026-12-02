@@ -13,10 +13,10 @@ from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
-    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress)
+    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress, AdminQuest, AdminQuestProgress)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
-from .worker import run_worker, prepare_match
+from .worker import run_worker, prepare_match, update_admin_quest_match
 from .team_art import render_team_art_image
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
@@ -1304,12 +1304,15 @@ async def main():
             try:
                 u=await active_user(s,c.from_user)
                 oc,card=await open_pack(s,u,name)
+                await update_admin_quest_match(s,c.bot,u.id,False,0,trigger='pack')
                 if now().month==12:
                     ep=await s.get(EventProgress,(u.id,str(now().year)))
                     if ep is None:
                         ep=EventProgress(user_id=u.id,event_key=str(now().year),snowflakes=0,packs_opened=1,opened_days=[],paid_days=[],claimed_achievements=[])
                         s.add(ep)
                     else: ep.packs_opened=int(ep.packs_opened or 0)+1
+                    await s.commit()
+                else:
                     await s.commit()
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             oc_id=oc.id
@@ -3113,13 +3116,13 @@ async def main():
     _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
 
     RESET_SUPERADMIN_ID=1205576607
-    RESET_PRESERVED_TABLES={'cards','pack_configs','tournament_prize_configs','seasons','promo_codes','audit_logs'}
+    RESET_PRESERVED_TABLES={'cards','pack_configs','tournament_prize_configs','seasons','promo_codes','audit_logs','admin_quests'}
 
     async def reset_all_player_progress(session, actor_id):
         # Keep the card catalogue and game/admin configuration; wipe every player,
@@ -3305,7 +3308,23 @@ async def main():
         if not admin(c.from_user.id):
             await c.answer('⛔ Нет доступа',show_alert=True); return
         action=c.data.split(':')
-        if action[1]=='setall':
+        if action[1]=='adminquests':
+            sub=action[2] if len(action)>2 else 'list'
+            if sub=='new':
+                admin_steps[c.from_user.id]={'kind':'adminquest','step':'title','data':{}}
+                await c.message.answer('📋 Введите короткое название задания (до 160 символов). Для отмены — /canceladmin.')
+            elif sub=='list':
+                if admin_steps.get(c.from_user.id,{}).get('kind')=='adminquest': admin_steps.pop(c.from_user.id,None)
+                async with Session() as s:
+                    quests=(await s.scalars(select(AdminQuest).order_by(AdminQuest.id.desc()).limit(30))).all()
+                kb=InlineKeyboardBuilder()
+                kb.button(text='➕ Создать задание',callback_data='adm:adminquests:new')
+                for q in quests:
+                    status={'active':'🟢 активно','pending':'🟡 ожидает выдачи','completed':'🏁 закрыто'}.get(q.status,q.status)
+                    kb.button(text=f'#{q.id} · {q.title[:35]} · {status}',callback_data=f'admq:info:{q.id}')
+                kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer('📋 <b>АДМИН-ЗАДАНИЯ</b>\nСоздавайте задания и отслеживайте выполнение:',parse_mode='HTML',reply_markup=kb.as_markup())
+                if action[1]=='setall':
             if len(action)>2 and action[2]=='menu':
                 kb=InlineKeyboardBuilder()
                 kb.button(text='🪙 Установить монеты всем',callback_data='adm:setall:coins')
@@ -4126,6 +4145,102 @@ async def main():
             await c.message.answer('🛡 ПАНЕЛЬ АДМИНИСТРАТОРА\nВыберите нужный раздел:',reply_markup=admin_keyboard())
         await c.answer()
 
+    @dp.callback_query(F.data.startswith('admq:'))
+    async def admin_quest_callback(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('Нет доступа.',show_alert=True); return
+        parts=c.data.split(':'); action=parts[1] if len(parts)>1 else ''
+        if action=='condition':
+            state=admin_steps.get(c.from_user.id)
+            if not state or state.get('kind')!='adminquest': await c.answer('Создание задания завершено.',show_alert=True); return
+            condition=parts[2]
+            if condition not in ('goals','wins','games','win_streak','packs'): await c.answer('Неизвестное условие.',show_alert=True); return
+            state['data']['condition']=condition; state['step']='target'
+            labels={'goals':'голов','wins':'побед','games':'сыгранных матчей','win_streak':'побед подряд','packs':'открытых паков'}
+            await c.message.answer(f'Введите количество: сколько {labels[condition]} нужно для выполнения?')
+        elif action=='reward':
+            state=admin_steps.get(c.from_user.id)
+            if not state or state.get('kind')!='adminquest': await c.answer('Создание задания завершено.',show_alert=True); return
+            reward=parts[2]
+            if reward not in ('coins','gems','premium','bp_levels','pack','card','other'): await c.answer('Неизвестная награда.',show_alert=True); return
+            state['data']['reward_type']=reward
+            if reward in ('coins','gems','bp_levels'):
+                state['step']='reward_amount'
+                await c.message.answer('Введите количество награды (целое положительное число).')
+            elif reward=='other':
+                state['step']='reward_text'
+                await c.message.answer('Напишите точный текст награды, который увидят игроки.')
+            elif reward=='pack':
+                kb=InlineKeyboardBuilder()
+                for name in PACKS: kb.button(text=f'📦 {name}',callback_data=f'admq:pack:{name}')
+                kb.button(text='❌ Отмена',callback_data='adm:adminquests')
+                kb.adjust(1)
+                await c.message.answer('Выберите пак:',reply_markup=kb.as_markup())
+            elif reward=='card':
+                kb=InlineKeyboardBuilder()
+                kb.button(text='🔎 Выбрать хоккеиста по имени',callback_data='admq:cardname')
+                kb.button(text='🎲 Случайная карточка по редкости',callback_data='admq:cardrarity')
+                kb.button(text='❌ Отмена',callback_data='adm:adminquests')
+                kb.adjust(1)
+                await c.message.answer('Как выбрать карточку?',reply_markup=kb.as_markup())
+            else:
+                await admin_quest_finish_create(c,state)
+        elif action=='pack':
+            state=admin_steps.get(c.from_user.id)
+            if not state or state.get('kind')!='adminquest' or parts[2] not in PACKS: await c.answer('Пак не найден.',show_alert=True); return
+            state['data']['reward_pack_name']=parts[2]
+            await admin_quest_finish_create(c,state)
+        elif action=='cardname':
+            state=admin_steps.get(c.from_user.id)
+            if not state or state.get('kind')!='adminquest': await c.answer('Создание задания завершено.',show_alert=True); return
+            state['step']='reward_card_name'
+            await c.message.answer('Введите имя хоккеиста. ID карточки вводить не нужно — найдём актуальную карточку в каталоге.')
+        elif action=='cardrarity':
+            state=admin_steps.get(c.from_user.id)
+            if not state or state.get('kind')!='adminquest': await c.answer('Создание задания завершено.',show_alert=True); return
+            kb=InlineKeyboardBuilder()
+            for rarity in RARITIES: kb.button(text=rarity,callback_data=f'admq:rarity:{rarity}')
+            kb.adjust(2)
+            await c.message.answer('Выберите редкость случайной карточки:',reply_markup=kb.as_markup())
+        elif action=='rarity':
+            state=admin_steps.get(c.from_user.id)
+            if not state or state.get('kind')!='adminquest': await c.answer('Создание задания завершено.',show_alert=True); return
+            state['data']['reward_rarity']=':'.join(parts[2:]); await admin_quest_finish_create(c,state)
+        elif action=='info':
+            qid=int(parts[2])
+            async with Session() as s:
+                q=await s.get(AdminQuest,qid)
+                if not q: await c.answer('Задание не найдено.',show_alert=True); return
+                player=await s.get(User,q.winner_id) if q.winner_id else None
+            status={'active':'Активно','pending':'Ожидает подтверждения выдачи','completed':'Завершено'}.get(q.status,q.status)
+            await c.message.answer(f'📋 <b>Задание #{q.id}</b>\n{html.escape(q.title)}\n{html.escape(q.description)}\nУсловие: {q.condition} × {q.target}\nНаграда: {html.escape(q.reward_text or q.reward_type)}\nСтатус: {status}\nПобедитель: {player.first_name if player else "—"} · {q.winner_id or "—"}',parse_mode='HTML')
+        elif action=='confirm':
+            qid=int(parts[2])
+            async with Session() as s:
+                q=await s.scalar(select(AdminQuest).where(AdminQuest.id==qid).with_for_update())
+                if not q or q.status!='pending' or not q.winner_id:
+                    await c.answer('Задание уже закрыто или не ожидает выдачи.',show_alert=True); return
+                q.status='completed'; uid=q.winner_id; title=q.title; reward=q.reward_text or 'Награда'
+                await s.commit()
+            try: await c.bot.send_message(uid,f'✅ Администратор подтвердил выдачу награды за задание «{html.escape(title)}».\n🎁 Награда: {html.escape(reward)}',parse_mode='HTML')
+            except Exception: pass
+            await c.message.answer(f'✅ Выдача по заданию #{qid} подтверждена. Игрок уведомлён.')
+        await c.answer()
+
+    async def admin_quest_finish_create(target,state):
+        data=state['data']
+        async with Session() as s:
+            q=AdminQuest(title=data['title'],description=data['description'],condition=data['condition'],
+                target=int(data['target']),reward_type=data['reward_type'],reward_amount=int(data.get('reward_amount',0)),
+                reward_text=data.get('reward_text',''),reward_card_name=data.get('reward_card_name',''),
+                reward_rarity=data.get('reward_rarity',''),reward_pack_name=data.get('reward_pack_name',''),
+                status='active',created_by=target.from_user.id)
+            s.add(q); await s.commit(); await s.refresh(q)
+            qid=q.id
+        admin_steps.pop(target.from_user.id,None)
+        reply_target=getattr(target,'message',None) or target
+        await reply_target.answer(f'✅ Задание #{qid} создано и опубликовано в разделе «Ивенты».',reply_markup=admin_keyboard())
+
     @dp.callback_query(F.data.startswith('admcard:'))
     async def admin_card_picker(c:CallbackQuery):
         if not admin(c.from_user.id):
@@ -4500,6 +4615,50 @@ async def main():
         if not state or not admin(m.from_user.id) or not m.text: return
         kind=state['kind']; step=state['step']
         try:
+            if kind=='adminquest':
+                data=state.setdefault('data',{})
+                if step=='title':
+                    title=' '.join(m.text.strip().split())
+                    if not title or len(title)>160: await m.answer('Название — от 1 до 160 символов.'); return
+                    data['title']=title; state['step']='description'
+                    await m.answer('Введите полный текст задания, который увидят игроки.')
+                elif step=='description':
+                    description=m.text.strip()
+                    if not description or len(description)>1500: await m.answer('Текст задания должен быть от 1 до 1500 символов.'); return
+                    data['description']=description; state['step']='condition'
+                    kb=InlineKeyboardBuilder()
+                    for label,key in [('🎯 Забить голы','goals'),('🏆 Выиграть матчи','wins'),('🏒 Сыграть матчи','games'),('🔥 Победы подряд','win_streak'),('📦 Открыть паки','packs')]:
+                        kb.button(text=label,callback_data=f'admq:condition:{key}')
+                    kb.button(text='❌ Отмена',callback_data='adm:adminquests'); kb.adjust(1)
+                    await m.answer('Выберите условие задания:',reply_markup=kb.as_markup())
+                elif step=='target':
+                    value=int(m.text.strip())
+                    if value<1 or value>100000: await m.answer('Укажите число от 1 до 100000.'); return
+                    data['target']=value; state['step']='reward'
+                    kb=InlineKeyboardBuilder()
+                    for label,key in [('🪙 Монеты','coins'),('💎 Кристаллы','gems'),('🎟 Premium Pass','premium'),('⭐ Уровни Battle Pass','bp_levels'),('📦 Пак','pack'),('🃏 Карточка','card'),('🎁 Другое (текст)','other')]:
+                        kb.button(text=label,callback_data=f'admq:reward:{key}')
+                    kb.adjust(1)
+                    await m.answer('Выберите награду:',reply_markup=kb.as_markup())
+                elif step=='reward_amount':
+                    value=int(m.text.strip()); reward=data['reward_type']
+                    maximum=100000000 if reward=='coins' else (1000000 if reward=='gems' else 100)
+                    if value<1 or value>maximum: await m.answer(f'Введите число от 1 до {maximum:,}.'); return
+                    data['reward_amount']=value
+                    await admin_quest_finish_create(m,state)
+                elif step=='reward_text':
+                    value=m.text.strip()
+                    if not value or len(value)>1000: await m.answer('Текст награды должен быть от 1 до 1000 символов.'); return
+                    data['reward_text']=value
+                    await admin_quest_finish_create(m,state)
+                elif step=='reward_card_name':
+                    name=' '.join(m.text.strip().split())
+                    async with Session() as s:
+                        card=await s.scalar(select(Card).where(Card.active.is_(True),Card.source!='demo',Card.player_name.ilike(f'%{name}%')).order_by(Card.ovr.desc(),Card.id.desc()).limit(1))
+                    if not card: await m.answer('Не нашёл активную карточку с таким именем. Попробуйте другое написание.'); return
+                    data['reward_card_name']=card.player_name
+                    await admin_quest_finish_create(m,state)
+                return
             if kind=='guessphoto_add' and step=='name':
                 player_name=' '.join(m.text.strip().split())
                 if len(player_name)<3 or len(player_name)>120:
@@ -5763,6 +5922,7 @@ async def main():
 
     async def events(message):
         kb=InlineKeyboardBuilder()
+        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
         kb.adjust(1)
@@ -5792,10 +5952,37 @@ async def main():
     async def eventmenu_home(c:CallbackQuery):
         await c.answer()
         kb=InlineKeyboardBuilder()
+        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
         kb.adjust(1)
         await c.message.answer('🎉 <b>ИВЕНТЫ</b>\nВыбери событие:',reply_markup=kb.as_markup(),parse_mode='HTML')
+
+    @dp.callback_query(F.data=='eventmenu:adminquests')
+    async def eventmenu_adminquests(c:CallbackQuery):
+        async with Session() as s:
+            quests=(await s.scalars(select(AdminQuest).where(AdminQuest.status.in_(['active','pending'])).order_by(AdminQuest.id.desc()))).all()
+            lines=['📋 <b>ЗАДАНИЯ ОТ АДМИНИСТРАЦИИ</b>']
+            kb=InlineKeyboardBuilder()
+            for q in quests:
+                if q.status=='pending':
+                    continue
+                p=await s.scalar(select(AdminQuestProgress).where(AdminQuestProgress.quest_id==q.id,AdminQuestProgress.user_id==c.from_user.id))
+                current=int(p.progress if p else 0)
+                reward=(q.reward_text if q.reward_type=='other' else
+                    (f'{q.reward_amount:,} монет 🪙' if q.reward_type=='coins' else
+                    (f'{q.reward_amount:,} кристаллов 💎' if q.reward_type=='gems' else
+                    ('Premium Pass 🎟' if q.reward_type=='premium' else
+                    (f'{q.reward_amount} уровней Battle Pass ⭐' if q.reward_type=='bp_levels' else
+                    (f'{q.reward_pack_name} пак 📦' if q.reward_type=='pack' else
+                    (f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'))))))
+                condition={'goals':'забить голов','wins':'выиграть матчей','games':'сыграть матчей','win_streak':'выиграть подряд','packs':'открыть паков'}.get(q.condition,q.condition)
+                lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Прогресс: <b>{current}/{q.target}</b> ({condition})\n🎁 Награда: <b>{html.escape(reward)}</b>')
+            if len(lines)==1: lines.append('\nПока нет активных заданий. Загляни позже!')
+            kb.button(text='⬅️ К выбору ивентов',callback_data='eventmenu:home'); kb.adjust(1)
+            await s.commit()
+        await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
 
     @dp.callback_query(F.data=='eventmenu:advent')
     async def eventmenu_advent(c:CallbackQuery):
