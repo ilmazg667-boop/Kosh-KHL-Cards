@@ -1312,6 +1312,8 @@ async def main():
                         s.add(ep)
                     else: ep.packs_opened=int(ep.packs_opened or 0)+1
                     await s.commit()
+                else:
+                    await s.commit()
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             oc_id=oc.id
             reveal=pack_reveal_text(card,oc,0)
@@ -5918,6 +5920,7 @@ async def main():
 
     async def events(message):
         kb=InlineKeyboardBuilder()
+        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
