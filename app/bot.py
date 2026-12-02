@@ -3122,7 +3122,7 @@ async def main():
         return kb.as_markup()
 
     RESET_SUPERADMIN_ID=1205576607
-    RESET_PRESERVED_TABLES={'cards','pack_configs','tournament_prize_configs','seasons','promo_codes','audit_logs'}
+    RESET_PRESERVED_TABLES={'cards','pack_configs','tournament_prize_configs','seasons','promo_codes','audit_logs','admin_quests'}
 
     async def reset_all_player_progress(session, actor_id):
         # Keep the card catalogue and game/admin configuration; wipe every player,
@@ -3314,6 +3314,7 @@ async def main():
                 admin_steps[c.from_user.id]={'kind':'adminquest','step':'title','data':{}}
                 await c.message.answer('📋 Введите короткое название задания (до 160 символов). Для отмены — /canceladmin.')
             elif sub=='list':
+                if admin_steps.get(c.from_user.id,{}).get('kind')=='adminquest': admin_steps.pop(c.from_user.id,None)
                 async with Session() as s:
                     quests=(await s.scalars(select(AdminQuest).order_by(AdminQuest.id.desc()).limit(30))).all()
                 kb=InlineKeyboardBuilder()
