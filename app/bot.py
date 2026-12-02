@@ -5969,7 +5969,29 @@ async def main():
                     continue
                 p=await s.scalar(select(AdminQuestProgress).where(AdminQuestProgress.quest_id==q.id,AdminQuestProgress.user_id==c.from_user.id))
                 current=int(p.progress if p else 0)
-                if q.reward_type=='other':
+                leaders=(await s.execute(
+                    select(AdminQuestProgress,User)
+                    .join(User,User.id==AdminQuestProgress.user_id)
+                    .where(AdminQuestProgress.quest_id==q.id,AdminQuestProgress.progress>0)
+                    .order_by(AdminQuestProgress.progress.desc(),AdminQuestProgress.created_at.asc())
+                    .limit(3)
+                )).all()
+                if leaders:
+                    leader_lines=[]
+                    for place,(leader_progress,leader_user) in enumerate(leaders,1):
+                        leader_name=(leader_user.first_name or '').strip()
+                        if leader_user.last_name:
+                            leader_name=(leader_name+' '+leader_user.last_name).strip()
+                        if not leader_name:
+                            leader_name='@'+leader_user.username if leader_user.username else f'Игрок {leader_user.id}'
+                        elif leader_user.username:
+                            leader_name+=' (@'+leader_user.username+')'
+                        medal={1:'🥇',2:'🥈',3:'🥉'}.get(place,f'{place}.')
+                        leader_lines.append(f'{medal} {html.escape(leader_name)} — {leader_progress.progress}/{q.target}')
+                    leaderboard='\\n🏆 <b>Лидеры:</b>\\n'+'\\n'.join(leader_lines)
+                else:
+                    leaderboard='\\n🏆 <b>Лидеры:</b> пока никто не начал'
+
                     reward=q.reward_text
                 elif q.reward_type=='coins':
                     reward=f'{q.reward_amount:,} монет 🪙'
@@ -5984,7 +6006,7 @@ async def main():
                 else:
                     reward=f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'
                 condition={'goals':'забить голов','wins':'выиграть матчей','games':'сыграть матчей','win_streak':'выиграть подряд','packs':'открыть паков'}.get(q.condition,q.condition)
-                lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Прогресс: <b>{current}/{q.target}</b> ({condition})\n🎁 Награда: <b>{html.escape(reward)}</b>')
+                lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Ваш прогресс: <b>{current}/{q.target}</b> ({condition})\n🎁 Награда: <b>{html.escape(reward)}</b>')
             if len(lines)==1: lines.append('\nПока нет активных заданий. Загляни позже!')
             kb.button(text='⬅️ К выбору ивентов',callback_data='eventmenu:home'); kb.adjust(1)
             await s.commit()
