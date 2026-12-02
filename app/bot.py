@@ -5981,13 +5981,13 @@ async def main():
                 my_progress={p.quest_id:int(p.progress or 0) for p in my_progress_rows}
 
                 # Rank the top three players per quest in SQL, avoiding N+1 queries.
-                ranked=s.query(
+                ranked=select(
                     AdminQuestProgress.id.label('progress_id'),
                     func.row_number().over(
                         partition_by=AdminQuestProgress.quest_id,
                         order_by=(AdminQuestProgress.progress.desc(),AdminQuestProgress.created_at.asc())
                     ).label('rank')
-                ).filter(
+                ).where(
                     AdminQuestProgress.quest_id.in_(quest_ids),
                     AdminQuestProgress.progress>0
                 ).subquery()
