@@ -5960,22 +5960,51 @@ async def main():
 
     @dp.callback_query(F.data=='eventmenu:adminquests')
     async def eventmenu_adminquests(c:CallbackQuery):
+        await c.answer()
         async with Session() as s:
-            quests=(await s.scalars(select(AdminQuest).where(AdminQuest.status.in_(['active','pending'])).order_by(AdminQuest.id.desc()))).all()
+            quests=(await s.scalars(
+                select(AdminQuest)
+                .where(AdminQuest.status=='active')
+                .order_by(AdminQuest.id.desc())
+            )).all()
             lines=['📋 <b>ЗАДАНИЯ ОТ АДМИНИСТРАЦИИ</b>']
             kb=InlineKeyboardBuilder()
-            for q in quests:
-                if q.status=='pending':
-                    continue
-                p=await s.scalar(select(AdminQuestProgress).where(AdminQuestProgress.quest_id==q.id,AdminQuestProgress.user_id==c.from_user.id))
-                current=int(p.progress if p else 0)
-                leaders=(await s.execute(
-                    select(AdminQuestProgress,User)
-                    .join(User,User.id==AdminQuestProgress.user_id)
-                    .where(AdminQuestProgress.quest_id==q.id,AdminQuestProgress.progress>0)
-                    .order_by(AdminQuestProgress.progress.desc(),AdminQuestProgress.created_at.asc())
-                    .limit(3)
+            if quests:
+                quest_ids=[q.id for q in quests]
+                # Fetch this player's progress for all quests in one query.
+                my_progress_rows=(await s.scalars(
+                    select(AdminQuestProgress).where(
+                        AdminQuestProgress.quest_id.in_(quest_ids),
+                        AdminQuestProgress.user_id==c.from_user.id
+                    )
                 )).all()
+                my_progress={p.quest_id:int(p.progress or 0) for p in my_progress_rows}
+
+                # Rank the top three players per quest in SQL, avoiding N+1 queries.
+                ranked=s.query(
+                    AdminQuestProgress.id.label('progress_id'),
+                    func.row_number().over(
+                        partition_by=AdminQuestProgress.quest_id,
+                        order_by=(AdminQuestProgress.progress.desc(),AdminQuestProgress.created_at.asc())
+                    ).label('rank')
+                ).filter(
+                    AdminQuestProgress.quest_id.in_(quest_ids),
+                    AdminQuestProgress.progress>0
+                ).subquery()
+                leader_rows=(await s.execute(
+                    select(AdminQuestProgress,User)
+                    .join(ranked,ranked.c.progress_id==AdminQuestProgress.id)
+                    .join(User,User.id==AdminQuestProgress.user_id)
+                    .where(ranked.c.rank<=3)
+                    .order_by(AdminQuestProgress.quest_id,ranked.c.rank)
+                )).all()
+                leaders_by_quest={}
+                for progress,user in leader_rows:
+                    leaders_by_quest.setdefault(progress.quest_id,[]).append((progress,user))
+
+            for q in quests:
+                current=my_progress.get(q.id,0)
+                leaders=leaders_by_quest.get(q.id,[])
                 if leaders:
                     leader_lines=[]
                     for place,(leader_progress,leader_user) in enumerate(leaders,1):
@@ -5988,9 +6017,9 @@ async def main():
                             leader_name+=' (@'+leader_user.username+')'
                         medal={1:'🥇',2:'🥈',3:'🥉'}.get(place,f'{place}.')
                         leader_lines.append(f'{medal} {html.escape(leader_name)} — {leader_progress.progress}/{q.target}')
-                    leaderboard='\n🏆 <b>Лидеры:</b>\n'+'\n'.join(leader_lines)
+                    leaderboard='\\n🏆 <b>Лидеры:</b>\\n'+'\\n'.join(leader_lines)
                 else:
-                    leaderboard='\n🏆 <b>Лидеры:</b> пока никто не начал'
+                    leaderboard='\\n🏆 <b>Лидеры:</b> пока никто не начал'
 
                 if q.reward_type=='other':
                     reward=q.reward_text
@@ -6007,12 +6036,12 @@ async def main():
                 else:
                     reward=f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'
                 condition={'goals':'забить голов','wins':'выиграть матчей','games':'сыграть матчей','win_streak':'выиграть подряд','packs':'открыть паков'}.get(q.condition,q.condition)
-                lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Ваш прогресс: <b>{current}/{q.target}</b> ({condition}){leaderboard}\n🎁 Награда: <b>{html.escape(reward)}</b>')
-            if len(lines)==1: lines.append('\nПока нет активных заданий. Загляни позже!')
-            kb.button(text='⬅️ К выбору ивентов',callback_data='eventmenu:home'); kb.adjust(1)
-            await s.commit()
-        await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
-        await c.answer()
+                lines.append(f'\\n<b>#{q.id} {html.escape(q.title)}</b>\\n{html.escape(q.description)}\\n📈 Ваш прогресс: <b>{current}/{q.target}</b> ({condition}){leaderboard}\\n🎁 Награда: <b>{html.escape(reward)}</b>')
+            if len(lines)==1:
+                lines.append('\\nПока нет активных заданий. Загляни позже!')
+            kb.button(text='⬅️ К выбору ивентов',callback_data='eventmenu:home')
+            kb.adjust(1)
+        await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data=='eventmenu:advent')
     async def eventmenu_advent(c:CallbackQuery):
