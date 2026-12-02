@@ -5988,23 +5988,23 @@ async def main():
                             leader_name+=' (@'+leader_user.username+')'
                         medal={1:'🥇',2:'🥈',3:'🥉'}.get(place,f'{place}.')
                         leader_lines.append(f'{medal} {html.escape(leader_name)} — {leader_progress.progress}/{q.target}')
-                    leaderboard='\\n🏆 <b>Лидеры:</b>\\n'+'\\n'.join(leader_lines)
+                    leaderboard='\n🏆 <b>Лидеры:</b>\n'+'\n'.join(leader_lines)
                 else:
-                    leaderboard='\\n🏆 <b>Лидеры:</b> пока никто не начал'
+                    leaderboard='\n🏆 <b>Лидеры:</b> пока никто не начал'
 
-                    reward=q.reward_text
+                reward=q.reward_text
                 elif q.reward_type=='coins':
-                    reward=f'{q.reward_amount:,} монет 🪙'
+                reward=f'{q.reward_amount:,} монет 🪙'
                 elif q.reward_type=='gems':
-                    reward=f'{q.reward_amount:,} кристаллов 💎'
+                reward=f'{q.reward_amount:,} кристаллов 💎'
                 elif q.reward_type=='premium':
-                    reward='Premium Pass 🎟'
+                reward='Premium Pass 🎟'
                 elif q.reward_type=='bp_levels':
-                    reward=f'{q.reward_amount} уровней Battle Pass ⭐'
+                reward=f'{q.reward_amount} уровней Battle Pass ⭐'
                 elif q.reward_type=='pack':
-                    reward=f'{q.reward_pack_name} пак 📦'
+                reward=f'{q.reward_pack_name} пак 📦'
                 else:
-                    reward=f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'
+                reward=f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'
                 condition={'goals':'забить голов','wins':'выиграть матчей','games':'сыграть матчей','win_streak':'выиграть подряд','packs':'открыть паков'}.get(q.condition,q.condition)
                 lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Ваш прогресс: <b>{current}/{q.target}</b> ({condition})\n🎁 Награда: <b>{html.escape(reward)}</b>')
             if len(lines)==1: lines.append('\nПока нет активных заданий. Загляни позже!')
