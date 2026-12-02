@@ -6017,9 +6017,9 @@ async def main():
                             leader_name+=' (@'+leader_user.username+')'
                         medal={1:'🥇',2:'🥈',3:'🥉'}.get(place,f'{place}.')
                         leader_lines.append(f'{medal} {html.escape(leader_name)} — {leader_progress.progress}/{q.target}')
-                    leaderboard='\\n🏆 <b>Лидеры:</b>\\n'+'\\n'.join(leader_lines)
+                    leaderboard='\n🏆 <b>Лидеры:</b>\n'+'\n'.join(leader_lines)
                 else:
-                    leaderboard='\\n🏆 <b>Лидеры:</b> пока никто не начал'
+                    leaderboard='\n🏆 <b>Лидеры:</b> пока никто не начал'
 
                 if q.reward_type=='other':
                     reward=q.reward_text
@@ -6036,12 +6036,12 @@ async def main():
                 else:
                     reward=f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'
                 condition={'goals':'забить голов','wins':'выиграть матчей','games':'сыграть матчей','win_streak':'выиграть подряд','packs':'открыть паков'}.get(q.condition,q.condition)
-                lines.append(f'\\n<b>#{q.id} {html.escape(q.title)}</b>\\n{html.escape(q.description)}\\n📈 Ваш прогресс: <b>{current}/{q.target}</b> ({condition}){leaderboard}\\n🎁 Награда: <b>{html.escape(reward)}</b>')
+                lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Ваш прогресс: <b>{current}/{q.target}</b> ({condition}){leaderboard}\n🎁 Награда: <b>{html.escape(reward)}</b>')
             if len(lines)==1:
-                lines.append('\\nПока нет активных заданий. Загляни позже!')
+                lines.append('\nПока нет активных заданий. Загляни позже!')
             kb.button(text='⬅️ К выбору ивентов',callback_data='eventmenu:home')
             kb.adjust(1)
-        await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data=='eventmenu:advent')
     async def eventmenu_advent(c:CallbackQuery):
