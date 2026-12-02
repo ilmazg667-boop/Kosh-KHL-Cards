@@ -5923,8 +5923,6 @@ async def main():
     async def events(message):
         kb=InlineKeyboardBuilder()
         kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
-        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
-        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
         kb.adjust(1)
@@ -5954,6 +5952,7 @@ async def main():
     async def eventmenu_home(c:CallbackQuery):
         await c.answer()
         kb=InlineKeyboardBuilder()
+        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
         kb.adjust(1)
