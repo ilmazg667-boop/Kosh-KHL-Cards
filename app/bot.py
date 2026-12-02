@@ -5969,13 +5969,20 @@ async def main():
                     continue
                 p=await s.scalar(select(AdminQuestProgress).where(AdminQuestProgress.quest_id==q.id,AdminQuestProgress.user_id==c.from_user.id))
                 current=int(p.progress if p else 0)
-                reward=(q.reward_text if q.reward_type=='other' else
-                    (f'{q.reward_amount:,} монет 🪙' if q.reward_type=='coins' else
-                    (f'{q.reward_amount:,} кристаллов 💎' if q.reward_type=='gems' else
-                    ('Premium Pass 🎟' if q.reward_type=='premium' else
-                    (f'{q.reward_amount} уровней Battle Pass ⭐' if q.reward_type=='bp_levels' else
-                    (f'{q.reward_pack_name} пак 📦' if q.reward_type=='pack' else
-                    (f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'))))))
+                if q.reward_type=='other':
+                    reward=q.reward_text
+                elif q.reward_type=='coins':
+                    reward=f'{q.reward_amount:,} монет 🪙'
+                elif q.reward_type=='gems':
+                    reward=f'{q.reward_amount:,} кристаллов 💎'
+                elif q.reward_type=='premium':
+                    reward='Premium Pass 🎟'
+                elif q.reward_type=='bp_levels':
+                    reward=f'{q.reward_amount} уровней Battle Pass ⭐'
+                elif q.reward_type=='pack':
+                    reward=f'{q.reward_pack_name} пак 📦'
+                else:
+                    reward=f'Карточка: {q.reward_card_name or q.reward_rarity} 🃏'
                 condition={'goals':'забить голов','wins':'выиграть матчей','games':'сыграть матчей','win_streak':'выиграть подряд','packs':'открыть паков'}.get(q.condition,q.condition)
                 lines.append(f'\n<b>#{q.id} {html.escape(q.title)}</b>\n{html.escape(q.description)}\n📈 Прогресс: <b>{current}/{q.target}</b> ({condition})\n🎁 Награда: <b>{html.escape(reward)}</b>')
             if len(lines)==1: lines.append('\nПока нет активных заданий. Загляни позже!')
