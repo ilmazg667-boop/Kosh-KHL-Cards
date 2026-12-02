@@ -4205,7 +4205,13 @@ async def main():
         elif action=='rarity':
             state=admin_steps.get(c.from_user.id)
             if not state or state.get('kind')!='adminquest': await c.answer('Создание задания завершено.',show_alert=True); return
-            state['data']['reward_rarity']=':'.join(parts[2:]); await admin_quest_finish_create(c,state)
+            rarity=':'.join(parts[2:])
+            async with Session() as s:
+                available=await s.scalar(select(Card.id).where(Card.active.is_(True),Card.source!='demo',Card.rarity==rarity).limit(1))
+            if not available:
+                await c.answer('Карточек этой редкости сейчас нет в каталоге.',show_alert=True); return
+            state['data']['reward_rarity']=rarity
+            await admin_quest_finish_create(c,state)
         elif action=='info':
             qid=int(parts[2])
             async with Session() as s:
