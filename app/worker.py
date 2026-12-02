@@ -52,12 +52,16 @@ async def choose_ai_roster(session,desired_power,league='КХЛ'):
         'Нефтехимик','Салават Юлаев','Северсталь','Сибирь','СКА',
         'Спартак','Торпедо','Трактор','ЦСКА','Шанхай Дрэгонс','Сочи'
     ]
-    clubs=sorted(set(by_club).union(fallback_clubs))
-    club=random.choice(clubs)
+    # Select only a club that has all six positions, so an AI lineup
+    # never mixes players from (for example) Lokomotiv and CSKA.
+    positions=('LW','C','RW','LD','RD','G')
+    complete_clubs=[club for club,players in by_club.items()
+                    if all(players.get(pos) for pos in positions)]
+    club=random.choice(complete_clubs) if complete_clubs else random.choice(fallback_clubs)
     target=max(low,min(high,int(desired_power)+random.randint(-3,3)))
     roster=[]
-    for index,pos in enumerate(('LW','C','RW','LD','RD','G')):
-        options=by_club.get(club,{}).get(pos) or by_position[pos]
+    for index,pos in enumerate(positions):
+        options=by_club.get(club,{}).get(pos,[])
         source=random.choice(options) if options else None
         name=source.player_name if source else f'{club} · {pos}'
         rating=max(low,min(high,target+random.randint(-3,3)))
@@ -109,11 +113,18 @@ async def send(bot, chat_id, text, parse_mode=None):
 async def prepare_match(match_id,bot=None):
     logger.info('Preparing match #%s', match_id)
     async with Session() as s:
-        m=await s.get(Match,match_id)
+        # Claim the queued match atomically. The bot callback and the worker
+        # can observe the same queued match at nearly the same time; without
+        # this claim both would generate and send two different lineups.
+        m=await s.scalar(select(Match).where(Match.id==match_id)
+                         .with_for_update().execution_options(populate_existing=True))
         if not m or m.status not in ('queued','running'):
-            logger.warning('Match #%s skipped: missing or status=%s', match_id, m.status if m else 'missing')
+            logger.info('Match #%s preparation skipped: status=%s', match_id, m.status if m else 'missing')
             return
         if m.status=='running' and m.events: return
+        if m.status=='queued':
+            m.status='preparing'
+            await s.commit()
         if m.mode in ('pvp','ranked','clan') and not m.away_user_id:
             m.status='searching'; await s.commit(); return
         home=await current_lineup(s,m.home_user_id)
