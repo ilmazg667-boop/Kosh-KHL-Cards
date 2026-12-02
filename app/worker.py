@@ -295,7 +295,7 @@ async def progress_referral_match(session, invitee_id):
     return {'inviter_id':inviter.id,'invitee_id':invitee.id,'pack_card':inviter_card.player_name,'new_cards':[card.player_name for card in newcomer_cards]}
 
 
-async def update_admin_quest_match(session, bot, user_id, won, goals):
+async def update_admin_quest_match(session, bot, user_id, won, goals, trigger='match'):
     """Advance active admin quests and atomically reserve the first finisher."""
     quests=(await session.scalars(select(AdminQuest).where(AdminQuest.status=='active').order_by(AdminQuest.id).with_for_update())).all()
     for quest in quests:
@@ -305,13 +305,15 @@ async def update_admin_quest_match(session, bot, user_id, won, goals):
         if not progress:
             progress=AdminQuestProgress(quest_id=quest.id,user_id=user_id,progress=0,win_streak=0)
             session.add(progress); await session.flush()
-        if quest.condition=='games':
+        if quest.condition=='packs' and trigger=='pack':
             progress.progress+=1
-        elif quest.condition=='wins':
+        elif quest.condition=='games' and trigger=='match':
+            progress.progress+=1
+        elif quest.condition=='wins' and trigger=='match':
             if won: progress.progress+=1
-        elif quest.condition=='goals':
+        elif quest.condition=='goals' and trigger=='match':
             progress.progress+=max(0,int(goals or 0))
-        elif quest.condition=='win_streak':
+        elif quest.condition=='win_streak' and trigger=='match':
             progress.win_streak=(progress.win_streak+1) if won else 0
             progress.progress=max(progress.progress,progress.win_streak)
         else:
