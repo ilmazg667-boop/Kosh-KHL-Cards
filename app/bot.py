@@ -3324,7 +3324,7 @@ async def main():
                     kb.button(text=f'#{q.id} · {q.title[:35]} · {status}',callback_data=f'admq:info:{q.id}')
                 kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('📋 <b>АДМИН-ЗАДАНИЯ</b>\nСоздавайте задания и отслеживайте выполнение:',parse_mode='HTML',reply_markup=kb.as_markup())
-                if action[1]=='setall':
+        if action[1]=='setall':
             if len(action)>2 and action[2]=='menu':
                 kb=InlineKeyboardBuilder()
                 kb.button(text='🪙 Установить монеты всем',callback_data='adm:setall:coins')
