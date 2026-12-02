@@ -16,7 +16,7 @@ from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Au
     QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress, AdminQuest, AdminQuestProgress)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
-from .worker import run_worker, prepare_match
+from .worker import run_worker, prepare_match, update_admin_quest_match
 from .team_art import render_team_art_image
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
@@ -1304,6 +1304,7 @@ async def main():
             try:
                 u=await active_user(s,c.from_user)
                 oc,card=await open_pack(s,u,name)
+                await update_admin_quest_match(s,c.bot,u.id,False,0,trigger='pack')
                 if now().month==12:
                     ep=await s.get(EventProgress,(u.id,str(now().year)))
                     if ep is None:
@@ -5917,6 +5918,7 @@ async def main():
 
     async def events(message):
         kb=InlineKeyboardBuilder()
+        kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='📋 Задания от администрации',callback_data='eventmenu:adminquests')
         kb.button(text='🎄 Адвент-календарь · 1–31 декабря',callback_data='eventmenu:advent')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
