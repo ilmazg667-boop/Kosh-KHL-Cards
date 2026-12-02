@@ -292,6 +292,35 @@ class PackConfig(Base):
     odds: Mapped[list] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
+class AdminQuest(Base):
+    __tablename__ = 'admin_quests'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(160), default='')
+    description: Mapped[str] = mapped_column(Text, default='')
+    condition: Mapped[str] = mapped_column(String(30), default='goals')
+    target: Mapped[int] = mapped_column(Integer, default=1)
+    reward_type: Mapped[str] = mapped_column(String(30), default='coins')
+    reward_amount: Mapped[int] = mapped_column(Integer, default=0)
+    reward_text: Mapped[str] = mapped_column(Text, default='')
+    reward_card_name: Mapped[str] = mapped_column(String(100), default='')
+    reward_rarity: Mapped[str] = mapped_column(String(30), default='')
+    reward_pack_name: Mapped[str] = mapped_column(String(40), default='')
+    status: Mapped[str] = mapped_column(String(20), default='active', index=True)
+    winner_id: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
+    created_by: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class AdminQuestProgress(Base):
+    __tablename__ = 'admin_quest_progress'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quest_id: Mapped[int] = mapped_column(ForeignKey('admin_quests.id'), index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    win_streak: Mapped[int] = mapped_column(Integer, default=0)
+    completed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint('quest_id','user_id'),)
+
 class ClanInvite(Base):
     __tablename__ = 'clan_invites'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
