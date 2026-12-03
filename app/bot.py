@@ -3616,6 +3616,50 @@ async def main():
             enabled=bool(setting and setting.setting_value=='1')
         await m.answer('Загадок: '+str(total)+'\nАктивных: '+str(active)+'\nРежим: '+('включён' if enabled else 'выключен'))
 
+    @dp.message(Command('adminfinish'))
+    async def admin_finish_match(m:Message):
+        if not m.from_user or not admin(m.from_user.id):
+            return
+        parts=(m.text or '').split()
+        if len(parts)!=2 or not parts[1].isdigit():
+            await m.answer('Использование: <code>/adminfinish НОМЕР_МАТЧА</code>\\nМатч будет закрыт без наград, изменения рейтинга и статистики. Ставки вернутся игрокам.',parse_mode='HTML')
+            return
+        match_id=int(parts[1])
+        async with Session() as s:
+            match=await s.scalar(select(Match).where(Match.id==match_id).with_for_update())
+            if not match:
+                await m.answer(f'Матч #{match_id} не найден.')
+                return
+            if match.status not in ('challenge','queued','preparing','running'):
+                await m.answer(f'Матч #{match_id} нельзя завершить этой командой: статус «{match.status}».')
+                return
+            home=await s.get(User,match.home_user_id)
+            away=await s.get(User,match.away_user_id) if match.away_user_id else None
+            refunded=0
+            if match.bet and home:
+                home.coins+=int(match.bet)
+                refunded+=int(match.bet)
+                if match.status!='challenge' and away:
+                    away.coins+=int(match.bet)
+                    refunded+=int(match.bet)
+            match.status='cancelled'
+            match.rating_change=0
+            match.finished_at=now()
+            match.result_sent=True
+            await s.commit()
+            home_id=match.home_user_id
+            away_id=match.away_user_id
+            mode=match.mode
+        note=f'Матч #{match_id} закрыт администрацией без результата. Награды и изменение рейтинга не начислялись. Возврат ставки: {int(match.bet or 0)} монет каждому участвовавшему игроку.' if match.bet and mode in ('pvp','ranked') else f'Матч #{match_id} закрыт администрацией без результата. Награды и изменение рейтинга не начислялись.'
+        for uid in dict.fromkeys((home_id,away_id)):
+            if not uid:
+                continue
+            try:
+                await m.bot.send_message(uid,'🛑 '+note)
+            except Exception:
+                pass
+        await m.answer(f'✅ Матч #{match_id} закрыт без наград и изменения рейтинга. Возвращено монет: {refunded}.')
+
     @dp.message(Command('admin'))
     async def admin_help(m):
         if not admin(m.from_user.id):
