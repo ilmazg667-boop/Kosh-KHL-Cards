@@ -3056,11 +3056,12 @@ async def main():
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
             stats=await achievement_stats(s,u)
-            lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━','Выберите категорию. Каждое достижение открывается на отдельной странице.']
+            total_done=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4])
+            lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━']
+            lines.extend(description for title,description in ACHIEVEMENT_GROUPS.values())
+            lines.append(f'\n✅ Выполнено достижений: <b>{total_done} из {len(ACHIEVEMENTS)}</b>')
             kb=InlineKeyboardBuilder()
-            total_done=0
             for group,(title,description) in ACHIEVEMENT_GROUPS.items():
-                lines.append(f'\n{title}\n{description}')
                 kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
             kb.adjust(2)
             await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
@@ -3075,6 +3076,18 @@ async def main():
             try: u=await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             stats=await achievement_stats(s,u)
+            if mode=='categories':
+                total_done=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4])
+                lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━']
+                lines.extend(description for title,description in ACHIEVEMENT_GROUPS.values())
+                lines.append(f'\n✅ Выполнено достижений: <b>{total_done} из {len(ACHIEVEMENTS)}</b>')
+                kb=InlineKeyboardBuilder()
+                for group,(title,description) in ACHIEVEMENT_GROUPS.items():
+                    kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
+                kb.adjust(2)
+                await c.message.edit_text('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.answer()
+                return
             if mode=='cat':
                 if value not in ACHIEVEMENT_GROUPS:
                     await c.answer('Категория не найдена.',show_alert=True); return
@@ -3107,9 +3120,14 @@ async def main():
                 if index>0: nav.append(InlineKeyboardButton(text='⬅️ Предыдущее',callback_data=f'achievementnav:page:{items[index-1][0]}'))
                 if index<len(items)-1: nav.append(InlineKeyboardButton(text='Следующее ➡️',callback_data=f'achievementnav:page:{items[index+1][0]}'))
                 if nav: kb.row(*nav)
-                kb.button(text='📂 К категориям',callback_data='player:achievements')
+                kb.button(text='📂 К категориям',callback_data='achievementnav:categories')
                 kb.adjust(1)
-                await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+                try:
+                    await c.message.edit_text('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+                except Exception as edit_error:
+                    print(f'Не удалось обновить страницу достижения: {edit_error}')
+                    await c.answer('Не удалось обновить страницу. Попробуйте ещё раз.',show_alert=True)
+                    return
             else:
                 await c.answer('Неизвестный раздел.',show_alert=True); return
         await c.answer()
