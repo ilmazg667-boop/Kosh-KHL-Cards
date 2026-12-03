@@ -43,6 +43,50 @@ def keyboard():
     kb.adjust(2,2,2,2,2,2,2,2,2,1)
     return kb.as_markup()
 MOSCOW=ZoneInfo('Europe/Moscow')
+
+async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
+    """Update the visible 30-second PvP search countdown until pairing or bot offer."""
+    try:
+        for remaining in range(30,0,-1):
+            async with Session() as s:
+                queue=await s.get(MatchQueue,user_id)
+                if not queue:
+                    match=await s.scalar(select(Match).where(
+                        or_(Match.home_user_id==user_id,Match.away_user_id==user_id),
+                        Match.status.in_(['queued','preparing','running'])
+                    ).order_by(Match.id.desc()))
+                    text=(f'✅ Соперник найден! Матч #{match.id} готовится к началу.' if match
+                          else '❌ Поиск соперника отменён.')
+                    try: await bot.edit_message_text(text,chat_id=chat_id,message_id=message_id)
+                    except Exception: pass
+                    return
+                if queue.bot_offer_sent:
+                    return
+            try:
+                await bot.edit_message_text(
+                    f'🔎 Ищем соперника из вашей лиги…\\n⏳ До предложения сыграть с ботом: <b>{remaining}</b> сек.',
+                    chat_id=chat_id,message_id=message_id,parse_mode='HTML'
+                )
+            except Exception:
+                pass
+            await asyncio.sleep(1)
+        try:
+            await bot.edit_message_text(
+                '🔎 Время поиска истекло: <b>0 секунд</b>. Сейчас появится предложение сыграть с ботом…',
+                chat_id=chat_id,message_id=message_id,parse_mode='HTML'
+            )
+        except Exception:
+            pass
+        # The worker sends the actual bot-play button after marking bot_offer_sent.
+        for _ in range(12):
+            async with Session() as s:
+                queue=await s.get(MatchQueue,user_id)
+                if not queue or queue.bot_offer_sent:
+                    return
+            await asyncio.sleep(1)
+    except Exception:
+        import logging
+        logging.getLogger('kosh.bot').exception('Matchmaking countdown failed for user=%s',user_id)
 def format_msk(value, naive_is_utc=True):
     if not value: return '—'
     if value.tzinfo is None:
@@ -1611,11 +1655,11 @@ async def main():
                 else:
                     kb=InlineKeyboardBuilder()
                     kb.button(text='❌ Отменить поиск',callback_data=f'match_cancel:{u.id}')
-                    await c.message.answer(
-                        '🔎 Поиск соперника запущен! Ищем игрока из вашей лиги. '
-                        'Если за 30 секунд соперник не найдётся, появится кнопка игры с ботом.',
-                        reply_markup=kb.as_markup()
+                    search_message=await c.message.answer(
+                        '🔎 Поиск соперника запущен! Ищем игрока из вашей лиги…\\n⏳ До предложения сыграть с ботом: <b>30</b> сек.',
+                        reply_markup=kb.as_markup(),parse_mode='HTML'
                     )
+                    asyncio.create_task(show_matchmaking_countdown(c.bot,search_message.chat.id,search_message.message_id,u.id))
         except ValueError as e:
             await c.message.answer(f'⚠️ {e}')
 
@@ -1633,7 +1677,8 @@ async def main():
         async with Session() as s:
             try:
                 u=await active_user(s,m.from_user); match=await start_pvp_queue(s,u,False)
-                await m.answer(f'🔎 Поиск соперника запущен. Номер матча появится только после подбора игрока или бота. Когда соперник найдётся, матч начнётся автоматически. /match')
+                search_message=await m.answer('🔎 Поиск соперника запущен…\\n⏳ До предложения сыграть с ботом: <b>30</b> сек.',parse_mode='HTML')
+                asyncio.create_task(show_matchmaking_countdown(m.bot,search_message.chat.id,search_message.message_id,u.id))
             except ValueError as e: await m.answer(str(e))
 
     @dp.message(Command('ranked'))
@@ -1641,7 +1686,8 @@ async def main():
         async with Session() as s:
             try:
                 u=await active_user(s,m.from_user); match=await start_pvp_queue(s,u,True)
-                await m.answer(f'🏆 Поиск рейтингового соперника запущен. Лига: {league_for_rating(u.rating)} · рейтинг {u.rating}. Номер матча появится после подбора соперника.')
+                search_message=await m.answer(f'🏆 Поиск рейтингового соперника запущен. Лига: {league_for_rating(u.rating)} · рейтинг {u.rating}.\\n⏳ До предложения сыграть с ботом: <b>30</b> сек.',parse_mode='HTML')
+                asyncio.create_task(show_matchmaking_countdown(m.bot,search_message.chat.id,search_message.message_id,u.id))
             except ValueError as e: await m.answer(str(e))
 
     @dp.message(Command('challenge'))
