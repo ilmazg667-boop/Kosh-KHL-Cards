@@ -1472,12 +1472,10 @@ async def main():
         # Legacy ranked button now redirects to the unified regular match queue.
     @dp.callback_query(F.data=='ranked_start')
     async def ranked_queue_from_menu(c:CallbackQuery):
-        await c.answer('Теперь все обычные матчи учитываются в рейтинге и турнире.')
         await queue_from_menu(c)
 
     @dp.callback_query(F.data.startswith('pve:'))
     async def legacy_pve_redirect(c:CallbackQuery):
-        await c.answer('PvE-режим убран. Запускается обычный матч с рейтингом и турниром.')
         await queue_from_menu(c)
 
     @dp.message(Command('pvp'))
