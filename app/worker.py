@@ -242,18 +242,46 @@ async def prepare_match(match_id,bot=None):
                 else:
                     prepared_lineups.append(result)
 
-            for chat_id in recipients:
-                for artwork,caption,team_name in prepared_lineups:
+            # Upload each rendered lineup image to Telegram only once. Telegram file_id
+            # can be reused for the opponent, avoiding a second full image upload.
+            uploaded_file_ids=[]
+            if recipients and prepared_lineups:
+                first_chat=recipients[0]
+
+                async def upload_first(artwork,caption,team_name):
                     try:
-                        await bot.send_photo(
-                            chat_id,
+                        message=await bot.send_photo(
+                            first_chat,
                             BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),
                             caption=caption,
                             parse_mode='HTML'
                         )
-                        logger.info('Match #%s combined lineup photo+text sent recipient=%s team=%s',m.id,chat_id,team_name)
+                        file_id=message.photo[-1].file_id if message.photo else None
+                        logger.info('Match #%s lineup uploaded recipient=%s team=%s',m.id,first_chat,team_name)
+                        return file_id
                     except Exception:
-                        logger.exception('Could not send combined match lineup: match=%s recipient=%s team=%s',m.id,chat_id,team_name)
+                        logger.exception('Could not upload match lineup: match=%s recipient=%s team=%s',m.id,first_chat,team_name)
+                        return None
+
+                uploaded_file_ids=await asyncio.gather(*(
+                    upload_first(artwork,caption,team_name)
+                    for artwork,caption,team_name in prepared_lineups
+                ))
+
+                async def send_reused(chat_id,item,file_id):
+                    artwork,caption,team_name=item
+                    try:
+                        photo=file_id or BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png')
+                        await bot.send_photo(chat_id,photo,caption=caption,parse_mode='HTML')
+                        logger.info('Match #%s lineup sent recipient=%s team=%s reused_file_id=%s',m.id,chat_id,team_name,bool(file_id))
+                    except Exception:
+                        logger.exception('Could not send match lineup: match=%s recipient=%s team=%s',m.id,chat_id,team_name)
+
+                for chat_id in recipients[1:]:
+                    await asyncio.gather(*(
+                        send_reused(chat_id,item,file_id)
+                        for item,file_id in zip(prepared_lineups,uploaded_file_ids)
+                    ))
         else:
             for chat_id in recipients:
                 for roster,chem_value,power_value,team_name,label in lineups:
