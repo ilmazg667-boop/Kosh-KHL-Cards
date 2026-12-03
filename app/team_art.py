@@ -1,4 +1,5 @@
 from io import BytesIO
+from functools import lru_cache
 from PIL import Image, ImageDraw, ImageFont
 
 WIDTH, HEIGHT = 1280, 1000
@@ -11,6 +12,7 @@ WHITE = (235, 246, 242)
 MUTED = (148, 183, 183)
 
 
+@lru_cache(maxsize=64)
 def _font(size, bold=False):
     path = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf' if bold else '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
     try:
@@ -32,6 +34,12 @@ def _fit(draw, text, max_width, start, bold=False):
 def render_team_art_image(rows, strength, chemistry, team_name='Моя команда', placeholder_image_bytes=None):
     image = Image.new('RGB', (WIDTH, HEIGHT), BG)
     draw = ImageDraw.Draw(image)
+    placeholder = None
+    if placeholder_image_bytes:
+        try:
+            placeholder = Image.open(BytesIO(placeholder_image_bytes)).convert('RGB')
+        except Exception:
+            placeholder = None
 
     # Left information panel replaces the coach card.
     draw.rectangle((0, 0, WIDTH - 1, HEIGHT - 1), fill=BG)
@@ -116,13 +124,13 @@ def render_team_art_image(rows, strength, chemistry, team_name='Моя кома�
                     draw.rounded_rectangle((x1 + 4, y1 + 4, x2 - 4, y2 - 4), radius=12, outline=ACCENT, width=3)
                 except Exception:
                     image_data = None
-            if not image_data and placeholder_image_bytes:
+            if not image_data and placeholder is not None:
                 try:
-                    placeholder = Image.open(BytesIO(placeholder_image_bytes)).convert('RGB')
-                    placeholder.thumbnail((x2 - x1 - 8, y2 - y1 - 8), Image.Resampling.LANCZOS)
-                    px = x1 + ((x2 - x1) - placeholder.width) // 2
-                    py = y1 + ((y2 - y1) - placeholder.height) // 2
-                    image.paste(placeholder, (px, py))
+                    card_placeholder = placeholder.copy()
+                    card_placeholder.thumbnail((x2 - x1 - 8, y2 - y1 - 8), Image.Resampling.BILINEAR)
+                    px = x1 + ((x2 - x1) - card_placeholder.width) // 2
+                    py = y1 + ((y2 - y1) - card_placeholder.height) // 2
+                    image.paste(card_placeholder, (px, py))
                     draw.rounded_rectangle((x1 + 3, y1 + 3, x2 - 3, y2 - 3), radius=10, outline=ACCENT, width=3)
                     image_data = b'placeholder-used'
                 except Exception:
@@ -137,13 +145,13 @@ def render_team_art_image(rows, strength, chemistry, team_name='Моя кома�
                 draw.text((cx, cy + 83), f'{card.ovr} OVR', font=_font(15, True), fill=WHITE, anchor='mm')
         else:
             placeholder_used = False
-            if placeholder_image_bytes:
+            if placeholder is not None:
                 try:
-                    placeholder = Image.open(BytesIO(placeholder_image_bytes)).convert('RGB')
-                    placeholder.thumbnail((x2 - x1 - 8, y2 - y1 - 8), Image.Resampling.LANCZOS)
-                    px = x1 + ((x2 - x1) - placeholder.width) // 2
-                    py = y1 + ((y2 - y1) - placeholder.height) // 2
-                    image.paste(placeholder, (px, py))
+                    card_placeholder = placeholder.copy()
+                    card_placeholder.thumbnail((x2 - x1 - 8, y2 - y1 - 8), Image.Resampling.BILINEAR)
+                    px = x1 + ((x2 - x1) - card_placeholder.width) // 2
+                    py = y1 + ((y2 - y1) - card_placeholder.height) // 2
+                    image.paste(card_placeholder, (px, py))
                     draw.rounded_rectangle((x1 + 3, y1 + 3, x2 - 3, y2 - 3), radius=10, outline=ACCENT, width=3)
                     placeholder_used = True
                 except Exception:
@@ -153,5 +161,6 @@ def render_team_art_image(rows, strength, chemistry, team_name='Моя кома�
                 draw.text((cx, cy), bay_labels[pos], font=_font(34, True), fill=MUTED, anchor='mm')
 
     output = BytesIO()
-    image.save(output, format='PNG', optimize=True)
+    # Fast encoding reduces lineup latency; Telegram recompresses uploaded photos.
+    image.save(output, format='PNG', optimize=False, compress_level=1)
     return output.getvalue()
