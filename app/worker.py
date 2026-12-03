@@ -91,11 +91,11 @@ async def _download_match_photo(bot,file_id,semaphore):
             return file_id,None
 
 
-async def send(bot, chat_id, text, parse_mode=None):
+async def send(bot, chat_id, text, parse_mode=None, reply_markup=None):
     if not chat_id or not bot:
         return False
     try:
-        await bot.send_message(chat_id,text,parse_mode=parse_mode)
+        await bot.send_message(chat_id,text,parse_mode=parse_mode,reply_markup=reply_markup)
         return True
     except Exception:
         logger.exception('Telegram send failed (first attempt): chat_id=%s text=%r', chat_id, text[:160])
@@ -104,7 +104,7 @@ async def send(bot, chat_id, text, parse_mode=None):
         import re
         fallback = re.sub(r'<[^>]*>', '', fallback)
     try:
-        await bot.send_message(chat_id,fallback)
+        await bot.send_message(chat_id,fallback,reply_markup=reply_markup)
         return True
     except Exception:
         logger.exception('Telegram send failed (plain-text retry): chat_id=%s text=%r', chat_id, fallback[:160])
@@ -563,10 +563,10 @@ async def finish_match(match_id,bot):
                     from aiogram.utils.keyboard import InlineKeyboardBuilder
                     kb=InlineKeyboardBuilder()
                     kb.button(text='✅ Подтвердить выдачу',callback_data=f"admq:confirm:{item['quest_id']}")
-                    msg=(f"📩 Игрок выполнил админ-задание #{item['quest_id']}.\\n"
-                         f"Игрок: {html.escape(str(item['player_name']))} · ID {item['user_id']}\\n"
-                         f"Задание: {html.escape(item['title'])}\\n"
-                         f"Награда: {html.escape(item['reward'])}\\n"
+                    msg=(f"📩 Игрок выполнил админ-задание #{item['quest_id']}.\n"
+                         f"Игрок: {html.escape(str(item['player_name']))} · ID {item['user_id']}\n"
+                         f"Задание: {html.escape(item['title'])}\n"
+                         f"Награда: {html.escape(item['reward'])}\n"
                          "Выдайте приз вручную и подтвердите:")
                     for admin_id in ADMIN_IDS:
                         await send(bot,admin_id,msg,reply_markup=kb.as_markup(),parse_mode='HTML')
@@ -574,14 +574,14 @@ async def finish_match(match_id,bot):
                         f"⏳ Вы выполнили задание «{html.escape(item['title'])}»! Администратор должен выдать и подтвердить награду.",
                         parse_mode='HTML')
                 else:
-                    msg=(f"🏁 <b>АДМИН-ЗАДАНИЕ ВЫПОЛНЕНО!</b>\\n"
-                         f"Игрок: {html.escape(str(item['player_name']))} · ID {item['user_id']}\\n"
-                         f"Задание: {html.escape(item['title'])}\\n"
+                    msg=(f"🏁 <b>АДМИН-ЗАДАНИЕ ВЫПОЛНЕНО!</b>\n"
+                         f"Игрок: {html.escape(str(item['player_name']))} · ID {item['user_id']}\n"
+                         f"Задание: {html.escape(item['title'])}\n"
                          f"Награда: {html.escape(item['reward'])}")
                     for admin_id in ADMIN_IDS:
                         await send(bot,admin_id,msg,parse_mode='HTML')
                     await send(bot,item['user_id'],
-                        f"🏆 <b>ЗАДАНИЕ ВЫПОЛНЕНО!</b>\\n{html.escape(item['title'])}\\n🎁 Награда получена: {html.escape(item['reward'])}",
+                        f"🏆 <b>ЗАДАНИЕ ВЫПОЛНЕНО!</b>\n{html.escape(item['title'])}\n🎁 Награда получена: {html.escape(item['reward'])}",
                         parse_mode='HTML')
             except Exception:
                 logger.exception('Could not send admin quest completion notification')
