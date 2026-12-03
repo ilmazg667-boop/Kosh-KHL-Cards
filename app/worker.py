@@ -939,7 +939,7 @@ async def matchmaking(bot=None):
                 notifications.extend([(first.user_id,f'✅ Соперник найден! Матч #{match.id} начинается: {first.home_name} — {second.home_name}.'),
                     (second.user_id,f'✅ Соперник найден! Матч #{match.id} начинается: {first.home_name} — {second.home_name}.')])
                 await s.delete(first); await s.delete(second); paired.update({first.user_id,second.user_id}); break
-        cutoff=now().astimezone(timezone.utc)-timedelta(seconds=30)
+        cutoff=now().astimezone(timezone.utc)-timedelta(seconds=32)
         bot_offers=[]
         for queue in waiting:
             if queue.user_id in paired or queue.mode not in ('pvp','ranked') or queue.bot_offer_sent: continue
