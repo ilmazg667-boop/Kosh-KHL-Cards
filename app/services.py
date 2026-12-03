@@ -149,7 +149,7 @@ async def open_pack(session,user,pack_name):
     data={'price':cfg.price,'currency':cfg.currency,'odds':cfg.odds} if cfg else PACKS[pack_name]
     currency=data['currency']; price=data['price']
     if getattr(user,currency)<price: raise ValueError('Недостаточно валюты.')
-    adjusted_odds=adjust_pack_odds(pack_name, data['odds'])
+    adjusted_odds=adjust_pack_odds(pack_name, PACKS[pack_name]['odds'] if pack_name=='Обычный' else data['odds'])
     rarity=rarity_pick(adjusted_odds)
     excluded=pack_card_exclusion()
     # Deduplicate the entire catalogue before filtering by rarity, so a player
