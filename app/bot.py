@@ -1351,8 +1351,93 @@ async def main():
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
+            queue=await s.get(MatchQueue,u.id)
+            cancellable=await s.scalar(select(Match).where(
+                or_(Match.home_user_id==u.id,Match.away_user_id==u.id),
+                Match.status.in_(['challenge','queued'])
+            ).order_by(Match.id.desc()))
             caption='🏒 МАТЧИ\n\nВыберите режим:'
-        await send_section_photo(m,PHOTO_GAME,caption,reply_markup=pve_keyboard())
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🏆 Рейтинговый матч',callback_data='pvp_start')
+            kb.button(text='🤝 Матч по ID',callback_data='friendly_id_start')
+            if queue or cancellable:
+                kb.button(text='❌ Отменить поиск / зависший матч',callback_data='match_cancel_menu')
+            elif await s.scalar(select(Match.id).where(
+                or_(Match.home_user_id==u.id,Match.away_user_id==u.id),
+                Match.status.in_(['preparing','running'])
+            )):
+                caption+='\n\n🏒 Матч уже начался или готовится. Отмена недоступна.'
+            kb.adjust(1)
+        await send_section_photo(m,PHOTO_GAME,caption,reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data=='match_cancel_menu')
+    async def match_cancel_menu(c:CallbackQuery):
+        async with Session() as s:
+            queue=await s.get(MatchQueue,c.from_user.id)
+            match=await s.scalar(select(Match).where(
+                or_(Match.home_user_id==c.from_user.id,Match.away_user_id==c.from_user.id),
+                Match.status.in_(['challenge','queued'])
+            ).order_by(Match.id.desc()).with_for_update())
+            if not queue and not match:
+                running=await s.scalar(select(Match.id).where(
+                    or_(Match.home_user_id==c.from_user.id,Match.away_user_id==c.from_user.id),
+                    Match.status.in_(['preparing','running'])
+                ))
+                await c.answer('Матч уже начался — отмена недоступна.' if running else 'Активного поиска или ожидающего матча нет.',show_alert=True)
+                return
+            label=(f'поиск соперника' if queue else f'матч #{match.id} · {match.status}')
+            kb=InlineKeyboardBuilder()
+            kb.button(text='⚠️ Да, отменить',callback_data='match_cancel_confirm')
+            kb.button(text='↩️ Назад',callback_data='match_cancel_back')
+            kb.adjust(1)
+        await c.message.answer(f'Отменить {label}? Если матч ожидает запуска, он будет закрыт, а зарезервированные ставки возвращены.',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data=='match_cancel_back')
+    async def match_cancel_back(c:CallbackQuery):
+        try: await c.message.edit_reply_markup(reply_markup=None)
+        except Exception: pass
+        await c.answer('Отмена не выполнена.')
+
+    @dp.callback_query(F.data=='match_cancel_confirm')
+    async def match_cancel_confirm(c:CallbackQuery):
+        opponent_id=None
+        async with Session() as s:
+            queue=await s.get(MatchQueue,c.from_user.id,with_for_update=True)
+            match=await s.scalar(select(Match).where(
+                or_(Match.home_user_id==c.from_user.id,Match.away_user_id==c.from_user.id),
+                Match.status.in_(['challenge','queued'])
+            ).order_by(Match.id.desc()).with_for_update())
+            if queue:
+                await s.delete(queue)
+            if match:
+                # The worker changes queued -> preparing before sending lineups.
+                # Lock and re-check status so a running/preparing match cannot be cancelled.
+                if match.status not in ('challenge','queued'):
+                    await c.answer('Матч уже начался — отмена недоступна.',show_alert=True)
+                    return
+                home=await s.scalar(select(User).where(User.id==match.home_user_id).with_for_update())
+                away=await s.scalar(select(User).where(User.id==match.away_user_id).with_for_update()) if match.away_user_id else None
+                if match.bet and home:
+                    home.coins+=match.bet
+                if match.bet and match.status=='queued' and away:
+                    away.coins+=match.bet
+                opponent_id=match.away_user_id if match.home_user_id==c.from_user.id else match.home_user_id
+                match.status='cancelled'
+            if not queue and not match:
+                await c.answer('Поиск или матч уже завершён.',show_alert=True)
+                return
+            await s.commit()
+            refund=(match.bet if match and match.bet else 0)
+            mid=match.id if match else None
+        try: await c.message.edit_text(
+            (f'❌ Матч #{mid} отменён. Зарезервированные ставки возвращены.' if match else '❌ Поиск соперника отменён. Матч не создавался.')
+        )
+        except Exception: pass
+        if opponent_id:
+            try: await c.bot.send_message(opponent_id,f'❌ Матч #{mid} отменён игроком. Зарезервированная ставка возвращена.')
+            except Exception: pass
+        await c.answer('Отменено.')
 
     friendly_steps={}
     @dp.callback_query(F.data=='friendly_id_start')
