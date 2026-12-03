@@ -121,6 +121,11 @@ async def prepare_match(match_id,bot=None):
         if not m or m.status not in ('queued','preparing','running'):
             logger.info('Match #%s preparation skipped: status=%s', match_id, m.status if m else 'missing')
             return
+        # Another caller (bot callback or worker) already owns preparation.
+        # Never generate a second random opponent lineup for the same match.
+        if m.status=='preparing':
+            logger.info('Match #%s preparation already claimed; skipping duplicate caller',match_id)
+            return
         if m.status=='running' and m.events: return
         if m.status=='queued':
             m.status='preparing'
@@ -1256,7 +1261,7 @@ async def run_worker():
                 await process_contests(bot)
                 await matchmaking(bot)
                 async with Session() as s:
-                    queued=(await s.scalars(select(Match.id).where(Match.status.in_(('queued','preparing'))).limit(20))).all()
+                    queued=(await s.scalars(select(Match.id).where(Match.status=='queued').limit(20))).all()
                     running=(await s.scalars(select(Match.id).where(Match.status=='running').limit(20))).all()
                     pending_results=(await s.scalars(select(Match.id).where(Match.status=='completed',Match.result_sent.is_(False)).limit(20))).all()
                     searching_count=await s.scalar(select(func.count(Match.id)).where(Match.status=='searching'))
