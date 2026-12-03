@@ -963,6 +963,12 @@ async def matchmaking(bot=None):
                 )
             except Exception:
                 logger.exception('Could not send bot-match offer to user=%s',uid)
+                # Allow a later worker cycle or the countdown fallback to retry.
+                async with Session() as retry_session:
+                    queue=await retry_session.get(MatchQueue,uid,with_for_update=True)
+                    if queue:
+                        queue.bot_offer_sent=False
+                        await retry_session.commit()
     if notifications: logger.info('Matchmaking started %s real matches',len(notifications))
 
 async def guarded_process_match(match_id,bot,redis_client=None):
