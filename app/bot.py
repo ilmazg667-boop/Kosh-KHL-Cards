@@ -45,9 +45,10 @@ def keyboard():
 MOSCOW=ZoneInfo('Europe/Moscow')
 
 async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
-    """Update the visible 30-second PvP search countdown until pairing or bot offer."""
+    """Update matchmaking message every five seconds and attach the bot button at zero."""
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
     try:
-        for remaining in range(30,0,-1):
+        for remaining in (30,25,20,15,10,5):
             async with Session() as s:
                 queue=await s.get(MatchQueue,user_id)
                 if not queue:
@@ -64,49 +65,43 @@ async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
                     return
             try:
                 await bot.edit_message_text(
-                    f'🔎 Ищем соперника из вашей лиги…\n⏳ До предложения сыграть с ботом: <b>{remaining}</b> сек.',
+                    f'🔎 Ищем соперника из вашей лиги…\\n⏳ До предложения сыграть с ботом: <b>{remaining}</b> сек.',
                     chat_id=chat_id,message_id=message_id,parse_mode='HTML'
                 )
             except Exception:
                 pass
-            await asyncio.sleep(1)
-        try:
-            await bot.edit_message_text(
-                '🔎 Время поиска истекло: <b>0 секунд</b>. Сейчас появится предложение сыграть с ботом…',
-                chat_id=chat_id,message_id=message_id,parse_mode='HTML'
-            )
-        except Exception:
-            pass
-        # Fallback: send the bot offer here as well, so it still appears
-        # when the dedicated matchmaking worker is unavailable.
-        should_send=False
+            await asyncio.sleep(5)
+
+        # Claim the offer once, then show its button in the same message.
+        should_show=False
         async with Session() as s:
             queue=await s.get(MatchQueue,user_id,with_for_update=True)
             if queue and queue.mode in ('pvp','ranked') and not queue.bot_offer_sent:
                 queue.bot_offer_sent=True
                 await s.commit()
-                should_send=True
-        if should_send:
-            from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
-            try:
-                await bot.send_message(
-                    user_id,
-                    '🔎 Не удалось найти соперника за 30 секунд. Поиск можно продолжить или сыграть с ботом.',
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                        InlineKeyboardButton(text='🎮 Играть с ботом',callback_data='matchbot:start')
-                    ]])
-                )
-            except Exception:
-                async with Session() as s:
-                    queue=await s.get(MatchQueue,user_id,with_for_update=True)
-                    if queue:
-                        queue.bot_offer_sent=False
-                        await s.commit()
-                import logging
-                logging.getLogger('kosh.bot').exception('Could not send fallback bot-match offer to user=%s',user_id)
+                should_show=True
+        if not should_show:
+            return
+        try:
+            await bot.edit_message_text(
+                '🤖 За 30 секунд соперник не найден. Можно сыграть с ботом или отменить поиск.',
+                chat_id=chat_id,message_id=message_id,
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text='🎮 Играть с ботом',callback_data='matchbot:start')
+                ]])
+            )
+        except Exception:
+            async with Session() as s:
+                queue=await s.get(MatchQueue,user_id,with_for_update=True)
+                if queue:
+                    queue.bot_offer_sent=False
+                    await s.commit()
+            import logging
+            logging.getLogger('kosh.bot').exception('Could not edit matchmaking message with bot offer for user=%s',user_id)
     except Exception:
         import logging
         logging.getLogger('kosh.bot').exception('Matchmaking countdown failed for user=%s',user_id)
+
 def format_msk(value, naive_is_utc=True):
     if not value: return '—'
     if value.tzinfo is None:
