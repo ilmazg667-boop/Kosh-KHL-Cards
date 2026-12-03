@@ -370,23 +370,22 @@ async def update_admin_quest_match(session, bot, user_id, won, goals, trigger='m
                 if pack_name in PACKS:
                     card=await award_pack_card(session,user_id,pack_name)
                     reward_label=f'{pack_name} пак открыт: {card.player_name} · {card.ovr} OVR 📦' if card else f'{pack_name} пак'
-            for admin_id in ADMIN_IDS:
-                try:
-                    await bot.send_message(admin_id,f'🏁 Админ-задание #{quest.id} выполнено первым!\nИгрок: {player.first_name if player else user_id} · ID {user_id}\nЗадание: {html.escape(quest.title)}\nНаграда: {html.escape(reward_label)}')
-                except Exception:
-                    pass
-            try:
-                await bot.send_message(user_id,f'🏆 <b>ЗАДАНИЕ ВЫПОЛНЕНО!</b>\n{html.escape(quest.title)}\n🎁 Награда получена: {html.escape(reward_label)}',parse_mode='HTML')
-            except Exception:
-                pass
-        elif player:
-            for admin_id in ADMIN_IDS:
-                try:
-                    from aiogram.utils.keyboard import InlineKeyboardBuilder
-                    kb=InlineKeyboardBuilder(); kb.button(text='✅ Подтвердить выдачу',callback_data=f'admq:confirm:{quest.id}')
-                    await bot.send_message(admin_id,f'📩 Игрок выполнил админ-задание #{quest.id}.\nИгрок: {player.first_name or "Игрок"} · ID {user_id}\nЗадание: {html.escape(quest.title)}\nНаграда: {html.escape(reward_label)}\nВыдайте приз вручную и подтвердите:',reply_markup=kb.as_markup())
-                except Exception:
-                    pass
+        notifications=[]
+        if quest.reward_type=='other' or quest.status=='pending':
+            notifications.append({
+                'kind':'manual','quest_id':quest.id,'user_id':user_id,
+                'player_name':player.first_name if player else 'Игрок',
+                'title':quest.title,'reward':reward_label
+            })
+        else:
+            notifications.append({
+                'kind':'completed','quest_id':quest.id,'user_id':user_id,
+                'player_name':player.first_name if player else 'Игрок',
+                'title':quest.title,'reward':reward_label
+            })
+        return notifications
+    return []
+
 
 async def finish_match(match_id,bot):
     async with Session() as s:
@@ -483,8 +482,11 @@ async def finish_match(match_id,bot):
                 (m.away_user_id, winner==m.away_user_id, m.away_score),
             ]
             participants=[item for item in participants if item[0]]
+            quest_notifications=[]
             for uid,won,score in participants:
-                await update_admin_quest_match(s,bot,uid,won,len(m.home_goals or []) if uid==m.home_user_id else len(m.away_goals or []))
+                quest_notifications.extend(await update_admin_quest_match(
+                    s,bot,uid,won,len(m.home_goals or []) if uid==m.home_user_id else len(m.away_goals or [])
+                ))
             if t and t.status=='open':
                 for uid,won,score in participants:
                     entry=await s.scalar(select(TournamentEntry).where(TournamentEntry.tournament_id==t.id,TournamentEntry.user_id==uid))
@@ -554,6 +556,36 @@ async def finish_match(match_id,bot):
             'Match #%s result notification delivery: home_delivered=%s away_delivered=%s retry_pending=%s',
             match_id, home_ok, away_ok, not (home_ok and away_ok)
         )
+        # Quest completion notifications are deliberately sent only after match results.
+        for item in locals().get('quest_notifications',[]):
+            try:
+                if item['kind']=='manual':
+                    from aiogram.utils.keyboard import InlineKeyboardBuilder
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='✅ Подтвердить выдачу',callback_data=f"admq:confirm:{item['quest_id']}")
+                    msg=(f"📩 Игрок выполнил админ-задание #{item['quest_id']}.\\n"
+                         f"Игрок: {html.escape(str(item['player_name']))} · ID {item['user_id']}\\n"
+                         f"Задание: {html.escape(item['title'])}\\n"
+                         f"Награда: {html.escape(item['reward'])}\\n"
+                         "Выдайте приз вручную и подтвердите:")
+                    for admin_id in ADMIN_IDS:
+                        await send(bot,admin_id,msg,reply_markup=kb.as_markup(),parse_mode='HTML')
+                    await send(bot,item['user_id'],
+                        f"⏳ Вы выполнили задание «{html.escape(item['title'])}»! Администратор должен выдать и подтвердить награду.",
+                        parse_mode='HTML')
+                else:
+                    msg=(f"🏁 <b>АДМИН-ЗАДАНИЕ ВЫПОЛНЕНО!</b>\\n"
+                         f"Игрок: {html.escape(str(item['player_name']))} · ID {item['user_id']}\\n"
+                         f"Задание: {html.escape(item['title'])}\\n"
+                         f"Награда: {html.escape(item['reward'])}")
+                    for admin_id in ADMIN_IDS:
+                        await send(bot,admin_id,msg,parse_mode='HTML')
+                    await send(bot,item['user_id'],
+                        f"🏆 <b>ЗАДАНИЕ ВЫПОЛНЕНО!</b>\\n{html.escape(item['title'])}\\n🎁 Награда получена: {html.escape(item['reward'])}",
+                        parse_mode='HTML')
+            except Exception:
+                logger.exception('Could not send admin quest completion notification')
+
 
 def format_result(m,home_user,away_user,for_home=True):
     own_goals=m.home_goals if for_home else m.away_goals
