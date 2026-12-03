@@ -72,32 +72,19 @@ async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
                 pass
             await asyncio.sleep(5)
 
-        # Claim the offer once, then show its button in the same message.
-        should_show=False
+        # Keep the countdown message separate; the worker sends the bot offer
+        # as a new Telegram message after its 32-second queue threshold.
         async with Session() as s:
-            queue=await s.get(MatchQueue,user_id,with_for_update=True)
-            if queue and queue.mode in ('pvp','ranked') and not queue.bot_offer_sent:
-                queue.bot_offer_sent=True
-                await s.commit()
-                should_show=True
-        if not should_show:
-            return
+            queue=await s.get(MatchQueue,user_id)
+            if not queue:
+                return
         try:
             await bot.edit_message_text(
-                '🤖 За 30 секунд соперник не найден. Можно сыграть с ботом или отменить поиск.',
-                chat_id=chat_id,message_id=message_id,
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-                    InlineKeyboardButton(text='🎮 Играть с ботом',callback_data='matchbot:start')
-                ]])
+                '🔎 30 секунд прошли, соперник пока не найден. Поиск продолжается…',
+                chat_id=chat_id,message_id=message_id
             )
         except Exception:
-            async with Session() as s:
-                queue=await s.get(MatchQueue,user_id,with_for_update=True)
-                if queue:
-                    queue.bot_offer_sent=False
-                    await s.commit()
-            import logging
-            logging.getLogger('kosh.bot').exception('Could not edit matchmaking message with bot offer for user=%s',user_id)
+            pass
     except Exception:
         import logging
         logging.getLogger('kosh.bot').exception('Matchmaking countdown failed for user=%s',user_id)
