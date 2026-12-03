@@ -1261,6 +1261,25 @@ async def run_worker():
                 await process_contests(bot)
                 await matchmaking(bot)
                 async with Session() as s:
+                    # Recover matches abandoned in "preparing" after a worker crash.
+                    # Events are committed before lineup delivery; if present, resume
+                    # the clock. If absent, safely put the match back in the queue.
+                    stale_cutoff=now().astimezone(timezone.utc)-timedelta(minutes=5)
+                    stale_preparing=(await s.scalars(
+                        select(Match).where(
+                            Match.status=='preparing',
+                            Match.updated_at < stale_cutoff
+                        ).with_for_update()
+                    )).all()
+                    for stale in stale_preparing:
+                        stale.status='running' if stale.events else 'queued'
+                        stale.updated_at=now()
+                        logger.warning(
+                            'Recovered stale match #%s from preparing to %s (events=%s)',
+                            stale.id,stale.status,bool(stale.events)
+                        )
+                    if stale_preparing:
+                        await s.commit()
                     queued=(await s.scalars(select(Match.id).where(Match.status=='queued').limit(20))).all()
                     running=(await s.scalars(select(Match.id).where(Match.status=='running').limit(20))).all()
                     pending_results=(await s.scalars(select(Match.id).where(Match.status=='completed',Match.result_sent.is_(False)).limit(20))).all()
