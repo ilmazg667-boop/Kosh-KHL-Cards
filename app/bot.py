@@ -45,7 +45,7 @@ def keyboard():
 MOSCOW=ZoneInfo('Europe/Moscow')
 
 async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
-    """Update the countdown every five seconds; the worker sends the bot offer separately."""
+    """Update the countdown every five seconds; leave it untouched after zero."""
     try:
         for remaining in (30,25,20,15,10,5):
             async with Session() as s:
@@ -71,19 +71,8 @@ async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
                 pass
             await asyncio.sleep(5)
 
-        # Keep the countdown message separate; the worker sends the bot offer
-        # as a new Telegram message after its 32-second queue threshold.
-        async with Session() as s:
-            queue=await s.get(MatchQueue,user_id)
-            if not queue:
-                return
-        try:
-            await bot.edit_message_text(
-                '🔎 30 секунд прошли, соперник пока не найден. Поиск продолжается…',
-                chat_id=chat_id,message_id=message_id
-            )
-        except Exception:
-            pass
+        # Do not edit the countdown message after the 30-second sequence.
+        # The worker sends the bot offer as a separate Telegram message.
     except Exception:
         import logging
         logging.getLogger('kosh.bot').exception('Matchmaking countdown failed for user=%s',user_id)
