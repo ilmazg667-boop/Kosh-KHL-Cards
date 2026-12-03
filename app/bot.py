@@ -1435,7 +1435,7 @@ async def main():
                 try:
                     await m.bot.send_message(
                         target,
-                        f'🏒 Товарищеский вызов от {u.first_name or u.id}. Матч #{match.id}.\\n'
+                        f'🏒 Товарищеский вызов от {u.first_name or u.id}. Матч #{match.id}.\n'
                         f'💰 Ставка: {bet:,} 🪙 с каждого игрока.' if bet else
                         f'🏒 Товарищеский вызов от {u.first_name or u.id}. Матч #{match.id}, без ставки.',
                         reply_markup=kb.as_markup()
@@ -1600,14 +1600,14 @@ async def main():
             await s.commit()
             await c.answer('Матч запускается!')
             await c.message.answer(
-                f'✅ Вызов #{mid} принят. Подготавливаем составы и запускаем матч.\\n'
+                f'✅ Вызов #{mid} принят. Подготавливаем составы и запускаем матч.\n'
                 f'💰 Ставка: {m.bet:,} 🪙 с каждого.' if m.bet else
                 f'✅ Вызов #{mid} принят. Подготавливаем составы и запускаем матч без ставки.'
             )
             try:
                 await c.bot.send_message(
                     m.home_user_id,
-                    f'✅ Игрок принял ваш вызов. Матч #{mid} запускается.\\n'
+                    f'✅ Игрок принял ваш вызов. Матч #{mid} запускается.\n'
                     f'💰 Ставка: {m.bet:,} 🪙 с каждого.' if m.bet else
                     f'✅ Игрок принял ваш вызов. Матч #{mid} запускается без ставки.'
                 )
