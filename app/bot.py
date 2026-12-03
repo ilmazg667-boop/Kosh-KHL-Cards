@@ -1418,10 +1418,26 @@ async def main():
                 rows=await lineup(s,u.id); cards=[x for _,x in rows]
                 if len(rows)!=6 or {x.position for x in cards}!=set(POSITIONS):
                     raise ValueError('Сначала соберите полный состав из шести разных позиций.')
-                active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
-                target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,target)
-                if active: raise ValueError('У вас уже есть активный матч.')
-                if target_active: raise ValueError('У выбранного игрока уже есть активный матч.')
+                active_match=await s.scalar(select(Match.id).where(
+                    or_(Match.home_user_id==u.id,Match.away_user_id==u.id),
+                    Match.status.in_(['queued','preparing','running','challenge'])
+                ))
+                if active_match:
+                    raise ValueError(f'У вас уже есть активный матч #{active_match}. Завершите его или дождитесь результата.')
+                # Starting a direct challenge replaces the caller's matchmaking
+                # search; otherwise a leftover queue row falsely blocks the challenge.
+                own_queue=await s.get(MatchQueue,u.id,with_for_update=True)
+                if own_queue:
+                    await s.delete(own_queue)
+                target_match=await s.scalar(select(Match.id).where(
+                    or_(Match.home_user_id==target,Match.away_user_id==target),
+                    Match.status.in_(['queued','preparing','running','challenge'])
+                ))
+                target_queue=await s.get(MatchQueue,target)
+                if target_match:
+                    raise ValueError(f'У выбранного игрока уже есть активный матч #{target_match}.')
+                if target_queue:
+                    raise ValueError('Выбранный игрок сейчас ищет соперника. Пусть он завершит или отменит поиск.')
                 from .game import team_power
                 u.coins-=bet
                 match=Match(mode='challenge',status='challenge',home_user_id=u.id,away_user_id=target,
