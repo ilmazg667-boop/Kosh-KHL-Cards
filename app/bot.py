@@ -1070,7 +1070,19 @@ async def main():
                 oc.slot=''; await s.commit()
                 await send_team_art(c.message,s,c.from_user.id,bot=c.bot,replace_message=True,team_name=u.team_name)
             elif action=='choose':
-                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos).order_by(OwnedCard.id.desc()).limit(100))).all()
+                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos).order_by(OwnedCard.id.desc()).limit(200))).all()
+                # Show each hockey player only once, even when the collection has
+                # multiple owned copies or card editions. Prefer the strongest
+                # available copy, keeping its own OwnedCard ID for equip actions.
+                unique_rows={}
+                for oc,card in rows:
+                    identity=('key',str(card.player_key or '').strip().casefold())
+                    if not identity[1]:
+                        identity=('name',' '.join(str(card.player_name or '').casefold().split()))
+                    current=unique_rows.get(identity)
+                    if current is None or (int(card.ovr or 0),int(oc.id))>(int(current[1].ovr or 0),int(current[0].id)):
+                        unique_rows[identity]=(oc,card)
+                rows=sorted(unique_rows.values(),key=lambda pair:(-int(pair[1].ovr or 0),pair[1].player_name.casefold()))
                 kb=InlineKeyboardBuilder(); count=0
                 for oc,card in rows:
                     kb.button(text=f'{card.player_name} · {card.ovr} OVR'+(f' · сейчас {oc.slot}' if oc.slot else ''),callback_data=f'teamequip:{oc.id}:{pos}'); count+=1
