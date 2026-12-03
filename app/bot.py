@@ -45,8 +45,7 @@ def keyboard():
 MOSCOW=ZoneInfo('Europe/Moscow')
 
 async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
-    """Update matchmaking message every five seconds and attach the bot button at zero."""
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    """Update the countdown every five seconds; the worker sends the bot offer separately."""
     try:
         for remaining in (30,25,20,15,10,5):
             async with Session() as s:
