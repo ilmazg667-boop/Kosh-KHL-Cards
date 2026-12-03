@@ -1448,44 +1448,26 @@ async def main():
 
     @dp.callback_query(F.data=='pvp_start')
     async def queue_from_menu(c:CallbackQuery):
+        # Acknowledge the button immediately so Telegram does not keep showing a spinner.
+        await c.answer('Запускаю поиск соперника...')
         ranked=True
-        async with Session() as s:
-            try:
+        try:
+            async with Session() as s:
                 u=await active_user(s,c.from_user)
                 match=await start_pvp_queue(s,u,ranked)
                 if isinstance(match,Match):
                     await c.bot.send_message(match.home_user_id,f'✅ Соперник найден! Матч #{match.id}: {match.home_name} — {u.first_name or u.id}. Матч начинается.')
                     await c.message.answer(f'✅ Соперник найден! Матч #{match.id} начинается.')
                 else:
-                    kb=InlineKeyboardBuilder(); kb.button(text='❌ Отменить поиск',callback_data=f'match_cancel:{u.id}')
-                    status_msg=await c.message.answer('🔎 Ищем соперника в вашей лиге. Номер матча появится только после старта игры.',reply_markup=kb.as_markup())
-                    async def countdown():
-                        for left in (25,20,15,10,5,0):
-                            await asyncio.sleep(5)
-                            async with Session() as check:
-                                current=await check.get(MatchQueue,u.id)
-                                if not current: return
-                                try:
-                                    await status_msg.edit_text(f'🔎 Ищем соперника в вашей лиге: {left} сек.\nНомер матча появится после старта игры.',reply_markup=kb.as_markup())
-                                except Exception: pass
-                        # The 30-second fallback is triggered here as well as by the worker,
-                        # so the offer still appears if the worker polling loop is delayed.
-                        async with Session() as check:
-                            current=await check.get(MatchQueue,u.id,with_for_update=True)
-                            if not current or current.mode not in ('pvp','ranked') or current.bot_offer_sent:
-                                return
-                            current.bot_offer_sent=True
-                            await check.commit()
-                        offer_kb=InlineKeyboardBuilder()
-                        offer_kb.button(text='🎮 Играть с ботом',callback_data='matchbot:start')
-                        await c.bot.send_message(
-                            u.id,
-                            '🔎 Не удалось найти соперника за 30 секунд. Поиск можно продолжить или сыграть с ботом.',
-                            reply_markup=offer_kb.as_markup()
-                        )
-                    asyncio.create_task(countdown())
-            except ValueError as e: await c.answer(str(e),show_alert=True); return
-        await c.answer()
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='❌ Отменить поиск',callback_data=f'match_cancel:{u.id}')
+                    await c.message.answer(
+                        '🔎 Поиск соперника запущен! Ищем игрока из вашей лиги. '
+                        'Если за 30 секунд соперник не найдётся, появится кнопка игры с ботом.',
+                        reply_markup=kb.as_markup()
+                    )
+        except ValueError as e:
+            await c.message.answer(f'⚠️ {e}')
 
         # Legacy ranked button now redirects to the unified regular match queue.
     @dp.callback_query(F.data=='ranked_start')
