@@ -77,13 +77,33 @@ async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
             )
         except Exception:
             pass
-        # The worker sends the actual bot-play button after marking bot_offer_sent.
-        for _ in range(12):
-            async with Session() as s:
-                queue=await s.get(MatchQueue,user_id)
-                if not queue or queue.bot_offer_sent:
-                    return
-            await asyncio.sleep(1)
+        # Fallback: send the bot offer here as well, so it still appears
+        # when the dedicated matchmaking worker is unavailable.
+        should_send=False
+        async with Session() as s:
+            queue=await s.get(MatchQueue,user_id,with_for_update=True)
+            if queue and queue.mode in ('pvp','ranked') and not queue.bot_offer_sent:
+                queue.bot_offer_sent=True
+                await s.commit()
+                should_send=True
+        if should_send:
+            from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+            try:
+                await bot.send_message(
+                    user_id,
+                    '🔎 Не удалось найти соперника за 30 секунд. Поиск можно продолжить или сыграть с ботом.',
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                        InlineKeyboardButton(text='🎮 Играть с ботом',callback_data='matchbot:start')
+                    ]])
+                )
+            except Exception:
+                async with Session() as s:
+                    queue=await s.get(MatchQueue,user_id,with_for_update=True)
+                    if queue:
+                        queue.bot_offer_sent=False
+                        await s.commit()
+                import logging
+                logging.getLogger('kosh.bot').exception('Could not send fallback bot-match offer to user=%s',user_id)
     except Exception:
         import logging
         logging.getLogger('kosh.bot').exception('Matchmaking countdown failed for user=%s',user_id)
