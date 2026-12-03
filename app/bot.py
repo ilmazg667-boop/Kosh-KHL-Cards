@@ -3074,10 +3074,18 @@ async def main():
             claimed_rows=(await s.scalars(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.period_key=='all',QuestProgress.quest_key.like('achievement_%'),QuestProgress.claimed.is_(True)))).all()
             claimed_keys={row.quest_key.removeprefix('achievement_') for row in claimed_rows}
             ready_count=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4] and item[0] not in claimed_keys)
-            total_done=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4])
-            lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━']
-            lines.extend(description for title,description in ACHIEVEMENT_GROUPS.values())
-            lines.append(f'\n✅ Выполнено достижений: <b>{total_done} из {len(ACHIEVEMENTS)}</b>')
+            total_achievements=len(ACHIEVEMENTS)
+            lines=[
+                '🏆 <b>Меню достижений:</b>',
+                'Достижения — это цели и задачи игры,',
+                'выполнив которые, можно получать',
+                'различные бонусы!',
+                '',
+                f'✅ Получено достижений: <b>{len(claimed_keys)} / {total_achievements}</b>',
+                '',
+                'Выбери, какие достижения ты',
+                'хочешь посмотреть:'
+            ]
             kb=InlineKeyboardBuilder()
             for group,(title,description) in ACHIEVEMENT_GROUPS.items():
                 kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
@@ -3100,10 +3108,18 @@ async def main():
                 claimed_rows=(await s.scalars(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.period_key=='all',QuestProgress.quest_key.like('achievement_%'),QuestProgress.claimed.is_(True)))).all()
                 claimed_keys={row.quest_key.removeprefix('achievement_') for row in claimed_rows}
                 ready_count=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4] and item[0] not in claimed_keys)
-                total_done=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4])
-                lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━']
-                lines.extend(description for title,description in ACHIEVEMENT_GROUPS.values())
-                lines.append(f'\n✅ Выполнено достижений: <b>{total_done} из {len(ACHIEVEMENTS)}</b>')
+                total_achievements=len(ACHIEVEMENTS)
+                lines=[
+                    '🏆 <b>Меню достижений:</b>',
+                    'Достижения — это цели и задачи игры,',
+                    'выполнив которые, можно получать',
+                    'различные бонусы!',
+                    '',
+                    f'✅ Получено достижений: <b>{len(claimed_keys)} / {total_achievements}</b>',
+                    '',
+                    'Выбери, какие достижения ты',
+                    'хочешь посмотреть:'
+                ]
                 kb=InlineKeyboardBuilder()
                 for group,(title,description) in ACHIEVEMENT_GROUPS.items():
                     kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
