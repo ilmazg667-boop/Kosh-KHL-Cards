@@ -3650,7 +3650,7 @@ async def main():
             home_id=match.home_user_id
             away_id=match.away_user_id
             mode=match.mode
-        note=f'Матч #{match_id} закрыт администрацией без результата. Награды и изменение рейтинга не начислялись. Возврат ставки: {int(match.bet or 0)} монет каждому участвовавшему игроку.' if match.bet and mode in ('pvp','ranked') else f'Матч #{match_id} закрыт администрацией без результата. Награды и изменение рейтинга не начислялись.'
+        note=f'Матч #{match_id} закрыт администрацией без результата. Награды и изменение рейтинга не начислялись. Возвращено ставок: {refunded} монет.'
         for uid in dict.fromkeys((home_id,away_id)):
             if not uid:
                 continue
