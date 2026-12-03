@@ -1826,7 +1826,8 @@ async def main():
             await c.message.edit_text(f'🤖 Соперник не найден — вы выбрали игру с ботом. Начинается матч #{match_id}!')
         except Exception:
             pass
-        await prepare_match(match_id,c.bot)
+        # Start the full simulation here; prepare_match() alone only sends lineups.
+        await process_match(match_id,c.bot)
 
     @dp.callback_query(F.data.startswith('match_cancel:'))
     async def match_cancel_button(c:CallbackQuery):
@@ -1854,8 +1855,8 @@ async def main():
             mid=mt.id
             status=mt.status
         if status=='queued':
-            await prepare_match(mid,m.bot)
-            await m.answer(f'🚨 Запрос на немедленный старт матча #{mid} отправлен. Трансляция начнётся сейчас.')
+            await m.answer(f'🚨 Матч #{mid} запускается. Трансляция начнётся сейчас.')
+            await process_match(mid,m.bot)
         else:
             await m.answer(f'🏒 Матч #{mid} уже запущен. Статус и счёт: /match')
 
