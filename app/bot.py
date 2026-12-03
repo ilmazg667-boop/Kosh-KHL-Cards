@@ -774,6 +774,7 @@ async def main():
         lines=[
             '👤 <b>ПРОФИЛЬ ИГРОКА</b>',
             f'🏒 Имя: <b>{html.escape(display_name or str(user.first_name or user.id))}</b>',
+            f'🆔 ID игрока: <code>{user.id}</code>',
             f'🏆 Лига: <b>{html.escape(str(league_for_rating(user.rating)))}</b>',
             f'⭐ Рейтинг: <b>{int(user.rating or 0)}</b>',
             f'🎮 Матчи: <b>{int(user.games or 0)}</b>',
