@@ -1139,17 +1139,31 @@ async def main():
             if position: conditions.append(Card.position==position)
             if rarity: conditions.append(Card.rarity==rarity)
             query=select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(*conditions)
-            total=await s.scalar(select(func.count(OwnedCard.id)).join(Card,Card.id==OwnedCard.card_id).where(*conditions)) or 0
-            cards=(await s.execute(query.order_by(OwnedCard.id.desc()).offset(page*8).limit(8))).all()
+            rows=(await s.execute(query.order_by(OwnedCard.id.desc()))).all()
+            # Show identical editions as one collection entry with a quantity,
+            # while retaining individual OwnedCard rows for lineup/market actions.
+            grouped={}
+            for owned,card in rows:
+                entry=grouped.setdefault(card.id,{'card':card,'owned':[]})
+                entry['owned'].append(owned)
+            entries=list(grouped.values())
+            total=len(entries)
+            cards=entries[page*8:(page+1)*8]
             active=[]
             if league: active.append(f'лига: {league}')
             if position: active.append(f'позиция: {position}')
             if rarity: active.append(f'редкость: {rarity_label(rarity)}')
-            lines=[f'🃏 МОИ КАРТОЧКИ · {", ".join(active) if active else "все карточки"} · стр. {page+1} · всего {total}']
+            total_copies=sum(len(entry['owned']) for entry in entries)
+            lines=[f'🃏 МОИ КАРТОЧКИ · {", ".join(active) if active else "все карточки"} · стр. {page+1} · видов: {total} · всего копий: {total_copies}']
             kb=InlineKeyboardBuilder()
-            for oc,card in cards:
-                lines.append(f'\n{card.player_name} · {card.position} · {card.ovr} OVR · {rarity_label(card.rarity)}'+(f' · Состав: {oc.slot}' if oc.slot else '')+(' · 🔒 занята' if oc.locked else ''))
-                if not oc.locked: kb.button(text=f'🃏 {card.player_name} · {card.ovr}',callback_data=f'cardmenu:{oc.id}')
+            for entry in cards:
+                card=entry['card']; owned_list=entry['owned']
+                # Prefer an unequipped copy for actions; never hide a duplicate count.
+                oc=next((item for item in owned_list if not item.slot and not item.locked),
+                        next((item for item in owned_list if not item.locked),owned_list[0]))
+                quantity=len(owned_list)
+                lines.append(f'\n{card.player_name} · {card.position} · {card.ovr} OVR · {rarity_label(card.rarity)}'+(f' · ×{quantity}' if quantity>1 else '')+(f' · Состав: {oc.slot}' if oc.slot else '')+(' · 🔒 занята' if oc.locked else ''))
+                if not oc.locked: kb.button(text=f'🃏 {card.player_name} · {card.ovr}'+(f' ×{quantity}' if quantity>1 else ''),callback_data=f'cardmenu:{oc.id}')
             kb.button(text='🔎 Фильтр',callback_data='collection:filter')
             if page>0: kb.button(text='⬅️ Назад',callback_data=f'collection:page:{page-1}')
             if (page+1)*8<total: kb.button(text='Вперёд ➡️',callback_data=f'collection:page:{page+1}')
@@ -1271,7 +1285,7 @@ async def main():
         async with Session() as s:
             user=await s.get(User,uid)
             cfg=await s.get(PackConfig,name)
-            d={'price':cfg.price,'currency':cfg.currency,'odds':cfg.odds} if cfg else base
+            d={'price':cfg.price,'currency':cfg.currency,'odds':(base['odds'] if name=='Обычный' else cfg.odds)} if cfg else base
             balance=f'🪙 Монеты: <b>{user.coins}</b> · 💎 Алмазы: <b>{user.gems}</b>' if user else ''
         currency='🪙' if d['currency']=='coins' else '💎'
         shown_odds=adjust_pack_odds(name, d['odds'])
