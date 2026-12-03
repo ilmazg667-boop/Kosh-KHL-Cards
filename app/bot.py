@@ -2990,6 +2990,10 @@ async def main():
         ('ot_win_2','🔥 Властелин дополнительного времени','Выиграть 50 матчей в овертайме','overtime_wins',50,35000,30,'special'),
         ('shootout_1','🥅 Мастер буллитов','Выиграть 10 матчей по буллитам','shootout_wins',10,15000,12,'special'),
         ('shootout_2','👑 Легенда буллитов','Выиграть 40 матчей по буллитам','shootout_wins',40,45000,35,'special'),
+        ('record_games','🏟️ Неутомимый марафонец','Сыграть 1 500 матчей','games',1500,180000,120,'records'),
+        ('record_wins','🏆 Величайший победитель','Одержать 1 000 побед','wins',1000,200000,150,'records'),
+        ('record_goals','🚀 Космический снайпер','Забить 2 500 голов','goals',2500,180000,120,'records'),
+        ('record_cards','💎 Мега-коллекционер','Собрать 750 карточек','cards',750,160000,100,'records'),
     ]
     ACHIEVEMENT_GROUPS = {
         'matches':('🏒 Матчи','Количество сыгранных матчей'),
@@ -3000,6 +3004,7 @@ async def main():
         'chemistry':('🤝 Сыгранность','Максимальная сыгранность, достигнутая вашим составом'),
         'frames':('🖼️ Рамки профиля','Особые косметические рамки, открываемые за сложные достижения'),
         'special':('🌟 Особые победы','Победы в овертаймах и сериях буллитов'),
+        'records':('🏅 Великие рекорды','Самые высокие достижения в карьере хоккеиста'),
     }
 
     async def achievement_stats(session, user):
@@ -3056,6 +3061,9 @@ async def main():
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
             stats=await achievement_stats(s,u)
+            claimed_rows=(await s.scalars(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.period_key=='all',QuestProgress.quest_key.like('achievement_%'),QuestProgress.claimed.is_(True)))).all()
+            claimed_keys={row.quest_key.removeprefix('achievement_') for row in claimed_rows}
+            ready_count=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4] and item[0] not in claimed_keys)
             total_done=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4])
             lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━']
             lines.extend(description for title,description in ACHIEVEMENT_GROUPS.values())
@@ -3063,20 +3071,25 @@ async def main():
             kb=InlineKeyboardBuilder()
             for group,(title,description) in ACHIEVEMENT_GROUPS.items():
                 kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
+            if ready_count: kb.button(text=f'🎁 Забрать награды всех квестов ({ready_count})',callback_data='achievementclaim:all')
             kb.adjust(2)
             await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data.startswith('achievementnav:'))
     async def achievement_navigation(c:CallbackQuery):
         parts=c.data.split(':')
-        if len(parts)!=3:
+        if len(parts)<2 or len(parts)>3:
             await c.answer('Некорректный запрос.',show_alert=True); return
-        mode,value=parts[1],parts[2]
+        mode=parts[1]
+        value=parts[2] if len(parts)==3 else ''
         async with Session() as s:
             try: u=await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             stats=await achievement_stats(s,u)
             if mode=='categories':
+                claimed_rows=(await s.scalars(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.period_key=='all',QuestProgress.quest_key.like('achievement_%'),QuestProgress.claimed.is_(True)))).all()
+                claimed_keys={row.quest_key.removeprefix('achievement_') for row in claimed_rows}
+                ready_count=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4] and item[0] not in claimed_keys)
                 total_done=sum(1 for item in ACHIEVEMENTS if stats[item[3]]>=item[4])
                 lines=['🏅 <b>ДОСТИЖЕНИЯ</b>','━━━━━━━━━━━━━━']
                 lines.extend(description for title,description in ACHIEVEMENT_GROUPS.values())
@@ -3084,6 +3097,7 @@ async def main():
                 kb=InlineKeyboardBuilder()
                 for group,(title,description) in ACHIEVEMENT_GROUPS.items():
                     kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
+                if ready_count: kb.button(text=f'🎁 Забрать награды всех квестов ({ready_count})',callback_data='achievementclaim:all')
                 kb.adjust(2)
                 await c.message.edit_text('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
                 await c.answer()
@@ -3135,6 +3149,54 @@ async def main():
     @dp.callback_query(F.data.startswith('achievementclaim:'))
     async def achievement_claim(c:CallbackQuery):
         key=c.data.split(':',1)[1]
+        if key=='all':
+            async with Session() as s:
+                try: await active_user(s,c.from_user)
+                except ValueError as e: await c.answer(str(e),show_alert=True); return
+                u=await s.scalar(select(User).where(User.id==c.from_user.id).with_for_update())
+                if u is None: await c.answer('Игрок не найден.',show_alert=True); return
+                stats=await achievement_stats(s,u)
+                claimed_rows=(await s.scalars(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.period_key=='all',QuestProgress.quest_key.like('achievement_%'),QuestProgress.claimed.is_(True)))).all()
+                claimed_keys={row.quest_key.removeprefix('achievement_') for row in claimed_rows}
+                earned=[]
+                coins_total=gems_total=0
+                unlocked=set()
+                for quest in ACHIEVEMENTS:
+                    qkey,qtitle,qdescription,qstat,qgoal,qcoins,qgems,qgroup=quest
+                    if stats[qstat]<qgoal or qkey in claimed_keys: continue
+                    q=await s.scalar(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.quest_key=='achievement_'+qkey,QuestProgress.period_key=='all').with_for_update())
+                    if q is not None and q.claimed: continue
+                    if q is None:
+                        s.add(QuestProgress(user_id=u.id,quest_key='achievement_'+qkey,period_key='all',progress=qgoal,claimed=True))
+                    else:
+                        q.progress=qgoal; q.claimed=True
+                    coins_total+=qcoins; gems_total+=qgems
+                    frame_id=ACHIEVEMENT_FRAME_REWARDS.get(qkey)
+                    if frame_id: unlocked.add(frame_id)
+                    earned.append((qtitle,qcoins,qgems,frame_id))
+                if not earned:
+                    await c.answer('Нет новых выполненных достижений для получения награды.',show_alert=True); return
+                u.coins=(u.coins or 0)+coins_total
+                u.gems=(u.gems or 0)+gems_total
+                if unlocked:
+                    frames_setting=await s.get(AppSetting,f'profile_frames:{u.id}')
+                    try: current_frames=set(json.loads(frames_setting.setting_value or '[]')) if frames_setting else {'classic'}
+                    except (TypeError,ValueError): current_frames={'classic'}
+                    current_frames.update(('classic',*unlocked))
+                    encoded=json.dumps(sorted(current_frames),ensure_ascii=False)
+                    if frames_setting is None: s.add(AppSetting(setting_key=f'profile_frames:{u.id}',setting_value=encoded))
+                    else: frames_setting.setting_value=encoded
+                await s.commit()
+            await c.answer(f'Получено наград: {len(earned)}')
+            details=[]
+            for qtitle,qcoins,qgems,frame_id in earned:
+                line=f'🏅 <b>{html.escape(qtitle)}</b>\n🎁 Награда: +{qcoins:,} 🪙 · +{qgems} 💎'.replace(',',' ')
+                if frame_id: line+=f"\n🖼️ Рамка: {html.escape(PROFILE_FRAMES[frame_id]['name'])}"
+                details.append(line)
+            details.append(f'\n💰 Всего начислено: <b>+{coins_total:,}</b> 🪙 · <b>+{gems_total}</b> 💎'.replace(',',' '))
+            try: await c.message.answer('🎉 <b>НАГРАДЫ ЗА ДОСТИЖЕНИЯ ПОЛУЧЕНЫ!</b>\n\n'+'\n\n'.join(details),parse_mode='HTML')
+            except Exception: pass
+            return
         item=next((a for a in ACHIEVEMENTS if a[0]==key),None)
         if item is None:
             await c.answer('Достижение не найдено.',show_alert=True)
