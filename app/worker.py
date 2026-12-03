@@ -118,7 +118,7 @@ async def prepare_match(match_id,bot=None):
         # this claim both would generate and send two different lineups.
         m=await s.scalar(select(Match).where(Match.id==match_id)
                          .with_for_update().execution_options(populate_existing=True))
-        if not m or m.status not in ('queued','running'):
+        if not m or m.status not in ('queued','preparing','running'):
             logger.info('Match #%s preparation skipped: status=%s', match_id, m.status if m else 'missing')
             return
         if m.status=='running' and m.events: return
@@ -162,7 +162,7 @@ async def prepare_match(match_id,bot=None):
             if random.random()<.5: hs+=1
             else: as_+=1
         m.home_score=hs; m.away_score=as_; m.shootout=so; m.overtime=ot; m.events=events
-        m.home_goals=hg; m.away_goals=ag; m.minute=0; m.event_index=0; m.status='running'
+        m.home_goals=hg; m.away_goals=ag; m.minute=0; m.event_index=0; m.status='preparing'
         m.updated_at=now(); await s.commit()
         logger.info('Match #%s started: mode=%s home=%s away=%s score=%s:%s events=%s', m.id, m.mode, m.home_user_id, m.away_user_id, hs, as_, len(events))
         # Each team's text and its rink image are sent together as ONE photo message.
@@ -254,6 +254,15 @@ async def prepare_match(match_id,bot=None):
                 for roster,chem_value,power_value,team_name,label in lineups:
                     players_text='\n'.join(f'{card.position} — {card.player_name} · {card.ovr} OVR' for card in roster) or 'Игроки состава не найдены'
                     await send(bot,chat_id,f'{label}\n🏒 {team_name}\n{players_text}\n💪 Сила команды: {power_value} OVR\n🤝 Сыгранность: {chem_value}/40 · {chemistry_level(chem_value)}\n⚡ Бонус к эффективности: +{chemistry_bonus_percent(chem_value)}%')
+
+        # Start the match clock only after lineup delivery has been attempted.
+        async with Session() as start_session:
+            started=await start_session.scalar(select(Match).where(Match.id==match_id).with_for_update())
+            if started and started.status=='preparing':
+                started.status='running'
+                started.updated_at=now()
+                await start_session.commit()
+                logger.info('Match #%s clock started after lineup delivery',match_id)
 
 async def progress_referral_match(session, invitee_id):
     referral=await session.scalar(select(ReferralInvite).where(ReferralInvite.invitee_id==invitee_id).with_for_update())
@@ -653,7 +662,10 @@ async def process_match(match_id,bot):
     while True:
         async with Session() as s:
             m=await s.get(Match,match_id)
-            if not m or m.status not in ('running','completed'): return
+            if not m or m.status not in ('preparing','running','completed'): return
+            if m.status=='preparing':
+                await asyncio.sleep(0.5)
+                continue
             if m.status=='completed':
                 await finish_match(match_id,bot)
                 return
@@ -1244,7 +1256,7 @@ async def run_worker():
                 await process_contests(bot)
                 await matchmaking(bot)
                 async with Session() as s:
-                    queued=(await s.scalars(select(Match.id).where(Match.status=='queued').limit(20))).all()
+                    queued=(await s.scalars(select(Match.id).where(Match.status.in_(('queued','preparing'))).limit(20))).all()
                     running=(await s.scalars(select(Match.id).where(Match.status=='running').limit(20))).all()
                     pending_results=(await s.scalars(select(Match.id).where(Match.status=='completed',Match.result_sent.is_(False)).limit(20))).all()
                     searching_count=await s.scalar(select(func.count(Match.id)).where(Match.status=='searching'))
