@@ -6503,7 +6503,9 @@ async def main():
             await m.answer('❌ Не угадали. Можете пробовать снова — количество попыток не ограничено! Общая загадка остаётся активной для остальных участников.')
 
     worker_task=None
-    if os.getenv('RUN_MATCH_WORKER','1').strip().lower() not in ('0','false','no','off'):
+    # Match processing runs in the dedicated app.worker service. Do not start a
+    # second copy inside the Telegram polling process unless explicitly enabled.
+    if os.getenv('RUN_MATCH_WORKER','0').strip().lower() not in ('0','false','no','off'):
         async def embedded_match_worker():
             while True:
                 try:
