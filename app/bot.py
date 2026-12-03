@@ -1297,7 +1297,7 @@ async def main():
         async with Session() as s:
             user=await s.get(User,uid)
             cfg=await s.get(PackConfig,name)
-            d={'price':cfg.price,'currency':cfg.currency,'odds':(base['odds'] if name=='Обычный' else cfg.odds)} if cfg else base
+            d={'price':base['price'],'currency':base['currency'],'odds':(base['odds'] if name=='Обычный' else cfg.odds)} if cfg else base
             balance=f'🪙 Монеты: <b>{user.coins}</b> · 💎 Алмазы: <b>{user.gems}</b>' if user else ''
         currency='🪙' if d['currency']=='coins' else '💎'
         shown_odds=adjust_pack_odds(name, d['odds'])
