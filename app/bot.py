@@ -1854,11 +1854,9 @@ async def main():
                 return
             mid=mt.id
             status=mt.status
-        if status=='queued':
-            await m.answer(f'🚨 Матч #{mid} запускается. Трансляция начнётся сейчас.')
+        if status in ('queued','running'):
+            await m.answer(f'🚨 Запускаю или возобновляю трансляцию матча #{mid}.')
             await process_match(mid,m.bot)
-        else:
-            await m.answer(f'🏒 Матч #{mid} уже запущен. Статус и счёт: /match')
 
     @dp.message(Command('match'))
     async def match_status(m):
