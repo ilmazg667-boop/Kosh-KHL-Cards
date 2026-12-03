@@ -6887,7 +6887,7 @@ async def main():
     worker_task=None
     # Match processing runs in the dedicated app.worker service. Do not start a
     # second copy inside the Telegram polling process unless explicitly enabled.
-    if os.getenv('RUN_MATCH_WORKER','0').strip().lower() not in ('0','false','no','off'):
+    if os.getenv('RUN_MATCH_WORKER','1').strip().lower() not in ('0','false','no','off'):
         async def embedded_match_worker():
             while True:
                 try:
