@@ -146,7 +146,7 @@ async def open_pack(session,user,pack_name):
     if pack_name not in PACKS: raise ValueError('Неизвестный тип пака.')
     user=await session.scalar(select(User).where(User.id==user.id).with_for_update())
     cfg=await session.get(PackConfig,pack_name)
-    data={'price':cfg.price,'currency':cfg.currency,'odds':cfg.odds} if cfg else PACKS[pack_name]
+    data={'price':PACKS[pack_name]['price'],'currency':PACKS[pack_name]['currency'],'odds':cfg.odds} if cfg else PACKS[pack_name]
     currency=data['currency']; price=data['price']
     if getattr(user,currency)<price: raise ValueError('Недостаточно валюты.')
     adjusted_odds=adjust_pack_odds(pack_name, PACKS[pack_name]['odds'] if pack_name=='Обычный' else data['odds'])
