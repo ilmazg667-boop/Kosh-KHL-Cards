@@ -16,7 +16,7 @@ from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Au
     QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress, AdminQuest, AdminQuestProgress)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
-from .worker import run_worker, prepare_match, update_admin_quest_match
+from .worker import run_worker, prepare_match, process_match, update_admin_quest_match
 from .team_art import render_team_art_image
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
@@ -1354,14 +1354,14 @@ async def main():
             caption='🏒 МАТЧИ\n\nВыберите режим:'
         await send_section_photo(m,PHOTO_GAME,caption,reply_markup=pve_keyboard())
 
-    friendly_steps=set()
+    friendly_steps={}
     @dp.callback_query(F.data=='friendly_id_start')
     async def friendly_id_prompt(c:CallbackQuery):
-        friendly_steps.add(c.from_user.id)
+        friendly_steps[c.from_user.id]={'stage':'id'}
         kb=InlineKeyboardBuilder()
         kb.button(text='❌ Отмена',callback_data='friendly_id_cancel')
         await c.message.answer(
-            'Введите Telegram ID соперника для товарищеского матча.',
+            'Введите Telegram ID соперника для товарищеского матча. Следующим сообщением можно будет указать ставку монетами (0 — без ставки).',
             reply_markup=kb.as_markup()
         )
         await c.answer()
@@ -1369,42 +1369,90 @@ async def main():
     @dp.callback_query(F.data=='friendly_id_cancel')
     async def friendly_id_cancel(c:CallbackQuery):
         if c.from_user.id in friendly_steps:
-            friendly_steps.discard(c.from_user.id)
+            friendly_steps.pop(c.from_user.id,None)
             if c.message:
                 try:
-                    await c.message.edit_text('❌ Ввод Telegram ID отменён. Матч не создавался.')
+                    await c.message.edit_text('❌ Создание вызова отменено. Матч не создавался.')
                 except Exception:
-                    await c.message.answer('❌ Ввод Telegram ID отменён. Матч не создавался.')
+                    await c.message.answer('❌ Создание вызова отменено. Матч не создавался.')
             await c.answer('Отменено.')
             return
-        await c.answer('Сейчас нет активного ввода ID.',show_alert=True)
+        await c.answer('Сейчас нет активного ввода ID или ставки.',show_alert=True)
 
     @dp.message(lambda m: m.from_user.id in friendly_steps and not (m.text or '').startswith('/'))
     async def friendly_id_submit(m:Message):
-        raw_id=(m.text or '').strip()
-        if not raw_id.isdigit(): await m.answer('ID должен состоять только из цифр. Попробуйте ещё раз или отправьте /cancelchallenge.'); return
-        friendly_steps.discard(m.from_user.id)
-        target=int(raw_id)
+        state=friendly_steps.get(m.from_user.id) or {}
+        raw=(m.text or '').strip()
+        if state.get('stage')=='id':
+            if not raw.isdigit():
+                await m.answer('ID должен состоять только из цифр. Попробуйте ещё раз или отправьте /cancelchallenge.')
+                return
+            target=int(raw)
+            if target==m.from_user.id:
+                await m.answer('Нельзя вызвать самого себя. Введите ID другого игрока.')
+                return
+            state.update(stage='bet',target=target)
+            friendly_steps[m.from_user.id]=state
+            await m.answer('Введите размер ставки в монетах с каждого игрока. Отправьте 0, если хотите сыграть без ставки.')
+            return
+        if state.get('stage')!='bet':
+            friendly_steps.pop(m.from_user.id,None)
+            await m.answer('Состояние создания матча сброшено. Начните заново в разделе «Матчи».')
+            return
+        if not raw.isdigit():
+            await m.answer('Ставка должна быть целым числом от 0 до 1 000 000 монет.')
+            return
+        bet=int(raw)
+        if bet<0 or bet>1_000_000:
+            await m.answer('Ставка должна быть от 0 до 1 000 000 монет.')
+            return
+        target=int(state['target'])
+        friendly_steps.pop(m.from_user.id,None)
         async with Session() as s:
             try:
-                u=await active_user(s,m.from_user); target_user=await s.get(User,target)
+                u=await active_user(s,m.from_user)
+                u=await s.scalar(select(User).where(User.id==u.id).with_for_update())
+                target_user=await s.get(User,target)
                 if not target_user or target_user.is_banned: raise ValueError('Игрок не найден или заблокирован.')
-                if target==u.id: raise ValueError('Нельзя вызвать самого себя.')
+                if u.coins<bet: raise ValueError('Недостаточно монет для выбранной ставки.')
                 rows=await lineup(s,u.id); cards=[x for _,x in rows]
-                if len(rows)!=6 or {x.position for x in cards}!=set(POSITIONS): raise ValueError('Сначала соберите полный состав из шести разных позиций.')
+                if len(rows)!=6 or {x.position for x in cards}!=set(POSITIONS):
+                    raise ValueError('Сначала соберите полный состав из шести разных позиций.')
                 active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==u.id,Match.away_user_id==u.id),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,u.id)
                 target_active=await s.scalar(select(Match.id).where(or_(Match.home_user_id==target,Match.away_user_id==target),Match.status.in_(['queued','running','challenge']))) or await s.get(MatchQueue,target)
                 if active: raise ValueError('У вас уже есть активный матч.')
                 if target_active: raise ValueError('У выбранного игрока уже есть активный матч.')
                 from .game import team_power
-                match=Match(mode='challenge',status='challenge',home_user_id=u.id,away_user_id=target,home_name=u.first_name or str(u.id),away_name=target_user.first_name or str(target),home_power=team_power(cards),home_goalie=next(x.ovr for x in cards if x.position=='G'))
+                u.coins-=bet
+                match=Match(mode='challenge',status='challenge',home_user_id=u.id,away_user_id=target,
+                    home_name=u.first_name or str(u.id),away_name=target_user.first_name or str(target),
+                    home_power=team_power(cards),home_goalie=next(x.ovr for x in cards if x.position=='G'),bet=bet)
                 s.add(match); await s.commit(); await s.refresh(match)
-                kb=InlineKeyboardBuilder(); kb.button(text='✅ Принять матч',callback_data=f'chacc:{match.id}'); kb.button(text='❌ Отклонить',callback_data=f'chdec:{match.id}'); kb.adjust(1)
-                try: await m.bot.send_message(target,f'🏒 Товарищеский вызов от {u.first_name or u.id}. Матч #{match.id}, без ставки.',reply_markup=kb.as_markup())
+                kb=InlineKeyboardBuilder()
+                kb.button(text='✅ Принять матч',callback_data=f'chacc:{match.id}')
+                kb.button(text='❌ Отклонить',callback_data=f'chdec:{match.id}')
+                kb.adjust(1)
+                try:
+                    await m.bot.send_message(
+                        target,
+                        f'🏒 Товарищеский вызов от {u.first_name or u.id}. Матч #{match.id}.\\n'
+                        f'💰 Ставка: {bet:,} 🪙 с каждого игрока.' if bet else
+                        f'🏒 Товарищеский вызов от {u.first_name or u.id}. Матч #{match.id}, без ставки.',
+                        reply_markup=kb.as_markup()
+                    )
                 except Exception:
-                    match.status='delivery_failed'; await s.commit(); await m.answer('Не удалось доставить вызов. Убедитесь, что соперник запускал бота.'); return
-                await m.answer(f'Вызов отправлен игроку {target}. Ожидаем подтверждения.')
-            except ValueError as e: await m.answer(str(e))
+                    u.coins+=bet
+                    match.status='delivery_failed'
+                    await s.commit()
+                    await m.answer('Не удалось доставить вызов. Ставка возвращена. Убедитесь, что соперник запускал бота.')
+                    return
+                await m.answer(
+                    f'Вызов отправлен игроку {target}. '
+                    f'Ваша ставка {bet:,} 🪙 зарезервирована.' if bet else
+                    f'Вызов отправлен игроку {target}. Матч без ставки. Ожидаем подтверждения.'
+                )
+            except ValueError as e:
+                await m.answer(str(e))
 
     @dp.callback_query(F.data=='pve_start')
     async def pve_from_menu(c:CallbackQuery):
@@ -1545,11 +1593,29 @@ async def main():
             rows=await lineup(s,u.id); cards=[x for _,x in rows]
             if len(rows)!=6 or {x.position for _,x in rows}!=set(POSITIONS): await c.answer('Сначала соберите полный состав из шести разных позиций.',show_alert=True); return
             from .game import team_power
-            u.coins-=m.bet; m.away_power=team_power(cards); m.away_goalie=next(x.ovr for x in cards if x.position=='G'); m.status='queued'
+            u.coins-=m.bet
+            m.away_power=team_power(cards)
+            m.away_goalie=next(x.ovr for x in cards)
+            m.status='queued'
             await s.commit()
-            await c.message.answer(f'✅ Вызов #{mid} принят. Матч начинается!')
-            await c.bot.send_message(m.home_user_id,f'✅ Игрок принял ваш вызов. Матч #{mid} начинается!')
-        await c.answer()
+            await c.answer('Матч запускается!')
+            await c.message.answer(
+                f'✅ Вызов #{mid} принят. Подготавливаем составы и запускаем матч.\\n'
+                f'💰 Ставка: {m.bet:,} 🪙 с каждого.' if m.bet else
+                f'✅ Вызов #{mid} принят. Подготавливаем составы и запускаем матч без ставки.'
+            )
+            try:
+                await c.bot.send_message(
+                    m.home_user_id,
+                    f'✅ Игрок принял ваш вызов. Матч #{mid} запускается.\\n'
+                    f'💰 Ставка: {m.bet:,} 🪙 с каждого.' if m.bet else
+                    f'✅ Игрок принял ваш вызов. Матч #{mid} запускается без ставки.'
+                )
+            except Exception:
+                pass
+        # The challenge becomes queued only after acceptance. Explicitly start
+        # processing now instead of relying solely on the periodic worker poll.
+        asyncio.create_task(process_match(mid,c.bot),name=f'challenge-match-{mid}')
 
     @dp.callback_query(F.data.startswith('chdec:'))
     async def challenge_decline(c:CallbackQuery):
@@ -1564,7 +1630,7 @@ async def main():
     @dp.message(Command('cancelchallenge'))
     async def cancel_challenge(m):
         if m.from_user.id in friendly_steps:
-            friendly_steps.discard(m.from_user.id); await m.answer('Ввод ID отменён.'); return
+            friendly_steps.pop(m.from_user.id,None); await m.answer('Создание вызова отменено.'); return
         async with Session() as s:
             row=await s.scalar(select(Match).where(Match.home_user_id==m.from_user.id,Match.status=='challenge').order_by(Match.id.desc()).with_for_update())
             if not row: await m.answer('Активного исходящего вызова нет.'); return
