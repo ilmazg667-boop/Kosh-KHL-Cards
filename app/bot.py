@@ -2986,6 +2986,10 @@ async def main():
         ('frame_sniper','🎯 Снайперская точность','Забить 1 500 голов','goals',1500,18000,15,'frames'),
         ('frame_collector','💎 Мастер коллекции','Собрать 500 карточек','cards',500,20000,18,'frames'),
         ('frame_chemistry','🤝 Химия победы','Одержать 50 побед с сыгранностью от 32/40','chem_wins_32',50,20000,18,'frames'),
+        ('ot_win_1','⏱️ Король овертайма','Выиграть 10 матчей в овертайме','overtime_wins',10,12000,10,'special'),
+        ('ot_win_2','🔥 Властелин дополнительного времени','Выиграть 50 матчей в овертайме','overtime_wins',50,35000,30,'special'),
+        ('shootout_1','🥅 Мастер буллитов','Выиграть 10 матчей по буллитам','shootout_wins',10,15000,12,'special'),
+        ('shootout_2','👑 Легенда буллитов','Выиграть 40 матчей по буллитам','shootout_wins',40,45000,35,'special'),
     ]
     ACHIEVEMENT_GROUPS = {
         'matches':('🏒 Матчи','Количество сыгранных матчей'),
@@ -2995,6 +2999,7 @@ async def main():
         'rating':('⭐ Рейтинг','Ваш текущий рейтинг сезона'),
         'chemistry':('🤝 Сыгранность','Максимальная сыгранность, достигнутая вашим составом'),
         'frames':('🖼️ Рамки профиля','Особые косметические рамки, открываемые за сложные достижения'),
+        'special':('🌟 Особые победы','Победы в овертаймах и сериях буллитов'),
     }
 
     async def achievement_stats(session, user):
@@ -3008,6 +3013,8 @@ async def main():
         for threshold in (16,24,32):
             stats[f'chem_matches_{threshold}']=int(match_counts.get(str(threshold),0) or 0)
             stats[f'chem_wins_{threshold}']=int(win_counts.get(str(threshold),0) or 0)
+        stats['overtime_wins']=sum(1 for match in matches if match.overtime and ((match.home_user_id==user.id and match.home_score>match.away_score) or (match.away_user_id==user.id and match.away_score>match.home_score)))
+        stats['shootout_wins']=sum(1 for match in matches if match.shootout and ((match.home_user_id==user.id and match.home_score>match.away_score) or (match.away_user_id==user.id and match.away_score>match.home_score)))
         return stats
 
     async def achievement_global_counts(session):
@@ -3027,6 +3034,14 @@ async def main():
                 counts[key]=int(await session.scalar(select(func.count(card_counts.c.uid)).join(User,User.id==card_counts.c.uid).where(User.is_banned.is_(False),card_counts.c.total>=goal)) or 0)
             elif stat=='chemistry':
                 counts[key]=int(await session.scalar(select(func.count(ChemistryProgress.user_id)).join(User,User.id==ChemistryProgress.user_id).where(User.is_banned.is_(False),ChemistryProgress.best_score>=goal)) or 0)
+            elif stat in ('overtime_wins','shootout_wins'):
+                flag=Match.overtime if stat=='overtime_wins' else Match.shootout
+                rows=(await session.scalars(select(Match).where(Match.status=='completed',flag.is_(True)))).all()
+                totals={}
+                for match in rows:
+                    winner=match.home_user_id if match.home_score>match.away_score else match.away_user_id if match.away_score>match.home_score else 0
+                    if winner: totals[winner]=totals.get(winner,0)+1
+                counts[key]=sum(1 for uid,total in totals.items() if total>=goal and uid in active_ids)
             elif stat.startswith('chem_matches_') or stat.startswith('chem_wins_'):
                 field='match_counts' if stat.startswith('chem_matches_') else 'win_counts'
                 threshold=stat.rsplit('_',1)[-1]
@@ -3045,12 +3060,9 @@ async def main():
             kb=InlineKeyboardBuilder()
             total_done=0
             for group,(title,description) in ACHIEVEMENT_GROUPS.items():
-                items=[a for a in ACHIEVEMENTS if a[7]==group]
-                done=sum(1 for a in items if stats[a[3]]>=a[4]); total_done+=done
-                lines.append(f'\n{title} — <b>{done}/{len(items)}</b>\n{description}')
-                kb.button(text=f'{title} · {done}/{len(items)}',callback_data=f'achievementnav:cat:{group}')
-            lines.append(f'\n<b>Всего выполнено: {total_done} из {len(ACHIEVEMENTS)}</b>')
-            kb.adjust(1)
+                lines.append(f'\n{title}\n{description}')
+                kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
+            kb.adjust(2)
             await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data.startswith('achievementnav:'))
