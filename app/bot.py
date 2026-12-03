@@ -4227,6 +4227,35 @@ async def main():
             await c.message.answer(f'✅ Выдача по заданию #{qid} подтверждена. Игрок уведомлён.')
         await c.answer()
 
+    async def broadcast_admin_quest(bot,qid,title):
+        sent=failed=0
+        last_id=0
+        message=(
+            '📢 <b>НОВОЕ ЗАДАНИЕ ОТ АДМИНИСТРАЦИИ!</b>\\n\\n'
+            f'📋 Появилось новое задание: <b>{html.escape(title)}</b>\\n\\n'
+            'Чтобы посмотреть задание и условия, откройте:'
+            '\\n🏠 Главное меню → 🎉 Ивенты → 📋 Задания от администрации'
+        )
+        while True:
+            async with Session() as s:
+                ids=(await s.scalars(
+                    select(User.id).where(
+                        User.id>last_id,User.is_banned.is_(False)
+                    ).order_by(User.id).limit(500)
+                )).all()
+            if not ids:
+                break
+            for uid in ids:
+                try:
+                    await bot.send_message(uid,message,parse_mode='HTML')
+                    sent+=1
+                except Exception as e:
+                    failed+=1
+                    print(f'Не удалось отправить уведомление о задании игроку {uid}: {e}')
+                await asyncio.sleep(0.05)
+            last_id=ids[-1]
+        print(f'Рассылка нового админ-задания #{qid}: доставлено {sent}, ошибок {failed}')
+
     async def admin_quest_finish_create(target,state):
         data=state['data']
         async with Session() as s:
@@ -4237,9 +4266,11 @@ async def main():
                 status='active',created_by=target.from_user.id)
             s.add(q); await s.commit(); await s.refresh(q)
             qid=q.id
+            quest_title=q.title
         admin_steps.pop(target.from_user.id,None)
         reply_target=getattr(target,'message',None) or target
-        await reply_target.answer(f'✅ Задание #{qid} создано и опубликовано в разделе «Ивенты».',reply_markup=admin_keyboard())
+        await reply_target.answer(f'✅ Задание #{qid} создано и опубликовано в разделе «Ивенты». Начинаю уведомлять игроков.',reply_markup=admin_keyboard())
+        asyncio.create_task(broadcast_admin_quest(target.bot,qid,quest_title))
 
     @dp.callback_query(F.data.startswith('admcard:'))
     async def admin_card_picker(c:CallbackQuery):
