@@ -65,7 +65,7 @@ async def show_matchmaking_countdown(bot,chat_id,message_id,user_id):
                     return
             try:
                 await bot.edit_message_text(
-                    f'🔎 Ищем соперника из вашей лиги…\\n⏳ До предложения сыграть с ботом: <b>{remaining}</b> сек.',
+                    f'🔎 Ищем соперника из вашей лиги…\n⏳ До предложения сыграть с ботом: <b>{remaining}</b> сек.',
                     chat_id=chat_id,message_id=message_id,parse_mode='HTML'
                 )
             except Exception:
