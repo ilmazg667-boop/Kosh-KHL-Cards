@@ -3173,7 +3173,7 @@ async def main():
                     coins_total+=qcoins; gems_total+=qgems
                     frame_id=ACHIEVEMENT_FRAME_REWARDS.get(qkey)
                     if frame_id: unlocked.add(frame_id)
-                    earned.append((qtitle,qcoins,qgems,frame_id))
+                    earned.append((qtitle,qdescription,qcoins,qgems,frame_id))
                 if not earned:
                     await c.answer('Нет новых выполненных достижений для получения награды.',show_alert=True); return
                 u.coins=(u.coins or 0)+coins_total
