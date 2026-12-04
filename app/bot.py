@@ -3498,7 +3498,7 @@ async def main():
 
     RESET_SUPERADMIN_ID=1205576607
     # Keep Telegram accounts and static game/admin content; all player progress/history is wiped.
-    RESET_PRESERVED_TABLES={'users','cards','pack_configs','tournament_prize_configs',
+    RESET_PRESERVED_TABLES={'users','event_progress','cards','pack_configs','tournament_prize_configs',
         'seasons','promo_codes','audit_logs','admin_quests','app_settings','guess_photo_players'}
 
     async def reset_all_player_progress(session, actor_id):
@@ -3510,11 +3510,11 @@ async def main():
             await session.execute(delete(table))
         await session.execute(delete(Match))
 
-        # Reset gameplay/economy and daily event claim state while preserving account identity,
-        # registration date and bans.
+        # Reset gameplay/economy while preserving account identity, Advent progress,
+        # daily claim state, registration date and bans.
         await session.execute(User.__table__.update().values(
             team_name='Моя команда', coins=5000, gems=20, rating=0, lifetime_rating=0,
-            wins=0, losses=0, games=0, daily_claimed=''
+            wins=0, losses=0, games=0
         ))
 
         # Give every player a complete weakest starter lineup immediately after the wipe.
@@ -3566,7 +3566,7 @@ async def main():
         _TEAM_PLACEHOLDER_CACHE.clear()
 
         session.add(AuditLog(actor_id=actor_id,action='reset_all_players',target_id=0,
-            details='Полностью удалена история матчей и весь игровой прогресс; аккаунты и каталог сохранены'))
+            details='Удалена история матчей и игровой прогресс; аккаунты, EventProgress и каталог сохранены'))
 
     @dp.message(Command('resetplayers'))
     async def reset_players_command(m:Message):
@@ -3582,7 +3582,8 @@ async def main():
             'ВСЯ история матчей без исключений, статистика игроков, коллекции карточек, '
             'старые составы (взамен каждый игрок получит самый слабый стартовый состав), '
             'валюты сверх стартового баланса, рейтинг, рынок, аукционы, обмены, кланы, '
-            'турнирная статистика, задания, Battle Pass и весь прогресс Адвент-календаря.\\n\\n'
+            'турнирная статистика, задания и Battle Pass.\\n\\n'
+            '🎄 Прогресс Адвент-календаря, открытые дни, снежинки и полученные награды сохранятся.\\n\\n'
             'Каталог карточек, игровые настройки, промокоды и сами конкурсы останутся; '
             'счётчики использований промокодов и участие в конкурсах сбросятся.\\n\\n'
             'Это необратимая очистка игровой истории и прогресса.',
@@ -3611,7 +3612,7 @@ async def main():
             return
         await c.message.edit_text(
             '✅ Полный сброс выполнен: вся история матчей и игровой прогресс удалены. '
-            'Аккаунты сохранены, каждый игрок получил самый слабый стартовый состав.')
+            'Аккаунты и прогресс Адвент-календаря сохранены; каждый игрок получил самый слабый стартовый состав.')
         await c.answer('Полный сброс выполнен.')
 
     def admin_back_keyboard():
