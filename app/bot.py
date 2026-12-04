@@ -4466,7 +4466,7 @@ async def main():
                 f'Открыт: {opened}\nЗакрыт: {closed}\n'
                 f'Активаций: <b>{activations}/{limit}</b>\nУникальных игроков: {unique_users}\n'
                 f'Последняя активация: {latest_text}\n'
-                f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
+                f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · {data.get('spins',0)} 🎡 · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
                 reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1] in ('promo_close','promo_open'):
             code=action[2].upper()
