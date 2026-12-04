@@ -17,7 +17,7 @@ from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Au
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match, process_match, update_admin_quest_match
-from .wheel import start_wheel_server
+from .wheel import start_wheel_server, PRIZES as WHEEL_PRIZES
 from .team_art import render_team_art_image
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
@@ -5616,6 +5616,34 @@ async def main():
                 xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium,spins_awarded=promo.reward_spins))
             await s.commit()
         await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · {promo.reward_spins} 🎡 · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
+
+    @dp.message(Command('wheelodds'))
+    async def wheelodds(m):
+        if not admin(m.from_user.id): return
+        parts=(m.text or '').split()
+        labels=[item['label'] for item in WHEEL_PRIZES]
+        if len(parts)>1:
+            try:
+                weights=[int(value) for value in parts[1:]]
+                if len(weights)!=len(WHEEL_PRIZES) or any(value<0 or value>100 for value in weights) or sum(weights)!=100:
+                    raise ValueError()
+            except ValueError:
+                await m.answer('Укажите ровно 9 целых вероятностей от 0 до 100, сумма должна быть 100.\nПример: /wheelodds 25 10 15 5 20 10 4 4 7')
+                return
+            async with Session() as s:
+                setting=await s.get(AppSetting,'wheel_prize_weights')
+                value=json.dumps(weights)
+                if setting: setting.setting_value=value
+                else: s.add(AppSetting(setting_key='wheel_prize_weights',setting_value=value))
+                await audit(s,m.from_user.id,'wheel_odds_update',0,value)
+                await s.commit()
+            await m.answer('✅ Вероятности рулетки обновлены:\n'+'\n'.join(f'{label}: {weight}%' for label,weight in zip(labels,weights)))
+            return
+        async with Session() as s:
+            setting=await s.get(AppSetting,'wheel_prize_weights')
+        try: weights=json.loads(setting.setting_value) if setting else [item['weight'] for item in WHEEL_PRIZES]
+        except (TypeError,ValueError): weights=[item['weight'] for item in WHEEL_PRIZES]
+        await m.answer('🎡 <b>ВЕРОЯТНОСТИ РУЛЕТКИ</b>\n'+'\n'.join(f'{label}: {weight}%' for label,weight in zip(labels,weights))+'\n\nИзменить: /wheelodds 25 10 15 5 20 10 4 4 7\nПорядок секторов: 5k монет, 15k монет, 10 кристаллов, 30 кристаллов, обычная карточка, редкая карточка, карточка 90+ OVR, дополнительный спин, пустой сектор.',parse_mode='HTML')
 
     @dp.message(Command('givespins'))
     async def givespins(m):
