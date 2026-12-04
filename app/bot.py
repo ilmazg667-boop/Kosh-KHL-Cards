@@ -4466,7 +4466,7 @@ async def main():
                 f'Открыт: {opened}\nЗакрыт: {closed}\n'
                 f'Активаций: <b>{activations}/{limit}</b>\nУникальных игроков: {unique_users}\n'
                 f'Последняя активация: {latest_text}\n'
-                f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · {data.get('spins',0)} 🎡 · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
+                f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · {p.reward_spins} 🎡 · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
                 reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1] in ('promo_close','promo_open'):
             code=action[2].upper()
@@ -5351,7 +5351,7 @@ async def main():
                         await audit(s,m.from_user.id,'promo_create',0,f'{data["code"]}:{data["coins"]}:{data["gems"]}:{data["xp"]}:{data["premium"]}:spins={data.get("spins",0)}:{limit}')
                         await s.commit()
                     admin_steps.pop(m.from_user.id,None)
-                    await m.answer(f'✅ Промокод {data["code"]} создан!\nНаграда: {data["coins"]} 🪙 · {data["gems"]} 💎 · {data["xp"]} XP · Premium: {"да" if data["premium"] else "нет"}\nЛимит: {limit if limit else "без ограничений"}',reply_markup=admin_keyboard())
+                    await m.answer(f'✅ Промокод {data["code"]} создан!\nНаграда: {data["coins"]} 🪙 · {data["gems"]} 💎 · {data["xp"]} XP · {data.get("spins",0)} 🎡 · Premium: {"да" if data["premium"] else "нет"}\nЛимит: {limit if limit else "без ограничений"}',reply_markup=admin_keyboard())
                 return
             if kind in ('setallcoins','setallgems') and step=='amount':
                 amount=int(m.text.strip())
