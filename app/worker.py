@@ -801,76 +801,10 @@ async def finalize_daily_tournament(session, tournament, bot, actor_id=0):
     logger.info('Daily tournament %s finalized, rewards paid and standings announced; record retained as closed',tid)
 
 
-async def cancel_daily_tournament(session,tournament,bot):
-    """Cancel an unattended daily event without paying prizes."""
-    tournament.status='cancelled'
-    await session.commit()
-    user_ids=(await session.scalars(
-        select(TournamentEntry.user_id).where(TournamentEntry.tournament_id==tournament.id)
-    )).all()
-    title=tournament.title or 'Без названия'
-    for uid in user_ids:
-        await send(bot,uid,
-            f'🚫 Турнир «{title}» автоматически отменён в 20:30 МСК. '
-            'Администратор не завершил его вовремя, награды не начислялись.')
-
 async def close_old_tournaments(session,bot):
-    """Tournament is continuous; calendar date is used only for reminder/auto-cancel schedule."""
-    current_time=now()
-    today_key=current_time.date().isoformat()
-    current=await session.scalar(
-        select(DailyTournament).where(DailyTournament.status=='open').order_by(DailyTournament.id.desc())
-    )
-    # Send the 20:00 reminder only if the tournament existed at least 10 hours
-    # before the reminder time. A newly created tournament should not nag admins.
-    reminder_at=datetime.combine(current_time.date(),datetime.min.time(),tzinfo=MOSCOW)+timedelta(hours=20)
-    created_at=current.created_at if current else None
-    if created_at and created_at.tzinfo is None:
-        created_at=created_at.replace(tzinfo=timezone.utc)
-    reminder_eligible=bool(current and created_at and created_at.astimezone(MOSCOW)<=reminder_at-timedelta(hours=10))
-    if reminder_eligible and current_time.hour==20 and current_time.minute<30:
-        from .models import AuditLog
-        reminded=await session.scalar(select(AuditLog.id).where(
-            AuditLog.action=='tournament_reminder_20',
-            AuditLog.target_id==current.id,
-            AuditLog.details==today_key
-        ).limit(1))
-        if not reminded:
-            for admin_id in ADMIN_IDS:
-                await send(bot,admin_id,
-                    f'⏰ Напоминание: турнир «{current.title or "Без названия"}» ещё открыт. '
-                    'Завершите его до 20:30 МСК.')
-            await audit_worker(session,current.id,'tournament_reminder_20',today_key)
-    # Only auto-cancel tournaments that were already open by 10:00 Moscow time.
-    # A tournament created later gets the full day and is evaluated on the next day.
-    if current and reminder_eligible and (current_time.hour>20 or (current_time.hour==20 and current_time.minute>=30)):
-        from .models import AuditLog
-        auto_started_today=await session.scalar(select(AuditLog.id).where(
-            AuditLog.action.in_(['tournament_auto_started_2030','tournament_started_after_2030']),
-            AuditLog.target_id==current.id,
-            AuditLog.details==today_key
-        ).limit(1))
-        if not auto_started_today:
-            await cancel_daily_tournament(session,current,bot)
-            for admin_id in ADMIN_IDS:
-                await send(bot,admin_id,
-                    f'🚫 Турнир «{current.title or "Без названия"}» автоматически отменён в 20:30 МСК: '
-                    'администратор не завершил его вовремя. Награды не начислялись.')
-            # The next event starts immediately; tournament identity is independent of calendar dates.
-            next_event=DailyTournament(tournament_date=str(int(current_time.timestamp())),title='',status='open')
-            session.add(next_event)
-            await session.flush()
-            users=(await session.scalars(select(User.id))).all()
-            await audit_worker(session,next_event.id,'tournament_auto_started_2030',today_key)
-            await session.commit()
-            for uid in users:
-                await send(bot,uid,
-                    f'🏆 Начался новый турнир «{next_event.title or "ТУРНИР"}»! '
-                    'Сыграйте матч, чтобы попасть в турнирную таблицу и побороться за призы.')
-            for admin_id in ADMIN_IDS:
-                await send(bot,admin_id,
-                    '🟢 Автоматически начат новый турнир. Название можно задать или изменить '
-                    'в любое время в админ-панели.')
+    """Турниры больше не закрываются автоматически по времени."""
+    return
+
 
 async def audit_worker(session,target_id,action,details=''):
     from .models import AuditLog
