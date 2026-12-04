@@ -1070,7 +1070,7 @@ async def main():
                 oc.slot=''; await s.commit()
                 await send_team_art(c.message,s,c.from_user.id,bot=c.bot,replace_message=True,team_name=u.team_name)
             elif action=='choose':
-                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos,Card.league!='Эксклюзив').order_by(OwnedCard.id.desc()).limit(200))).all()
+                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos).order_by(OwnedCard.id.desc()).limit(200))).all()
                 # Show each hockey player only once, even when the collection has
                 # multiple owned copies or card editions. Prefer the strongest
                 # available copy, keeping its own OwnedCard ID for equip actions.
