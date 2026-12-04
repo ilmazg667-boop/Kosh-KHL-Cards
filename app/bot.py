@@ -3494,14 +3494,25 @@ async def main():
         # Remove player-owned records in FK-safe order, but retain Telegram accounts and Advent state.
         from sqlalchemy import delete, select
         for table in reversed(Base.metadata.sorted_tables):
-            if table.name in RESET_PRESERVED_TABLES:
+            if table.name in RESET_PRESERVED_TABLES or table.name == 'matches':
                 continue
             await session.execute(delete(table))
 
-        # Reset gameplay/economy while preserving Telegram IDs, names, registration dates and bans.
+        # Advent task requirements are calculated from completed matches during Dec 1–31.
+        # Retain only those current-year event matches; clear every other match record.
+        advent_start=datetime(now().year,12,1,tzinfo=MOSCOW)
+        advent_end=now()
+        await session.execute(delete(Match).where(or_(
+            Match.status!='completed', Match.finished_at.is_(None),
+            Match.finished_at<advent_start, Match.finished_at>advent_end,
+            Match.mode.notin_(['pve','ranked','pvp','bot','clan','tournament'])
+        )))
+
+        # Reset gameplay/economy while preserving Telegram IDs, names, registration dates,
+        # bans and today's daily-claim flag (used by the Advent task).
         await session.execute(User.__table__.update().values(
             team_name='Моя команда', coins=5000, gems=20, rating=0, lifetime_rating=0,
-            wins=0, losses=0, games=0, daily_claimed=''
+            wins=0, losses=0, games=0
         ))
 
         # Keep promo codes, but allow every player to redeem them again after the wipe.
