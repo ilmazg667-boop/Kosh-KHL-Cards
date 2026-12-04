@@ -31,8 +31,8 @@ async def init_db():
         if DATABASE_URL.startswith('sqlite'):
             for table, columns in {
                 'users': {'last_name': "VARCHAR(128) NOT NULL DEFAULT ''", 'team_name': "VARCHAR(40) NOT NULL DEFAULT 'Моя команда'", 'ban_reason': "VARCHAR(500) NOT NULL DEFAULT ''", 'ban_until': 'DATETIME'},
-                'promo_codes': {'reward_xp': 'INTEGER NOT NULL DEFAULT 0', 'reward_premium': 'BOOLEAN NOT NULL DEFAULT 0', 'reward_card_ids': "JSON NOT NULL DEFAULT '[]'", 'closed_at': 'DATETIME', 'reward_spins': 'INTEGER NOT NULL DEFAULT 0'},
-                'promo_redemptions': {'xp_awarded': 'INTEGER NOT NULL DEFAULT 0', 'premium_awarded': 'BOOLEAN NOT NULL DEFAULT 0', 'spins_awarded': 'INTEGER NOT NULL DEFAULT 0'},
+                'promo_codes': {'reward_xp': 'INTEGER NOT NULL DEFAULT 0', 'reward_premium': 'BOOLEAN NOT NULL DEFAULT 0', 'reward_card_ids': "JSON NOT NULL DEFAULT '[]'", 'closed_at': 'DATETIME'},
+                'promo_redemptions': {'xp_awarded': 'INTEGER NOT NULL DEFAULT 0', 'premium_awarded': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'matches': {'result_sent': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'battlepass_progress': {'xp_curve': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'daily_tournaments': {'title': "VARCHAR(100) NOT NULL DEFAULT ''", 'ends_at': 'DATETIME'},
@@ -66,8 +66,6 @@ async def init_db():
                 'ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ',
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS xp_awarded INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS premium_awarded BOOLEAN NOT NULL DEFAULT FALSE',
-                'ALTER TABLE promo_redemptions ADD COLUMN IF NOT EXISTS spins_awarded INTEGER NOT NULL DEFAULT 0',
-                'ALTER TABLE promo_codes ADD COLUMN IF NOT EXISTS reward_spins INTEGER NOT NULL DEFAULT 0',
                 'ALTER TABLE matches ADD COLUMN IF NOT EXISTS result_sent BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE match_queue ADD COLUMN IF NOT EXISTS bot_offer_sent BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE event_progress ADD COLUMN IF NOT EXISTS packs_opened INTEGER NOT NULL DEFAULT 0',
