@@ -635,13 +635,15 @@ async def claim_bp_reward(session,user_id,level,premium=False):
         excluded=pack_card_exclusion()
         catalogue=(await session.scalars(select(Card).where(Card.active.is_(True),excluded))).all()
         catalogue=unique_player_cards(catalogue)
-        cards=[card for card in catalogue if card.rarity==target_rarity and card.source!='demo']
+        # Premium bonus cards may be any rarity, but never below 83 OVR.
+        bonus_pool=[card for card in catalogue if int(card.ovr or 0)>=83]
+        cards=[card for card in bonus_pool if card.rarity==target_rarity and card.source!='demo']
         if not cards:
-            cards=[card for card in catalogue if card.rarity==target_rarity]
+            cards=[card for card in bonus_pool if card.rarity==target_rarity]
         if not cards:
-            cards=[card for card in catalogue if card.source!='demo']
+            cards=[card for card in bonus_pool if card.source!='demo']
         if not cards:
-            cards=catalogue
+            cards=bonus_pool
         if not cards: raise ValueError('Бонусная карточка пока недоступна: в базе нет активных карточек.')
         card=random.choice(cards); session.add(OwnedCard(user_id=user_id,card_id=card.id,slot=''))
         reward_text=f'🎴 Бонусная карточка: {card.player_name} · {card.ovr} OVR · {card.rarity}'
