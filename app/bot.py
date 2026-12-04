@@ -5,11 +5,11 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BufferedInputFile
+from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove, InlineKeyboardButton, InlineKeyboardMarkup, BotCommand, BufferedInputFile, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select, desc, func, or_, delete, text
 from sqlalchemy.exc import IntegrityError
-from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
+from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE, WEBAPP_URL
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
@@ -17,6 +17,7 @@ from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Au
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
 from .worker import run_worker, prepare_match, process_match, update_admin_quest_match
+from .wheel import start_wheel_server
 from .team_art import render_team_art_image
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
@@ -36,7 +37,7 @@ def keyboard():
         ('🏆 Топы','tops'),('🎉 Ивенты','events'),('🎁 Ежедневная награда','daily'),
         ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
-        ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),
+        ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎡 Рулетка','wheel'),('🎟 Промокоды','promo'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
@@ -5548,6 +5549,14 @@ async def main():
                 parse_mode='HTML'
             )
 
+    async def wheel_section(m):
+        if not WEBAPP_URL:
+            await m.answer('🎡 Рулетка почти готова. Для открытия мини-приложения администратору нужно указать WEBAPP_URL в настройках Railway.')
+            return
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🎡 Открыть колесо удачи',web_app=WebAppInfo(url=WEBAPP_URL+'/wheel'))
+        await m.answer('🎡 <b>КОЛЕСО УДАЧИ</b>\n\nКаждые 20 завершённых матчей дают один бесплатный спин. Дополнительные спины можно получить из конкурсов и промокодов. Награда начисляется автоматически.',parse_mode='HTML',reply_markup=kb.as_markup())
+
     @dp.message(F.text=='🎟 Промокоды')
     async def promo_section(m:Message):
         await m.answer('🎟 ПРОМОКОДЫ\nЧтобы активировать код, отправьте команду:\n/promo ВАШ_КОД')
@@ -6685,7 +6694,7 @@ async def main():
             'team':team,'play':play,'matches':matches,'events':events,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
             'daily':daily,'tournament':tournament,'clans':clan,'battlepass':battlepass,
-            'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
+            'profile':profile,'achievements':achievements,'balance':balance,'wheel':wheel_section,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
         handler=handlers.get(action)
         if not handler and action!='home':
@@ -6944,9 +6953,11 @@ async def main():
                     logging.exception('Embedded match worker stopped; restarting in 5 seconds')
                     await asyncio.sleep(5)
         worker_task=asyncio.create_task(embedded_match_worker(),name='embedded-match-worker')
+    wheel_runner = await start_wheel_server()
     try:
         await dp.start_polling(bot)
     finally:
+        await wheel_runner.cleanup()
         if worker_task:
             worker_task.cancel()
             await asyncio.gather(worker_task,return_exceptions=True)
