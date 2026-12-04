@@ -3497,37 +3497,27 @@ async def main():
         return kb.as_markup()
 
     RESET_SUPERADMIN_ID=1205576607
-    # Keep player identities and Advent progress, plus static game/admin content.
-    RESET_PRESERVED_TABLES={'users','event_progress','cards','pack_configs','tournament_prize_configs',
+    # Keep Telegram accounts and static game/admin content; all player progress/history is wiped.
+    RESET_PRESERVED_TABLES={'users','cards','pack_configs','tournament_prize_configs',
         'seasons','promo_codes','audit_logs','admin_quests','app_settings','guess_photo_players'}
 
     async def reset_all_player_progress(session, actor_id):
-        # Remove player-owned records in FK-safe order, but retain Telegram accounts and Advent state.
+        # Remove player-owned records in FK-safe order, then erase the complete match history.
         from sqlalchemy import delete, select
         for table in reversed(Base.metadata.sorted_tables):
             if table.name in RESET_PRESERVED_TABLES or table.name == 'matches':
                 continue
             await session.execute(delete(table))
+        await session.execute(delete(Match))
 
-        # Advent task requirements are calculated from completed matches during Dec 1–31.
-        # Retain only those current-year event matches; clear every other match record.
-        advent_start=datetime(now().year,12,1,tzinfo=MOSCOW)
-        advent_end=now()
-        await session.execute(delete(Match).where(or_(
-            Match.status!='completed', Match.finished_at.is_(None),
-            Match.finished_at<advent_start, Match.finished_at>advent_end,
-            Match.mode.notin_(['pve','ranked','pvp','bot','clan','tournament'])
-        )))
-
-        # Reset gameplay/economy while preserving Telegram IDs, names, registration dates,
-        # bans and today's daily-claim flag (used by the Advent task).
+        # Reset gameplay/economy and daily event claim state while preserving account identity,
+        # registration date and bans.
         await session.execute(User.__table__.update().values(
             team_name='Моя команда', coins=5000, gems=20, rating=0, lifetime_rating=0,
-            wins=0, losses=0, games=0
+            wins=0, losses=0, games=0, daily_claimed=''
         ))
 
         # Give every player a complete weakest starter lineup immediately after the wipe.
-        # Use the lowest-OVR active non-demo card for each of the six positions.
         starter_cards=[]
         for position in POSITIONS:
             card=await session.scalar(select(Card).where(
@@ -3543,7 +3533,7 @@ async def main():
                 for position,card_id in starter_cards
             )
 
-        # Keep promo codes, but allow every player to redeem them again after the wipe.
+        # Promo codes remain available for reuse after the reset.
         await session.execute(PromoCode.__table__.update().values(uses_count=0))
 
         # Preserve contest definitions but clear participation and winners.
@@ -3560,47 +3550,42 @@ async def main():
             except (TypeError, ValueError):
                 continue
 
-        # Remove per-player profile/customization flags without touching global settings.
-        await session.execute(delete(AppSetting).where(
-            or_(AppSetting.setting_key.like('profile_name:%'),
-                AppSetting.setting_key.like('profile_photo:%'),
-                AppSetting.setting_key.like('profile_frame:%'),
-                AppSetting.setting_key.like('profile_frames:%'),
-                AppSetting.setting_key.like('profile_show_%:%'),
-                AppSetting.setting_key.like('profile_edit_state:%'),
-                AppSetting.setting_key.like('secret_koshelev_%:%'),
-                AppSetting.setting_key.like('profile_template_upload_pending:%'))
-        ))
-        # Mark the career-stat boundary while retaining pre-reset Advent matches.
-        reset_marker=await session.get(AppSetting,'career_stats_reset_at')
-        if reset_marker:
-            reset_marker.setting_value=now().isoformat()
-        else:
-            session.add(AppSetting(setting_key='career_stats_reset_at',setting_value=now().isoformat()))
+        # Remove per-player profile/customization flags and rendered lineup caches.
+        await session.execute(delete(AppSetting).where(or_(
+            AppSetting.setting_key.like('profile_name:%'),
+            AppSetting.setting_key.like('profile_photo:%'),
+            AppSetting.setting_key.like('profile_frame:%'),
+            AppSetting.setting_key.like('profile_frames:%'),
+            AppSetting.setting_key.like('profile_show_%:%'),
+            AppSetting.setting_key.like('profile_edit_state:%'),
+            AppSetting.setting_key.like('secret_koshelev_%:%'),
+            AppSetting.setting_key.like('profile_template_upload_pending:%'),
+            AppSetting.setting_key.like('team_art_photo:%')
+        )))
         _LINEUP_STATS_CACHE.clear()
+        _TEAM_PLACEHOLDER_CACHE.clear()
 
         session.add(AuditLog(actor_id=actor_id,action='reset_all_players',target_id=0,
-            details='Сброшен игровой прогресс; аккаунты и EventProgress (Адвент) сохранены'))
+            details='Полностью удалена история матчей и весь игровой прогресс; аккаунты и каталог сохранены'))
 
     @dp.message(Command('resetplayers'))
     async def reset_players_command(m:Message):
         if m.from_user.id != RESET_SUPERADMIN_ID:
             return
         kb=InlineKeyboardBuilder()
-        kb.button(text='🧹 Да, сбросить игровой прогресс',callback_data='superreset:confirm')
+        kb.button(text='🧹 Да, полностью очистить игроков',callback_data='superreset:confirm')
         kb.button(text='❌ Отмена',callback_data='superreset:cancel')
         kb.adjust(1)
         await m.answer(
-            '⚠️ <b>СБРОС ИГРОВОГО ПРОГРЕССА</b>\n\n'
-            'Аккаунты Telegram, имена и баны сохранятся. Будут удалены коллекции карточек, '
+            '⚠️ <b>ПОЛНЫЙ СБРОС ИГРОКОВ</b>\\n\\n'
+            'Аккаунты Telegram, имена, даты регистрации и баны сохранятся. Будут удалены '
+            'ВСЯ история матчей без исключений, статистика игроков, коллекции карточек, '
             'старые составы (взамен каждый игрок получит самый слабый стартовый состав), '
-            'валюты сверх стартового баланса, рейтинг, матчи, рынок, аукционы, '
-            'обмены, кланы, турнирная статистика, задания и прогресс Battle Pass.\n\n'
-            '🎄 <b>Адвент-календарь сохранится полностью:</b> открытые дни, снежинки, '
-            'полученные награды и прогресс заданий. Каталог карточек, игровые настройки, '
-            'промокоды и сами конкурсы также останутся; участие в конкурсах сбросится.\n\n'
-            '⚠️ Карточки и валюта, ранее полученные из Адвента, тоже удалятся вместе с '
-            'остальным инвентарём. Игроки сохранят аккаунты и смогут начать игру заново.',
+            'валюты сверх стартового баланса, рейтинг, рынок, аукционы, обмены, кланы, '
+            'турнирная статистика, задания, Battle Pass и весь прогресс Адвент-календаря.\\n\\n'
+            'Каталог карточек, игровые настройки, промокоды и сами конкурсы останутся; '
+            'счётчики использований промокодов и участие в конкурсах сбросятся.\\n\\n'
+            'Это необратимая очистка игровой истории и прогресса.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
 
     @dp.callback_query(F.data.startswith('superreset:'))
@@ -3625,9 +3610,9 @@ async def main():
             await c.answer('Ошибка сброса. Данные не подтверждены как удалённые.',show_alert=True)
             return
         await c.message.edit_text(
-            '✅ Игровой прогресс сброшен. Аккаунты и прогресс Адвент-календаря сохранены. '
-            'Каждый игрок получил самый слабый стартовый состав и может сразу играть.')
-        await c.answer('Сброс выполнен.')
+            '✅ Полный сброс выполнен: вся история матчей и игровой прогресс удалены. '
+            'Аккаунты сохранены, каждый игрок получил самый слабый стартовый состав.')
+        await c.answer('Полный сброс выполнен.')
 
     def admin_back_keyboard():
         kb=InlineKeyboardBuilder()
