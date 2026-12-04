@@ -4840,7 +4840,7 @@ async def main():
                 if place<int(data.get('places',1)):
                     data['current_place']=place+1
                     state['step']='place_prize_type'
-                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels'); kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium'); kb.button(text='🎡 Спины рулетки',callback_data='adm:contests:placeprize:spins'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels'); kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
                     await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\n\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
                 else:
                     state['step']='duration'
@@ -5123,7 +5123,6 @@ async def main():
                     kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
                     kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                     kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
-                    kb.button(text='🎡 Спины рулетки',callback_data='adm:contests:placeprize:spins')
                     kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
                     kb.adjust(1)
                     await m.answer('🏅 <b>НАГРАДА ЗА 1 МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
