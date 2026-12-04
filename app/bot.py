@@ -5125,6 +5125,7 @@ async def main():
                     kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
                     kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                     kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
+                    kb.button(text='🎡 Спины рулетки',callback_data='adm:contests:placeprize:spins')
                     kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
                     kb.adjust(1)
                     await m.answer('🏅 <b>НАГРАДА ЗА 1 МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
@@ -5302,17 +5303,17 @@ async def main():
                     async with Session() as s:
                         if await s.get(PromoCode,code): await m.answer('Такой промокод уже существует. Придумайте другой.'); return
                     data['code']=code; state['step']='coins'
-                    await m.answer('Шаг 2 из 7. Сколько монет выдавать? 0 — без монет.')
+                    await m.answer('Шаг 2 из 8. Сколько монет выдавать? 0 — без монет.')
                 elif step=='coins':
                     value=int(m.text.strip())
                     if value<0: raise ValueError()
                     data['coins']=value; state['step']='gems'
-                    await m.answer('Шаг 3 из 7. Сколько алмазов выдавать? 0 — без алмазов.')
+                    await m.answer('Шаг 3 из 8. Сколько алмазов выдавать? 0 — без алмазов.')
                 elif step=='gems':
                     value=int(m.text.strip())
                     if value<0: raise ValueError()
                     data['gems']=value; state['step']='xp'
-                    await m.answer('Шаг 4 из 7. Сколько XP Battle Pass начислить? 0 — без XP.')
+                    await m.answer('Шаг 4 из 8. Сколько XP Battle Pass начислить? 0 — без XP.')
                 elif step=='xp':
                     value=int(m.text.strip())
                     if value<0 or value>100000: raise ValueError()
@@ -5613,7 +5614,26 @@ async def main():
             s.add(PromoRedemption(promo_code=code,user_id=u.id,coins_awarded=promo.reward_coins,gems_awarded=promo.reward_gems,
                 xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium,spins_awarded=promo.reward_spins))
             await s.commit()
-        await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
+        await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · {promo.reward_spins} 🎡 · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
+
+    @dp.message(Command('givespins'))
+    async def givespins(m):
+        if not admin(m.from_user.id): return
+        try:
+            _,uid,amount=m.text.split(); uid=int(uid); amount=int(amount)
+            if amount<1 or amount>10000: raise ValueError()
+        except Exception:
+            await m.answer('Использование: /givespins USER_ID КОЛИЧЕСТВО (от 1 до 10000)'); return
+        async with Session() as s:
+            user=await s.get(User,uid)
+            if not user: await m.answer('Игрок не найден.'); return
+            key=f'wheel_bonus_spins:{uid}'
+            setting=await s.get(AppSetting,key)
+            if setting: setting.setting_value=str(int(setting.setting_value or 0)+amount)
+            else: s.add(AppSetting(setting_key=key,setting_value=str(amount)))
+            await audit(s,m.from_user.id,'give_wheel_spins',uid,str(amount))
+            await s.commit()
+        await m.answer(f'✅ Игроку {uid} начислено {amount} дополнительных спинов 🎡.')
 
     @dp.message(Command('givecoins'))
     async def givecoins(m):
