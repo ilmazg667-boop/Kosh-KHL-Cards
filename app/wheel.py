@@ -2,7 +2,7 @@ import hashlib
 import hmac
 import json
 import os
-import random
+import secrets
 import time
 from urllib.parse import parse_qsl
 
@@ -119,7 +119,13 @@ async def wheel_spin(request):
         else:
             raise web.HTTPConflict(text="Нет доступных вращений")
 
-        prize = random.choices(PRIZES, weights=[item["weight"] for item in PRIZES], k=1)[0].copy()
+        ticket = secrets.randbelow(sum(item["weight"] for item in PRIZES))
+        prize = PRIZES[-1].copy()
+        for candidate in PRIZES:
+            ticket -= candidate["weight"]
+            if ticket < 0:
+                prize = candidate.copy()
+                break
         card_id = None
         if prize["type"] in ("card_common", "card_rare", "card_elite"):
             query = select(Card).where(Card.active.is_(True), Card.source != "demo")
@@ -135,7 +141,7 @@ async def wheel_spin(request):
                     select(Card).where(Card.active.is_(True), Card.source != "demo")
                 )).all()
             if cards:
-                card = random.choice(cards)
+                card = secrets.choice(cards)
                 card_id = card.id
                 session.add(OwnedCard(user_id=user_id, card_id=card.id, slot=""))
                 prize["label"] = f"{card.player_name} · {card.ovr} OVR"
