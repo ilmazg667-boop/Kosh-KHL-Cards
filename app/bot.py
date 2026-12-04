@@ -2497,9 +2497,24 @@ async def main():
         except ValueError: await m.answer('Введите сумму целым числом. Для отмены отправьте /cancelauction.'); return
         async with Session() as s:
             try:
-                u=await active_user(s,m.from_user); a=await place_bid(s,u,state['auction_id'],amount)
+                u=await active_user(s,m.from_user)
+                before=await s.get(Auction,state['auction_id'])
+                previous_bidder=before.winner_id if before else 0
+                previous_amount=before.highest_bid if before else 0
+                oc=await s.get(OwnedCard,before.owned_card_id) if before else None
+                card=await s.get(Card,oc.card_id) if oc else None
+                player_name=card.player_name if card else 'карточку'
+                a=await place_bid(s,u,state['auction_id'],amount)
                 auction_steps.pop(m.from_user.id,None)
-                await m.answer(f'✅ Ставка {amount} 🪙 принята. Деньги зарезервированы.')
+                await m.answer(f'✅ Ставка {amount:,} 🪙 принята. Деньги зарезервированы.'.replace(',',' '))
+                if previous_bidder and previous_bidder!=u.id:
+                    notice=(f'🔨 <b>ВАШУ СТАВКУ ПЕРЕБИЛИ!</b>\\n'
+                            f'Аукцион #{a.id} · {player_name}\\n'
+                            f'Ваша ставка: {previous_amount:,} 🪙\\n'
+                            f'Новая ставка: <b>{amount:,} 🪙</b>\\n'
+                            f'💰 Зарезервированные за вашу ставку монеты возвращены на баланс.').replace(',',' ')
+                    try: await m.bot.send_message(previous_bidder,notice,parse_mode='HTML')
+                    except Exception: pass
             except (ValueError,KeyError) as e: await m.answer(str(e))
 
     @dp.callback_query(F.data.startswith('auctionstop:'))
