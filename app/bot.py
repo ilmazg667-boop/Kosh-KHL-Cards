@@ -5348,7 +5348,7 @@ async def main():
                     async with Session() as s:
                         s.add(PromoCode(code=data['code'],reward_coins=data['coins'],reward_gems=data['gems'],
                             reward_xp=data['xp'],reward_premium=data['premium'],reward_spins=data.get('spins',0),reward_card_ids=data.get('card_ids',[]),max_uses=limit,uses_count=0,active=True))
-                        await audit(s,m.from_user.id,'promo_create',0,f'{data["code"]}:{data["coins"]}:{data["gems"]}:{data["xp"]}:{data["premium"]}:{limit}')
+                        await audit(s,m.from_user.id,'promo_create',0,f'{data["code"]}:{data["coins"]}:{data["gems"]}:{data["xp"]}:{data["premium"]}:spins={data.get("spins",0)}:{limit}')
                         await s.commit()
                     admin_steps.pop(m.from_user.id,None)
                     await m.answer(f'✅ Промокод {data["code"]} создан!\nНаграда: {data["coins"]} 🪙 · {data["gems"]} 💎 · {data["xp"]} XP · Premium: {"да" if data["premium"] else "нет"}\nЛимит: {limit if limit else "без ограничений"}',reply_markup=admin_keyboard())
