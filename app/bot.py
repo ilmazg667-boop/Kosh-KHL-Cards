@@ -3515,6 +3515,23 @@ async def main():
             wins=0, losses=0, games=0
         ))
 
+        # Give every player a complete weakest starter lineup immediately after the wipe.
+        # Use the lowest-OVR active non-demo card for each of the six positions.
+        starter_cards=[]
+        for position in POSITIONS:
+            card=await session.scalar(select(Card).where(
+                Card.active.is_(True), Card.source!='demo', Card.position==position
+            ).order_by(Card.ovr.asc(), Card.id.asc()).limit(1))
+            if card:
+                starter_cards.append((position,card.id))
+        if starter_cards:
+            user_ids=(await session.scalars(select(User.id))).all()
+            session.add_all(
+                OwnedCard(user_id=user_id,card_id=card_id,slot=position)
+                for user_id in user_ids
+                for position,card_id in starter_cards
+            )
+
         # Keep promo codes, but allow every player to redeem them again after the wipe.
         await session.execute(PromoCode.__table__.update().values(uses_count=0))
 
@@ -3557,7 +3574,8 @@ async def main():
         await m.answer(
             '⚠️ <b>СБРОС ИГРОВОГО ПРОГРЕССА</b>\n\n'
             'Аккаунты Telegram, имена и баны сохранятся. Будут удалены коллекции карточек, '
-            'составы, валюты сверх стартового баланса, рейтинг, матчи, рынок, аукционы, '
+            'старые составы (взамен каждый игрок получит самый слабый стартовый состав), '
+            'валюты сверх стартового баланса, рейтинг, матчи, рынок, аукционы, '
             'обмены, кланы, турнирная статистика, задания и прогресс Battle Pass.\n\n'
             '🎄 <b>Адвент-календарь сохранится полностью:</b> открытые дни, снежинки, '
             'полученные награды и прогресс заданий. Каталог карточек, игровые настройки, '
@@ -3589,7 +3607,7 @@ async def main():
             return
         await c.message.edit_text(
             '✅ Игровой прогресс сброшен. Аккаунты и прогресс Адвент-календаря сохранены. '
-            'Игроки могут заново открыть бота командой /start.')
+            'Каждый игрок получил самый слабый стартовый состав и может сразу играть.')
         await c.answer('Сброс выполнен.')
 
     def admin_back_keyboard():
