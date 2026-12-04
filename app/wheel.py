@@ -119,10 +119,21 @@ async def wheel_spin(request):
         else:
             raise web.HTTPConflict(text="Нет доступных вращений")
 
-        ticket = secrets.randbelow(sum(item["weight"] for item in PRIZES))
+        weights = [item["weight"] for item in PRIZES]
+        odds_setting = await session.get(AppSetting, "wheel_prize_weights")
+        if odds_setting:
+            try:
+                configured = json.loads(odds_setting.setting_value or "[]")
+                if len(configured) == len(PRIZES) and all(isinstance(x, int) and 0 <= x <= 100 for x in configured) and sum(configured) > 0:
+                    weights = configured
+            except (TypeError, ValueError):
+                pass
+        ticket = secrets.randbelow(sum(weights))
         prize = PRIZES[-1].copy()
-        for candidate in PRIZES:
-            ticket -= candidate["weight"]
+        for candidate, weight in zip(PRIZES, weights):
+            if weight <= 0:
+                continue
+            ticket -= weight
             if ticket < 0:
                 prize = candidate.copy()
                 break
