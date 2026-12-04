@@ -3870,7 +3870,7 @@ async def main():
                         kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
                         kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                         kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
-                                                kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
+                        kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
                         await c.message.answer(f'✅ Награда за {place} место: {prize["label"]}\n\n🏅 <b>НАГРАДА ЗА {int(place)+1} МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
                     else:
                         state['step']='duration'
