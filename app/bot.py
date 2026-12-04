@@ -3181,10 +3181,11 @@ async def main():
                 'хочешь посмотреть:'
             ]
             kb=InlineKeyboardBuilder()
+            # Keep the bulk-claim action in its own first row above all categories.
+            if ready_count: kb.button(text=f'🎁 Забрать все награды ({ready_count})',callback_data='achievementclaim:all')
             for group,(title,description) in ACHIEVEMENT_GROUPS.items():
                 kb.button(text=title,callback_data=f'achievementnav:cat:{group}')
-            if ready_count: kb.button(text=f'🎁 Забрать награды всех квестов ({ready_count})',callback_data='achievementclaim:all')
-            kb.adjust(2)
+            kb.adjust(1,2)
             await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data.startswith('achievementnav:'))
@@ -3312,7 +3313,7 @@ async def main():
                 await s.commit()
             await c.answer(f'Получено наград: {len(earned)}')
             details=[]
-            for qtitle,qcoins,qgems,frame_id in earned:
+            for qtitle,qdescription,qcoins,qgems,frame_id in earned:
                 line=f'🏅 <b>{html.escape(qtitle)}</b>\n🎁 Награда: +{qcoins:,} 🪙 · +{qgems} 💎'.replace(',',' ')
                 if frame_id: line+=f"\n🖼️ Рамка: {html.escape(PROFILE_FRAMES[frame_id]['name'])}"
                 details.append(line)
