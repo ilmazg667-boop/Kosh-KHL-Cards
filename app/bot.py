@@ -3536,19 +3536,24 @@ async def main():
         # Promo codes remain available for reuse after the reset.
         await session.execute(PromoCode.__table__.update().values(uses_count=0))
 
-        # Preserve contest definitions but clear participation and winners.
+        # Delete completed contest history, but keep active contest definitions running.
         contest_rows=(await session.scalars(select(AppSetting).where(
             AppSetting.setting_key.like('contest_history:%')
         ))).all()
         for row in contest_rows:
             try:
                 payload=json.loads(row.setting_value or '{}')
-                if isinstance(payload,dict):
+                if not isinstance(payload,dict):
+                    await session.delete(row)
+                    continue
+                if payload.get('status') == 'active':
                     payload['participants']=[]
                     payload['winners']=[]
                     row.setting_value=json.dumps(payload,ensure_ascii=False)
+                else:
+                    await session.delete(row)
             except (TypeError, ValueError):
-                continue
+                await session.delete(row)
 
         # Remove per-player profile/customization flags and rendered lineup caches.
         await session.execute(delete(AppSetting).where(or_(
@@ -3584,8 +3589,8 @@ async def main():
             'валюты сверх стартового баланса, рейтинг, рынок, аукционы, обмены, кланы, '
             'турнирная статистика, задания и Battle Pass.\\n\\n'
             '🎄 Прогресс Адвент-календаря, открытые дни, снежинки и полученные награды сохранятся.\\n\\n'
-            'Каталог карточек, игровые настройки, промокоды и сами конкурсы останутся; '
-            'счётчики использований промокодов и участие в конкурсах сбросятся.\\n\\n'
+            'Каталог карточек, игровые настройки и промокоды останутся. Завершённая история конкурсов удалится; '
+            'активные конкурсы сохранятся, но списки участников и победителей очистятся.\\n\\n'
             'Это необратимая очистка игровой истории и прогресса.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
 
