@@ -74,7 +74,7 @@ async def lineup(session, user_id):
     for oc in owned:
         if oc.slot in POSITIONS:
             c=await session.get(Card,oc.card_id)
-            if c: result.append((oc,c))
+            if c and c.league!='Эксклюзив': result.append((oc,c))
     return result
 
 async def audit(session, actor, action, target=0, details=''):
@@ -180,13 +180,13 @@ async def auto_best_lineup(session,user_id):
         card=await session.get(Card,oc.card_id)
         if card:
             cards_by_id[oc.id]=card
-    fixed={oc.slot:oc for oc in owned if oc.slot in POSITIONS and oc.locked}
+    fixed={oc.slot:oc for oc in owned if oc.slot in POSITIONS and oc.locked and cards_by_id.get(oc.id) and cards_by_id[oc.id].league!='Эксклюзив'}
     chosen={}
     for pos in POSITIONS:
         if pos in fixed:
             chosen[pos]=fixed[pos]
             continue
-        candidates=[oc for oc in owned if not oc.locked and cards_by_id.get(oc.id) and cards_by_id[oc.id].position==pos]
+        candidates=[oc for oc in owned if not oc.locked and cards_by_id.get(oc.id) and cards_by_id[oc.id].league!='Эксклюзив' and cards_by_id[oc.id].position==pos]
         if candidates:
             chosen[pos]=max(candidates,key=lambda oc:(cards_by_id[oc.id].ovr,oc.id))
     if len(chosen)!=len(POSITIONS):
@@ -222,6 +222,7 @@ async def equip_card(session,user_id,owned_id,slot):
     if not oc or oc.user_id!=user_id: raise ValueError('Карточка не найдена в вашей коллекции.')
     if oc.locked: raise ValueError('Карточка заблокирована торговой операцией.')
     card=await session.get(Card,oc.card_id)
+    if card.league=='Эксклюзив': raise ValueError('Карточки лиги «Эксклюзив» нельзя ставить в состав.')
     if card.position!=slot: raise ValueError(f'На позицию {slot} подходит только карточка той же позиции. Эта карточка: {card.position}.')
     existing=await session.scalar(select(OwnedCard).where(OwnedCard.user_id==user_id,OwnedCard.slot==slot).with_for_update())
     if existing and existing.id!=oc.id:
