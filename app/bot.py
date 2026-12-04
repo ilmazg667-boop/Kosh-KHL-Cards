@@ -3227,7 +3227,10 @@ async def main():
                 bar='🟩'*(pct//10)+'⬜'*(10-pct//10)
                 global_counts=await achievement_global_counts(s)
                 q=await s.scalar(select(QuestProgress).where(QuestProgress.user_id==u.id,QuestProgress.quest_key=='achievement_'+key,QuestProgress.period_key=='all'))
-                claimed=bool(q and q.claimed)
+                # A reward flag alone must not make an incomplete achievement look completed.
+                # Keep the claim recorded (to prevent duplicate payouts), but show it as received
+                # only while the live progress still satisfies the goal.
+                claimed=bool(q and q.claimed and current>=goal)
                 group_title=ACHIEVEMENT_GROUPS[group][0]
                 frame_reward=ACHIEVEMENT_FRAME_REWARDS.get(key)
                 reward_line=f'🎁 Награда: <b>{coins:,}</b> 🪙 · <b>{gems}</b> 💎'.replace(',',' ')
