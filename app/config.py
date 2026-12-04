@@ -11,4 +11,5 @@ elif DATABASE_URL.startswith("postgresql://"):
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "1205576607").split(",") if x.strip().isdigit()} | {8745667675, 1603657074, 5068548765}
 
+WEBAPP_URL = os.getenv('WEBAPP_URL', '').strip().rstrip('/')
 BATTLEPASS_PREMIUM_PRICE = 750
