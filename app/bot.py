@@ -3802,7 +3802,7 @@ async def main():
                 if not state or state.get('kind')!='contest_create' or state.get('step')!='place_prize_type':
                     await c.answer('Состояние создания конкурса потеряно. Запустите создание конкурса заново через админ-панель.',show_alert=True); return
                 prize_type=action[3]
-                if prize_type not in ('card','coins','gems','bp_levels','premium'):
+                if prize_type not in ('card','coins','gems','bp_levels','premium','spins'):
                     await c.answer('Неизвестный тип приза.',show_alert=True); return
                 state['data']['current_prize_type']=prize_type
                 state['step']='place_prize_value'
@@ -3810,7 +3810,8 @@ async def main():
                 prompts={'card':'Выберите карточку по лиге, команде и игроку.',
                          'coins':'Введите количество монет.',
                          'gems':'Введите количество кристаллов.',
-                         'bp_levels':'Введите количество уровней Battle Pass (от 1 до 100).'}
+                         'bp_levels':'Введите количество уровней Battle Pass (от 1 до 100).',
+                         'spins':'Введите количество дополнительных спинов рулетки.'}
                 if prize_type=='premium':
                     prize={'place':int(place),'type':'premium','label':'🎟 Premium Battle Pass'}
                     data.setdefault('prizes',[]).append(prize)
@@ -3822,6 +3823,7 @@ async def main():
                         kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
                         kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                         kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
+                        kb.button(text='🎡 Спины рулетки',callback_data='adm:contests:placeprize:spins')
                         kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
                         await c.message.answer(f'✅ Награда за {place} место: {prize["label"]}\n\n🏅 <b>НАГРАДА ЗА {int(place)+1} МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
                     else:
@@ -5138,12 +5140,12 @@ async def main():
                                 await m.answer('Активная карточка с таким ID не найдена. Введите ID ещё раз.'); return
                             prize['card_id']=card.id
                             prize['label']=f'🃏 {card.player_name} · {card.ovr} OVR'
-                    elif prize_type in ('coins','gems','bp_levels'):
-                        maximum=100000000 if prize_type=='coins' else (1000000 if prize_type=='gems' else 100)
+                    elif prize_type in ('coins','gems','bp_levels','spins'):
+                        maximum=100000000 if prize_type=='coins' else (1000000 if prize_type=='gems' else (1000 if prize_type=='spins' else 100))
                         if value<1 or value>maximum:
                             await m.answer(f'Введите число от 1 до {maximum:,}.'); return
                         prize['amount']=value
-                        prize['label']=f'{value:,} '+('🪙 монет' if prize_type=='coins' else ('💎 кристаллов' if prize_type=='gems' else '⭐ уровней Battle Pass'))
+                        prize['label']=f'{value:,} '+('🪙 монет' if prize_type=='coins' else ('💎 кристаллов' if prize_type=='gems' else ('🎡 спинов рулетки' if prize_type=='spins' else '⭐ уровней Battle Pass')))
                     else:
                         await m.answer('Выберите тип награды кнопкой.'); return
                     data['prizes'].append(prize)
@@ -5314,13 +5316,18 @@ async def main():
                 elif step=='xp':
                     value=int(m.text.strip())
                     if value<0 or value>100000: raise ValueError()
-                    data['xp']=value; state['step']='premium'
-                    await m.answer('Шаг 5 из 7. Подарить Premium Battle Pass? Ответьте да или нет.')
+                    data['xp']=value; state['step']='spins'
+                    await m.answer('Шаг 5 из 8. Сколько дополнительных спинов рулетки выдать? 0 — без спинов.')
+                elif step=='spins':
+                    value=int(m.text.strip())
+                    if value<0 or value>1000: raise ValueError()
+                    data['spins']=value; state['step']='premium'
+                    await m.answer('Шаг 6 из 8. Подарить Premium Battle Pass? Ответьте да или нет.')
                 elif step=='premium':
                     value=m.text.strip().lower()
                     if value not in ('да','нет','yes','no'): await m.answer('Ответьте «да» или «нет».'); return
                     data['premium']=value in ('да','yes'); state['step']='cards_count'
-                    await m.answer('Шаг 6 из 7. Сколько разных карточек игроков будет выдаваться за промокод? Укажите число от 0 до 20.')
+                    await m.answer('Шаг 7 из 8. Сколько разных карточек игроков будет выдаваться за промокод? Укажите число от 0 до 20.')
                 elif step=='cards_count':
                     count=int(m.text.strip())
                     if count<0 or count>20: raise ValueError()
@@ -5330,15 +5337,15 @@ async def main():
                         kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                         await m.answer(f'Выберите карточку 1 из {count}:',reply_markup=kb.as_markup())
                     else:
-                        state['step']='limit'; await m.answer('Шаг 7 из 7. Укажите максимальное число активаций. 0 — без ограничений.')
+                        state['step']='limit'; await m.answer('Шаг 8 из 8. Укажите максимальное число активаций. 0 — без ограничений.')
                 elif step=='limit':
                     limit=int(m.text.strip())
                     if limit<0: raise ValueError()
-                    if not any((data.get('coins',0),data.get('gems',0),data.get('xp',0),data.get('premium',False),data.get('card_ids',[]))):
+                    if not any((data.get('coins',0),data.get('gems',0),data.get('xp',0),data.get('spins',0),data.get('premium',False),data.get('card_ids',[]))):
                         await m.answer('Укажите хотя бы одну награду: монеты, алмазы, XP, Premium или карточки.'); return
                     async with Session() as s:
                         s.add(PromoCode(code=data['code'],reward_coins=data['coins'],reward_gems=data['gems'],
-                            reward_xp=data['xp'],reward_premium=data['premium'],reward_card_ids=data.get('card_ids',[]),max_uses=limit,uses_count=0,active=True))
+                            reward_xp=data['xp'],reward_premium=data['premium'],reward_spins=data.get('spins',0),reward_card_ids=data.get('card_ids',[]),max_uses=limit,uses_count=0,active=True))
                         await audit(s,m.from_user.id,'promo_create',0,f'{data["code"]}:{data["coins"]}:{data["gems"]}:{data["xp"]}:{data["premium"]}:{limit}')
                         await s.commit()
                     admin_steps.pop(m.from_user.id,None)
@@ -5598,8 +5605,13 @@ async def main():
                 ensure_bp_xp_curve(bp)
                 bp.xp=min(BP_MAX_XP,bp.xp+promo.reward_xp)
                 if promo.reward_premium: bp.premium=True
+            if promo.reward_spins:
+                bonus_key=f'wheel_bonus_spins:{u.id}'
+                bonus_setting=await s.get(AppSetting,bonus_key)
+                if bonus_setting: bonus_setting.setting_value=str(int(bonus_setting.setting_value or 0)+promo.reward_spins)
+                else: s.add(AppSetting(setting_key=bonus_key,setting_value=str(promo.reward_spins)))
             s.add(PromoRedemption(promo_code=code,user_id=u.id,coins_awarded=promo.reward_coins,gems_awarded=promo.reward_gems,
-                xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium))
+                xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium,spins_awarded=promo.reward_spins))
             await s.commit()
         await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
 
