@@ -1070,7 +1070,7 @@ async def main():
                 oc.slot=''; await s.commit()
                 await send_team_art(c.message,s,c.from_user.id,bot=c.bot,replace_message=True,team_name=u.team_name)
             elif action=='choose':
-                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos).order_by(OwnedCard.id.desc()).limit(200))).all()
+                rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False),Card.position==pos,Card.league!='Эксклюзив').order_by(OwnedCard.id.desc()).limit(200))).all()
                 # Show each hockey player only once, even when the collection has
                 # multiple owned copies or card editions. Prefer the strongest
                 # available copy, keeping its own OwnedCard ID for equip actions.
@@ -4699,7 +4699,7 @@ async def main():
             if code in ('EXCLUSIVE','RETIRED','NFA'): 
                 async with Session() as s:
                     if code=='EXCLUSIVE':
-                        cards=(await s.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo',Card.player_name=='Семён Кошелев',Card.ovr.in_([95,99])).order_by(Card.ovr))).all()
+                        cards=(await s.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo',Card.league=='Эксклюзив').order_by(Card.player_name,Card.ovr.desc(),Card.id.desc()))).all()
                     elif code=='RETIRED':
                         raw=(await s.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo',Card.league.in_(['Завершили карьеру','Завершил карьеру'])).order_by(Card.player_name,Card.ovr.desc(),Card.id.desc()))).all()
                         best={}
@@ -4770,7 +4770,7 @@ async def main():
             async with Session() as s:
                 target=await s.get(User,state.get('uid')) if state.get('kind')=='givecard' else None
                 card=await s.get(Card,cid)
-                if (state.get('kind')=='givecard' and not target) or not card or not card.active or card.source=='demo' or (action=='exclusiveplayer' and (card.player_name!='Семён Кошелев' or card.ovr not in (95,99))) or (action=='retiredplayer' and card.league not in ('Завершили карьеру','Завершил карьеру')) or (action=='nfaplayer' and card.league!='НСА'):
+                if (state.get('kind')=='givecard' and not target) or not card or not card.active or card.source=='demo' or (action=='exclusiveplayer' and card.league!='Эксклюзив') or (action=='retiredplayer' and card.league not in ('Завершили карьеру','Завершил карьеру')) or (action=='nfaplayer' and card.league!='НСА'):
                     await c.answer('Карточка больше недоступна или относится к другой категории.',show_alert=True); return
                 if state.get('kind')=='promo':
                     ids=state['data'].setdefault('card_ids',[])
