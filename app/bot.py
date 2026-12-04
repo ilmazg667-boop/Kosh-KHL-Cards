@@ -455,7 +455,16 @@ async def lineup_player_stats(session, cards):
     stats={key:{'games':0,'goals':0,'assists':0} for key in keys}
     if not keys:
         return stats
-    cache_key=tuple(sorted(keys))
+    # A full player reset may retain Advent matches for event progress. Those
+    # pre-reset matches must not contribute to post-reset career statistics.
+    reset_setting=await session.get(AppSetting,'career_stats_reset_at')
+    reset_at=None
+    if reset_setting and reset_setting.setting_value:
+        try:
+            reset_at=datetime.fromisoformat(reset_setting.setting_value)
+        except (TypeError,ValueError):
+            reset_at=None
+    cache_key=(tuple(sorted(keys)),reset_setting.setting_value if reset_setting else '')
     cached=_LINEUP_STATS_CACHE.get(cache_key)
     now_mono=time.monotonic()
     if cached and now_mono-cached[0] < 60:
@@ -464,10 +473,12 @@ async def lineup_player_stats(session, cards):
     # fetch only the match columns needed for the career-stat calculation.
     relevant_cards=(await session.scalars(select(Card).where(Card.player_key.in_(keys)))).all()
     card_by_id={c.id:c for c in relevant_cards}
-    matches=(await session.execute(
-        select(Match.home_card_ids,Match.away_card_ids,Match.home_goals,Match.away_goals)
-        .where(Match.status=='completed')
-    )).all()
+    match_query=select(Match.home_card_ids,Match.away_card_ids,Match.home_goals,Match.away_goals).where(
+        Match.status=='completed'
+    )
+    if reset_at is not None:
+        match_query=match_query.where(Match.finished_at>=reset_at)
+    matches=(await session.execute(match_query)).all()
     for home_card_ids,away_card_ids,home_goals,away_goals in matches:
         home_roster=[card_by_id[cid] for cid in (home_card_ids or []) if cid in card_by_id]
         away_roster=[card_by_id[cid] for cid in (away_card_ids or []) if cid in card_by_id]
@@ -3560,6 +3571,14 @@ async def main():
                 AppSetting.setting_key.like('secret_koshelev_%:%'),
                 AppSetting.setting_key.like('profile_template_upload_pending:%'))
         ))
+        # Mark the career-stat boundary while retaining pre-reset Advent matches.
+        reset_marker=await session.get(AppSetting,'career_stats_reset_at')
+        if reset_marker:
+            reset_marker.setting_value=now().isoformat()
+        else:
+            session.add(AppSetting(setting_key='career_stats_reset_at',setting_value=now().isoformat()))
+        _LINEUP_STATS_CACHE.clear()
+
         session.add(AuditLog(actor_id=actor_id,action='reset_all_players',target_id=0,
             details='Сброшен игровой прогресс; аккаунты и EventProgress (Адвент) сохранены'))
 
