@@ -3486,36 +3486,73 @@ async def main():
         return kb.as_markup()
 
     RESET_SUPERADMIN_ID=1205576607
-    RESET_PRESERVED_TABLES={'cards','pack_configs','tournament_prize_configs','seasons','promo_codes','audit_logs','admin_quests'}
+    # Keep player identities and Advent progress, plus static game/admin content.
+    RESET_PRESERVED_TABLES={'users','event_progress','cards','pack_configs','tournament_prize_configs',
+        'seasons','promo_codes','audit_logs','admin_quests','app_settings','guess_photo_players'}
 
     async def reset_all_player_progress(session, actor_id):
-        # Keep the card catalogue and game/admin configuration; wipe every player,
-        # inventory, economy, match, market, tournament, clan and progression record.
-        from sqlalchemy import delete
+        # Remove player-owned records in FK-safe order, but retain Telegram accounts and Advent state.
+        from sqlalchemy import delete, select
         for table in reversed(Base.metadata.sorted_tables):
             if table.name in RESET_PRESERVED_TABLES:
                 continue
             await session.execute(delete(table))
-        promo_table=Base.metadata.tables.get('promo_codes')
-        if promo_table is not None:
-            await session.execute(promo_table.update().values(uses_count=0))
+
+        # Reset gameplay/economy while preserving Telegram IDs, names, registration dates and bans.
+        await session.execute(User.__table__.update().values(
+            team_name='Моя команда', coins=5000, gems=20, rating=0, lifetime_rating=0,
+            wins=0, losses=0, games=0, daily_claimed=''
+        ))
+
+        # Keep promo codes, but allow every player to redeem them again after the wipe.
+        await session.execute(PromoCode.__table__.update().values(uses_count=0))
+
+        # Preserve contest definitions but clear participation and winners.
+        contest_rows=(await session.scalars(select(AppSetting).where(
+            AppSetting.setting_key.like('contest_history:%')
+        ))).all()
+        for row in contest_rows:
+            try:
+                payload=json.loads(row.setting_value or '{}')
+                if isinstance(payload,dict):
+                    payload['participants']=[]
+                    payload['winners']=[]
+                    row.setting_value=json.dumps(payload,ensure_ascii=False)
+            except (TypeError, ValueError):
+                continue
+
+        # Remove per-player profile/customization flags without touching global settings.
+        await session.execute(delete(AppSetting).where(
+            or_(AppSetting.setting_key.like('profile_name:%'),
+                AppSetting.setting_key.like('profile_photo:%'),
+                AppSetting.setting_key.like('profile_frame:%'),
+                AppSetting.setting_key.like('profile_frames:%'),
+                AppSetting.setting_key.like('profile_show_%:%'),
+                AppSetting.setting_key.like('profile_edit_state:%'),
+                AppSetting.setting_key.like('secret_koshelev_%:%'),
+                AppSetting.setting_key.like('profile_template_upload_pending:%'))
+        ))
         session.add(AuditLog(actor_id=actor_id,action='reset_all_players',target_id=0,
-                             details='Полный сброс игровых данных игроков; каталог и настройки сохранены'))
+            details='Сброшен игровой прогресс; аккаунты и EventProgress (Адвент) сохранены'))
 
     @dp.message(Command('resetplayers'))
     async def reset_players_command(m:Message):
         if m.from_user.id != RESET_SUPERADMIN_ID:
             return
         kb=InlineKeyboardBuilder()
-        kb.button(text='🧹 Да, сбросить прогресс всех игроков',callback_data='superreset:confirm')
+        kb.button(text='🧹 Да, сбросить игровой прогресс',callback_data='superreset:confirm')
         kb.button(text='❌ Отмена',callback_data='superreset:cancel')
         kb.adjust(1)
         await m.answer(
-            '⚠️ <b>СБРОС ИГРОВОГО ПРОГРЕССА</b>\n\n'
-            'Будут удалены аккаунты игроков, их карточки и составы, валюты, рейтинг, матчи, '
-            'рынок, аукционы, обмены, кланы, турниры, задания и прогресс Battle Pass.\n\n'
-            'Каталог карточек, паки, настройки наград, промокоды и настройки сезонов останутся. '
-            'Игроки начнут заново через /start и получат стартовую команду.',
+            '⚠️ <b>СБРОС ИГРОВОГО ПРОГРЕССА</b>\\n\\n'
+            'Аккаунты Telegram, имена и баны сохранятся. Будут удалены коллекции карточек, '
+            'составы, валюты сверх стартового баланса, рейтинг, матчи, рынок, аукционы, '
+            'обмены, кланы, турнирная статистика, задания и прогресс Battle Pass.\\n\\n'
+            '🎄 <b>Адвент-календарь сохранится полностью:</b> открытые дни, снежинки, '
+            'полученные награды и прогресс заданий. Каталог карточек, игровые настройки, '
+            'промокоды и сами конкурсы также останутся; участие в конкурсах сбросится.\\n\\n'
+            '⚠️ Карточки и валюта, ранее полученные из Адвента, тоже удалятся вместе с '
+            'остальным инвентарём. Игроки сохранят аккаунты и смогут начать игру заново.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
 
     @dp.callback_query(F.data.startswith('superreset:'))
@@ -3540,7 +3577,7 @@ async def main():
             await c.answer('Ошибка сброса. Данные не подтверждены как удалённые.',show_alert=True)
             return
         await c.message.edit_text(
-            '✅ Игровой прогресс всех игроков сброшен. Каталог карточек и настройки сохранены. '
+            '✅ Игровой прогресс сброшен. Аккаунты и прогресс Адвент-календаря сохранены. '
             'Игроки могут заново открыть бота командой /start.')
         await c.answer('Сброс выполнен.')
 
