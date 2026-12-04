@@ -1156,13 +1156,6 @@ async def process_contests(bot):
                     user.coins+=int(prize.get('amount') or 0)
                 elif reward_type=='gems':
                     user.gems+=int(prize.get('amount') or 0)
-                elif reward_type=='spins':
-                    amount=max(1,min(1000,int(prize.get('amount') or 1)))
-                    key=f'wheel_bonus_spins:{uid}'
-                    setting=await s.get(AppSetting,key)
-                    if setting: setting.setting_value=str(int(setting.setting_value or 0)+amount)
-                    else: s.add(AppSetting(setting_key=key,setting_value=str(amount)))
-                    reward_label=f'{amount} спинов рулетки 🎡'
                 elif reward_type=='card':
                     card=await s.get(Card,int(prize.get('card_id') or 0))
                     if card and card.active:
