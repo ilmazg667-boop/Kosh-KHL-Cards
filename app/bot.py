@@ -2556,7 +2556,7 @@ async def main():
             if not t:
                 await m.answer('🏆 Текущий турнир пока не создан. Пишите админу.')
                 return
-            await m.answer(f'⚔️ {t.title or "ТУРНИР"}\n🟢 Турнир идёт\nВсе игроки бота участвуют автоматически — отдельная регистрация не нужна. Очки начисляются за сыгранные матчи. Победа — 2 очка, поражение в OT/буллетах — 1. Призы получают места 1–5.\nЗавершение: по решению администратора или автоматически в 20:30 МСК.',reply_markup=tournament_keyboard())
+            await m.answer(f'⚔️ {t.title or "ТУРНИР"}\n🟢 Турнир идёт\nВсе игроки бота участвуют автоматически — отдельная регистрация не нужна. Очки начисляются за сыгранные матчи. Победа — 2 очка, поражение в OT/буллетах — 1. Призы получают места 1–5.\nЗавершение: по решению администратора.',reply_markup=tournament_keyboard())
 
     @dp.callback_query(F.data.startswith('tournament:'))
     async def tournament_action(c:CallbackQuery):
@@ -4263,7 +4263,7 @@ async def main():
         elif action[1]=='tournaments':
             async with Session() as s:
                 rows=(await s.scalars(select(DailyTournament).order_by(DailyTournament.id.desc()).limit(10))).all()
-            lines=['🏆 УПРАВЛЕНИЕ ТУРНИРАМИ','Запуск и завершение контролируются администраторами. В 20:00 МСК придёт напоминание, в 20:30 открытый турнир завершится автоматически. Название можно изменить в любой момент.','\nПоследние турниры:']
+            lines=['🏆 УПРАВЛЕНИЕ ТУРНИРАМИ','Запуск и завершение турниров выполняются администраторами. Автоматического завершения по времени нет. Название можно изменить в любой момент.','\nПоследние турниры:']
             kb=InlineKeyboardBuilder()
             for t in rows:
                 lines.append(f"\n{t.title or 'Без названия'} · {'🟢 идёт' if t.status=='open' else ('🏁 завершён' if t.rewarded_at else ('🚫 отменён' if t.status=='cancelled' else '⚪ не запущен'))} · ID {t.id}")
