@@ -3852,11 +3852,10 @@ async def main():
     _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:group:players'),('🎁 Выдача наград','adm:group:rewards'),('💰 Экономика','adm:group:economy'),('🏆 Соревнования','adm:group:competitions'),('🛠 Контент и паки','adm:group:content'),('📚 История и статистика','adm:group:history'),('⚙️ Настройки','adm:group:settings'),('📢 Рассылка','adm:broadcast'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
-
     RESET_SUPERADMIN_ID=1205576607
     # Keep Telegram accounts and static game/admin content; all player progress/history is wiped.
     RESET_PRESERVED_TABLES={'users','event_progress','cards','pack_configs','tournament_prize_configs',
@@ -4153,7 +4152,26 @@ async def main():
         if not admin(c.from_user.id):
             await c.answer('⛔ Нет доступа',show_alert=True); return
         action=c.data.split(':')
-        if action[1]=='adminquests':
+        if action[1]=='group':
+            group=action[2] if len(action)>2 else 'home'
+            menus={
+                'players':[('👥 Список игроков','adm:players:0'),('🚫 Управление банами','adm:bans')],
+                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('📦 Выдать пак','adm:wiz:givepack'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'economy':[('🌍 Установить баланс всем','adm:setall:menu'),('📊 Статистика экономики','adm:stats')],
+                'competitions':[('🏆 Управление турниром','adm:tournaments'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию','adm:club_battle:close'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests')],
+                'content':[('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('🔨 Аукционы','adm:auctions')],
+                'history':[('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('📊 Общая статистика','adm:stats')],
+                'settings':[('🌍 Установить баланс всем','adm:setall:menu'),('📖 Все команды','adm:help')]
+            }
+            labels={'players':'👥 ИГРОКИ','rewards':'🎁 ВЫДАЧА НАГРАД','economy':'💰 ЭКОНОМИКА','competitions':'🏆 СОРЕВНОВАНИЯ','content':'🛠 КОНТЕНТ И ПАКИ','history':'📚 ИСТОРИЯ И СТАТИСТИКА','settings':'⚙️ НАСТРОЙКИ'}
+            if group not in menus:
+                await c.answer('Раздел не найден.',show_alert=True); return
+            kb=InlineKeyboardBuilder()
+            for label,target in menus[group]: kb.button(text=label,callback_data=target)
+            kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+            await c.message.answer(f'<b>{labels[group]}</b>\\nВыберите действие:',parse_mode='HTML',reply_markup=kb.as_markup())
+
+        elif action[1]=='adminquests':
             sub=action[2] if len(action)>2 else 'list'
             if sub=='new':
                 admin_steps[c.from_user.id]={'kind':'adminquest','step':'title','data':{}}
@@ -4181,7 +4199,7 @@ async def main():
                     iso=current.date().isocalendar()
                     data={'week_key':f'{iso.year}-W{iso.week:02d}','status':'registration',
                         'registration_started_at':current.isoformat(),
-                        'registration_ends_at':(current+timedelta(hours=24)).isoformat(),
+                        'registration_ends_at':None,
                         'registrations':[],'participants':{},'clubs':{},
                         'khl_clubs':list(CLUB_BATTLE_KHL_CLUBS),'nhl_clubs':list(CLUB_BATTLE_NHL_CLUBS),
                         'captain_votes':{},'captains':{},'matches':[],'processed_matches':[],
@@ -4190,9 +4208,18 @@ async def main():
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
                     await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта!</b>\nИгроки могут записываться в разделе «Соревнования». Когда будете готовы, нажмите «Начать битву».',parse_mode='HTML')
+                elif sub=='close':
+                    if data.get('status')!='registration':
+                        await c.answer('Сейчас регистрация не открыта.',show_alert=True); return
+                    data['status']='registration_closed'
+                    data['registration_closed_at']=now().astimezone(MOSCOW).isoformat()
+                    setting=await s.get(AppSetting,'club_battle_current')
+                    setting.setting_value=json.dumps(data,ensure_ascii=False)
+                    await s.commit()
+                    await c.message.answer('🔒 <b>Регистрация на Битву клубов закрыта.</b>\\nКогда будете готовы, нажмите «Начать битву».',parse_mode='HTML')
                 elif sub=='start':
-                    if data.get('status') not in ('registration','registration_closed'):
-                        await c.answer('Сейчас нет регистрации, которую можно закрыть.',show_alert=True); return
+                    if data.get('status')!='registration_closed':
+                        await c.answer('Сначала закройте регистрацию отдельной кнопкой.',show_alert=True); return
                     ids=list(dict.fromkeys(int(uid) for uid in data.get('registrations',[])))
                     if len(ids)<2:
                         await c.answer('Нужно минимум 2 зарегистрированных игрока.',show_alert=True); return
@@ -4201,7 +4228,12 @@ async def main():
                     setting=await s.get(AppSetting,'club_battle_current')
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
-                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\nУчастников: <b>{len(ids)}</b>\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
+                    assigned=len([p for p in data['participants'].values() if p.get('club')])
+                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\\nУчастников распределено: <b>{assigned}</b>\\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
+                    announcement=('🌍 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\\nВы распределены по клубам. У вас ровно 7 дней, чтобы приносить очки своей команде.\\nОткройте «Соревнования» → «Битва клубов», чтобы увидеть свой клуб, рейтинг и правила.')
+                    for uid in ids:
+                        try: await c.bot.send_message(uid,announcement,parse_mode='HTML')
+                        except Exception: pass
                 else:
                     await c.answer('Неизвестная команда.',show_alert=True); return
 
