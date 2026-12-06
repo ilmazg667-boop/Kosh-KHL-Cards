@@ -2575,7 +2575,7 @@ async def main():
     async def khl_cup(m):
         current=now().astimezone(MOSCOW)
         monday=current.date()-timedelta(days=current.weekday())
-        target_date=current.date()+timedelta(days=1) if current.weekday()==6 else monday
+        target_date=current.date()+timedelta(days=1) if registration_open else monday
         iso=target_date.isocalendar()
         season_key_value=f'{iso.year}-W{iso.week:02d}'
         registration_open=current.weekday()==6 and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(23,0)
