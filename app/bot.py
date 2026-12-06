@@ -4538,6 +4538,8 @@ async def main():
                 kb.button(text='🔒 Закрыть промокод',callback_data=f'adm:promo_close:{code}:{page}')
             else:
                 kb.button(text='🔓 Открыть снова',callback_data=f'adm:promo_open:{code}:{page}')
+            if activations:
+                kb.button(text='🗑 Удалить историю активаций',callback_data=f'adm:promo_history_delete_confirm:{code}:{page}')
             kb.button(text='⬅️ К списку промокодов',callback_data=f'adm:promo_stats:{page}')
             kb.adjust(1)
             await c.message.answer(
@@ -4547,6 +4549,43 @@ async def main():
                 f'Последняя активация: {latest_text}\n'
                 f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
                 reply_markup=kb.as_markup(),parse_mode='HTML')
+        elif action[1]=='promo_history_delete_confirm':
+            code=action[2].upper()
+            page=max(0,int(action[3])) if len(action)>3 else 0
+            async with Session() as s:
+                p=await s.get(PromoCode,code)
+                if not p:
+                    await c.answer('Промокод не найден.',show_alert=True); return
+                activations=await s.scalar(select(func.count(PromoRedemption.id)).where(PromoRedemption.promo_code==code)) or 0
+            if not activations:
+                await c.answer('История активаций уже пуста.',show_alert=True)
+                return
+            kb=InlineKeyboardBuilder()
+            kb.button(text='✅ Да, удалить историю',callback_data=f'adm:promo_history_delete:{code}:{page}')
+            kb.button(text='❌ Отмена',callback_data=f'adm:promo_view:{code}:{page}')
+            kb.adjust(1)
+            await c.message.answer(
+                f'⚠️ <b>Удалить историю промокода {html.escape(code)}?</b>\\n'
+                f'Будут удалены все записи об активациях ({activations}). Счётчик использований будет сброшен, '
+                'поэтому лимит использований начнёт отсчитываться заново. Уже выданные награды у игроков не изменятся.',
+                reply_markup=kb.as_markup(),parse_mode='HTML'
+            )
+        elif action[1]=='promo_history_delete':
+            code=action[2].upper()
+            page=max(0,int(action[3])) if len(action)>3 else 0
+            async with Session() as s:
+                p=await s.get(PromoCode,code)
+                if not p:
+                    await c.answer('Промокод не найден.',show_alert=True); return
+                result=await s.execute(delete(PromoRedemption).where(PromoRedemption.promo_code==code))
+                removed=max(0,int(result.rowcount or 0))
+                p.uses_count=0
+                await audit(s,c.from_user.id,'promo_history_delete',0,f'{code}: удалено активаций {removed}')
+                await s.commit()
+            await c.answer(f'История удалена: {removed}.')
+            action[1]='promo_view'
+            action[2]=code
+            action[3]=str(page)
         elif action[1] in ('promo_close','promo_open'):
             code=action[2].upper()
             page=max(0,int(action[3])) if len(action)>3 else 0
