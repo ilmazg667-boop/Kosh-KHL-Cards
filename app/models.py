@@ -175,6 +175,9 @@ class KhlCup(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    registration_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    schedule_notified_days: Mapped[list] = mapped_column(JSON, default=list)
+    playoff_size: Mapped[int] = mapped_column(Integer, default=8)
 
 
 class KhlCupEntry(Base):
@@ -183,6 +186,11 @@ class KhlCupEntry(Base):
     cup_id: Mapped[int] = mapped_column(ForeignKey('khl_cups.id'), index=True)
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
     registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    points: Mapped[int] = mapped_column(Integer, default=0)
+    wins: Mapped[int] = mapped_column(Integer, default=0)
+    games: Mapped[int] = mapped_column(Integer, default=0)
+    goals: Mapped[int] = mapped_column(Integer, default=0)
+    playoff_place: Mapped[int] = mapped_column(Integer, default=0)
     __table_args__ = (UniqueConstraint('cup_id', 'user_id'),)
 
 
@@ -198,6 +206,8 @@ class KhlCupMatch(Base):
     winner_id: Mapped[int] = mapped_column(BigInteger, default=0)
     status: Mapped[str] = mapped_column(String(20), default='queued')
     is_bot_match: Mapped[bool] = mapped_column(Boolean, default=False)
+    stage: Mapped[str] = mapped_column(String(20), default='league')
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     __table_args__ = (UniqueConstraint('cup_id', 'round_no', 'match_index'),)
 
 
