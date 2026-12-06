@@ -2578,6 +2578,10 @@ async def main():
         kb.adjust(1)
         await m.answer('🏆 <b>СОРЕВНОВАНИЯ</b>\\nВыберите соревнование:',parse_mode='HTML',reply_markup=kb.as_markup())
 
+    @dp.callback_query(F.data=='clubbattle:home')
+    async def club_battle_not_started(c:CallbackQuery):
+        await c.answer('Битва клубов готовится к запуску.',show_alert=True)
+
     @dp.message(Command('khlcup'))
     @dp.message(F.text=='🏆 Кубок КХЛ')
     async def khl_cup(m):
