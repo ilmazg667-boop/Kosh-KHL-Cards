@@ -1167,123 +1167,210 @@ async def process_contests(bot):
     if completed:
         logger.info('Finalized %s contests',len(completed))
 
-async def _create_khl_cup_round(session, cup, participants, bot):
-    """Create one complete bracket round; an odd player count gets a bot match."""
+async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff', scheduled_at=None):
+    """Create a playoff round; an odd participant gets an automatic bye, never a fake opponent."""
     participants=list(participants)
     random.shuffle(participants)
-    bot_player=participants.pop() if len(participants)%2 else None
-    pairings=[(participants[i],participants[i+1],False) for i in range(0,len(participants),2)]
-    if bot_player is not None:
-        pairings.append((bot_player,0,True))
-    round_no=int(cup.round_no or 0)+1
+    bye=participants.pop() if len(participants)%2 else None
+    pairings=[(participants[i],participants[i+1]) for i in range(0,len(participants),2)]
+    round_no=int(cup.round_no or 99)+1
     cup.round_no=round_no
     notifications=[]
-    for index,(home_id,away_id,is_bot) in enumerate(pairings,1):
+    if bye:
+        session.add(KhlCupMatch(
+            cup_id=cup.id,round_no=round_no,match_index=0,match_id=None,
+            home_user_id=bye,away_user_id=0,winner_id=bye,status='completed',
+            is_bot_match=False,stage=stage,scheduled_at=scheduled_at
+        ))
+        notifications.append((bye,'🏆 Кубок КХЛ: вы автоматически проходите в следующий раунд по сетке плей-офф.'))
+    for index,(home_id,away_id) in enumerate(pairings,1):
         home=await session.get(User,home_id)
-        away=await session.get(User,away_id) if away_id else None
+        away=await session.get(User,away_id)
         home_name=(home.team_name or home.first_name or f'Игрок {home_id}') if home else f'Игрок {home_id}'
-        away_name=(away.team_name or away.first_name or f'Игрок {away_id}') if away else 'Команда бота'
-        match=Match(
-            mode='cup_bot' if is_bot else 'cup', status='queued',
-            home_user_id=home_id, away_user_id=away_id or 0,
-            home_name=home_name, away_name=away_name,
-            home_power=70, away_power=70, league='КХЛ'
-        )
+        away_name=(away.team_name or away.first_name or f'Игрок {away_id}') if away else f'Игрок {away_id}'
+        match=Match(mode='cup',status='queued',home_user_id=home_id,away_user_id=away_id,
+            home_name=home_name,away_name=away_name,home_power=70,away_power=70,league='КХЛ')
         session.add(match)
         await session.flush()
-        session.add(KhlCupMatch(
-            cup_id=cup.id,round_no=round_no,match_index=index,match_id=match.id,
-            home_user_id=home_id,away_user_id=away_id or 0,status='queued',is_bot_match=is_bot
-        ))
-        if is_bot:
-            notifications.append((home_id,f'🏆 Кубок КХЛ · раунд {round_no}\nСоперник определён: ваша команда сыграет с командой бота. Матч начнётся автоматически.'))
-        else:
-            notifications.extend([
-                (home_id,f'🏆 Кубок КХЛ · раунд {round_no}\nВаша пара: {home_name} — {away_name}. Матч начнётся автоматически.'),
-                (away_id,f'🏆 Кубок КХЛ · раунд {round_no}\nВаша пара: {home_name} — {away_name}. Матч начнётся автоматически.')
-            ])
+        session.add(KhlCupMatch(cup_id=cup.id,round_no=round_no,match_index=index,
+            match_id=match.id,home_user_id=home_id,away_user_id=away_id,status='queued',
+            is_bot_match=False,stage=stage,scheduled_at=scheduled_at))
+        notifications.extend([
+            (home_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nВаша пара: {home_name} — {away_name}. Матч начинается автоматически.'),
+            (away_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nВаша пара: {home_name} — {away_name}. Матч начинается автоматически.')
+        ])
     await session.flush()
     return notifications
 
 
+async def _build_khl_cup_league_schedule(session,cup,participants):
+    """Create 12 scheduled slots: two matches per participant per day, Mon-Sat."""
+    participants=list(participants)
+    base=date.fromisoformat(cup.day_key)
+    pair_counts={}
+    created=[]
+    for day in range(6):
+        for slot,hour in enumerate((12,18)):
+            shuffled=participants[:]
+            random.shuffle(shuffled)
+            pairs=[]
+            while len(shuffled)>=2:
+                best=None
+                best_score=None
+                for i in range(len(shuffled)):
+                    for j in range(i+1,len(shuffled)):
+                        key=tuple(sorted((shuffled[i],shuffled[j])))
+                        score=pair_counts.get(key,0)
+                        if best_score is None or score<best_score:
+                            best=(i,j); best_score=score
+                i,j=best
+                a,b=shuffled[i],shuffled[j]
+                pairs.append((a,b))
+                pair_counts[tuple(sorted((a,b)))]=pair_counts.get(tuple(sorted((a,b))),0)+1
+                shuffled=[x for k,x in enumerate(shuffled) if k not in (i,j)]
+            if shuffled:
+                pairs.append((shuffled[0],0))
+            scheduled=datetime.combine(base+timedelta(days=day),datetime.min.time(),tzinfo=MOSCOW).replace(hour=hour)
+            for index,(home_id,away_id) in enumerate(pairs,1):
+                session.add(KhlCupMatch(cup_id=cup.id,round_no=day*2+slot+1,
+                    match_index=index,match_id=None,home_user_id=home_id,away_user_id=away_id,
+                    status='scheduled',is_bot_match=not bool(away_id),stage='league',scheduled_at=scheduled))
+                created.append((home_id,away_id,scheduled))
+    await session.flush()
+    return created
+
+
 async def process_khl_cup_schedule(bot):
-    """Open daily registration at 19:00, close at 19:50 and start at 20:00 MSK."""
-    current=now()
-    day_key=current.date().isoformat()
+    """Weekly KHL Cup: Sunday registration, Mon-Sat league, Sunday playoffs."""
+    current=now().astimezone(MOSCOW)
+    clock=(current.hour,current.minute)
     notifications=[]
     async with Session() as s:
-        cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==day_key).with_for_update())
-        if current.hour>=19 and cup is None:
-            cup=KhlCup(day_key=day_key,status='registration')
-            s.add(cup)
-            await s.flush()
-        if cup is None:
-            return
-        if cup.status=='registration' and (current.hour,current.minute)>=(19,50):
-            cup.status='closed'
-            ids=(await s.scalars(select(KhlCupEntry.user_id).where(KhlCupEntry.cup_id==cup.id))).all()
-            notifications.extend((uid,'🔒 Регистрация на сегодняшний Кубок КХЛ закрыта. Старт матчей — в 20:00 МСК.') for uid in ids)
-        if current.hour>=20 and cup.status in ('registration','closed'):
-            entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(KhlCupEntry.registered_at,KhlCupEntry.user_id))).all()
-            participants=[entry.user_id for entry in entries]
-            if not participants:
-                cup.status='completed'
-                cup.finished_at=current
-                notifications.append((0,'🏆 Сегодняшний Кубок КХЛ не состоялся: никто не зарегистрировался.'))
-            else:
-                cup.status='running'
-                cup.started_at=current
-                notifications.extend(await _create_khl_cup_round(s,cup,participants,bot))
-                notifications.extend((uid,'🏆 Кубок КХЛ начался! Все матчи проходят автоматически.') for uid in participants)
+        if current.weekday()==6 and clock>=(19,0):
+            next_monday=current.date()+timedelta(days=1)
+            key=next_monday.isoformat()
+            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==key).with_for_update())
+            if cup is None:
+                cup=KhlCup(day_key=key,status='registration',round_no=0,playoff_size=8)
+                s.add(cup); await s.flush()
+            if cup.status=='registration' and not cup.registration_notified:
+                users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
+                notifications.extend((uid,'🏆 Открыта регистрация на недельный Кубок КХЛ!\nСезон стартует в понедельник. Регистрация сегодня с 19:00 до 23:00 МСК. В регулярном этапе — 2 матча ежедневно, плей-офф в воскресенье.') for uid in users)
+                cup.registration_notified=True
+            if cup.status=='registration' and clock>=(23,0):
+                entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(KhlCupEntry.registered_at))).all()
+                cup.status='closed'
+                if len(entries)<2:
+                    cup.status='completed'; cup.finished_at=current
+                    notifications.extend((e.user_id,'🏁 Кубок КХЛ не запущен: для сезона нужно минимум 2 участника.') for e in entries)
+                else:
+                    cup.playoff_size=8 if len(entries)<=16 else 16
+                    await _build_khl_cup_league_schedule(s,cup,[e.user_id for e in entries])
+                    notifications.extend((e.user_id,'🔒 Регистрация закрыта. Первый матч сезона — в понедельник в 12:00 МСК.') for e in entries)
+        # Find this week's Cup, keyed by Monday.
+        monday=current.date()-timedelta(days=current.weekday())
+        cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==monday.isoformat()).with_for_update())
+        if cup and cup.status in ('closed','running','playoffs'):
+            if current.weekday()<6 and cup.status=='closed':
+                cup.status='running'; cup.started_at=current
+            if current.weekday()<6 and clock>=(8,0):
+                today=current.date().isoformat()
+                notified=list(cup.schedule_notified_days or [])
+                if today not in notified:
+                    entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
+                    rows=(await s.scalars(select(KhlCupMatch).where(
+                        KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',
+                        KhlCupMatch.scheduled_at>=datetime.combine(current.date(),datetime.min.time(),tzinfo=MOSCOW),
+                        KhlCupMatch.scheduled_at<datetime.combine(current.date()+timedelta(days=1),datetime.min.time(),tzinfo=MOSCOW)
+                    ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.match_index))).all()
+                    for entry in entries:
+                        lines=['🏒 <b>РАСПИСАНИЕ КУБКА КХЛ НА СЕГОДНЯ</b>']
+                        for row in rows:
+                            if entry.user_id not in (row.home_user_id,row.away_user_id): continue
+                            opponent_id=row.away_user_id if row.home_user_id==entry.user_id else row.home_user_id
+                            opponent=await s.get(User,opponent_id) if opponent_id else None
+                            opponent_name=(opponent.team_name or opponent.first_name) if opponent else 'Команда бота'
+                            lines.append(f'{row.scheduled_at.strftime("%H:%M")} — {html.escape(opponent_name)}')
+                        if len(lines)==1: lines.append('Сегодня матчей по расписанию нет.')
+                        notifications.append((entry.user_id,'\n'.join(lines)))
+                    cup.schedule_notified_days=notified+[today]
+            if current.weekday()<6:
+                due=(await s.scalars(select(KhlCupMatch).where(
+                    KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',
+                    KhlCupMatch.status=='scheduled',KhlCupMatch.scheduled_at<=current
+                ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.match_index))).all()
+                for row in due:
+                    home=await s.get(User,row.home_user_id)
+                    away=await s.get(User,row.away_user_id) if row.away_user_id else None
+                    match=Match(mode='cup_bot' if not row.away_user_id else 'cup',status='queued',
+                        home_user_id=row.home_user_id,away_user_id=row.away_user_id,
+                        home_name=(home.team_name or home.first_name or 'Игрок') if home else 'Игрок',
+                        away_name=(away.team_name or away.first_name or 'Соперник') if away else 'Команда бота',
+                        home_power=70,away_power=70,league='КХЛ')
+                    s.add(match); await s.flush()
+                    row.match_id=match.id; row.status='queued'
+            if current.weekday()==6 and clock>=(10,0) and cup.status=='running':
+                entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
+                    KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
+                ))).all()
+                qualified=entries[:cup.playoff_size]
+                if len(qualified)>=2:
+                    cup.status='playoffs'; cup.round_no=99
+                    notifications.extend(await _create_khl_cup_round(s,cup,[e.user_id for e in qualified],bot,stage='playoff',scheduled_at=current))
+                    notifications.extend((e.user_id,'🏆 Регулярный этап завершён! Начинается плей-офф Кубка КХЛ.') for e in qualified)
+                else:
+                    cup.status='completed'; cup.finished_at=current
+                    notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
         await s.commit()
     for uid,message in notifications:
-        if uid:
-            await send(bot,uid,message)
+        if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
 
 
 async def resolve_khl_cup_match(match_id,bot):
-    """Advance the bracket exactly once after a Cup match is settled."""
+    """Advance only playoff matches; regular-season points are recorded separately."""
     notifications=[]
     async with Session() as s:
         cup_match=await s.scalar(select(KhlCupMatch).where(KhlCupMatch.match_id==match_id).with_for_update())
-        if not cup_match or cup_match.status=='completed':
-            return
+        if not cup_match or cup_match.stage!='playoff' or cup_match.status=='completed': return
         match=await s.get(Match,match_id)
-        if not match or match.status!='completed':
-            return
+        if not match or match.status!='completed': return
         cup=await s.scalar(select(KhlCup).where(KhlCup.id==cup_match.cup_id).with_for_update())
-        if not cup or cup.status!='running':
-            return
-        winner_id=match.home_user_id if match.home_score>match.away_score else (match.away_user_id or 0)
-        cup_match.winner_id=winner_id
-        cup_match.status='completed'
-        await s.flush()
-        round_matches=(await s.scalars(select(KhlCupMatch).where(
-            KhlCupMatch.cup_id==cup.id,KhlCupMatch.round_no==cup_match.round_no
+        if not cup or cup.status!='playoffs': return
+        winner_id=match.home_user_id if match.home_score>=match.away_score else (match.away_user_id or 0)
+        cup_match.winner_id=winner_id; cup_match.status='completed'
+        round_rows=(await s.scalars(select(KhlCupMatch).where(
+            KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='playoff',KhlCupMatch.round_no==cup_match.round_no
         ).order_by(KhlCupMatch.match_index))).all()
-        if any(item.status!='completed' for item in round_matches):
-            await s.commit()
-            return
-        winners=[item.winner_id for item in round_matches if item.winner_id]
+        if any(row.status!='completed' for row in round_rows):
+            await s.commit(); return
+        winners=[row.winner_id for row in round_rows if row.winner_id]
+        losers=[row.home_user_id if row.winner_id==row.away_user_id else row.away_user_id for row in round_rows if row.match_id]
         if len(winners)==1:
-            cup.status='completed'
-            cup.champion_id=winners[0]
-            cup.finished_at=now()
-            champion=await s.get(User,winners[0])
-            champion_name=(champion.first_name or champion.team_name or f'Игрок {winners[0]}') if champion else f'Игрок {winners[0]}'
-            entrants=(await s.scalars(select(KhlCupEntry.user_id).where(KhlCupEntry.cup_id==cup.id))).all()
-            notifications.extend((uid,f'🏆 КУБОК КХЛ ЗАВЕРШЁН!\n🥇 Чемпион дня: {champion_name}!') for uid in entrants)
-        elif len(winners)>1:
-            notifications.extend(await _create_khl_cup_round(s,cup,winners,bot))
-        else:
-            cup.status='completed'
-            cup.finished_at=now()
-            entrants=(await s.scalars(select(KhlCupEntry.user_id).where(KhlCupEntry.cup_id==cup.id))).all()
-            notifications.extend((uid,'🏁 Кубок КХЛ завершён. В этом розыгрыше не осталось победителей.') for uid in entrants)
+            champion_id=winners[0]; cup.champion_id=champion_id; cup.status='completed'; cup.finished_at=now()
+            champ=await s.get(User,champion_id)
+            if champ:
+                champ.coins+=10000
+                s.add(EconomyLedger(user_id=champion_id,currency='coins',amount=10000,reason='khl_cup_champion',reference_id=cup.id))
+            entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
+            for entry in entries:
+                if entry.user_id==champion_id: entry.playoff_place=1
+                elif entry.user_id in losers: entry.playoff_place=2
+            notifications.extend((e.user_id,'🏆 <b>КУБОК КХЛ ЗАВЕРШЁН!</b>\n🥇 Чемпион недели: '+html.escape((champ.first_name or champ.team_name) if champ else str(champion_id))+'\n🎁 Награда: 10 000 🪙') for e in entries)
+        elif winners:
+            next_round=cup_match.round_no+1
+            qf_round=101 if cup.playoff_size==16 else 100
+            for uid in losers:
+                entry=await s.scalar(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==uid))
+                if entry and cup_match.round_no==qf_round:
+                    entry.playoff_place=5
+                    user=await s.get(User,uid)
+                    if user:
+                        user.coins+=2000
+                        s.add(EconomyLedger(user_id=uid,currency='coins',amount=2000,reason='khl_cup_playoff',reference_id=cup.id))
+            notifications.extend(await _create_khl_cup_round(s,cup,winners,bot,stage='playoff',scheduled_at=now()))
         await s.commit()
     for uid,message in notifications:
-        if uid:
-            await send(bot,uid,message)
+        if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
 
 
 async def run_worker():
