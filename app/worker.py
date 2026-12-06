@@ -1255,7 +1255,8 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
 async def _build_khl_cup_league_schedule(session,cup,participants):
     """Create 12 scheduled slots: two matches per participant per day, Mon-Sat."""
     participants=list(participants)
-    base=date.fromisoformat(cup.day_key)
+    year,week=cup.day_key.split('-W',1)
+    base=date.fromisocalendar(int(year),int(week),1)
     pair_counts={}
     created=[]
     for day in range(6):
@@ -1297,7 +1298,8 @@ async def process_khl_cup_schedule(bot):
     async with Session() as s:
         if current.weekday()==6 and clock>=(19,0):
             next_monday=current.date()+timedelta(days=1)
-            key=next_monday.isoformat()
+            iso=next_monday.isocalendar()
+            key=f'{iso.year}-W{iso.week:02d}'
             cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==key).with_for_update())
             if cup is None:
                 cup=KhlCup(day_key=key,status='registration',round_no=0,playoff_size=8)
@@ -1317,8 +1319,9 @@ async def process_khl_cup_schedule(bot):
                     await _build_khl_cup_league_schedule(s,cup,[e.user_id for e in entries])
                     notifications.extend((e.user_id,'🔒 Регистрация закрыта. Первый матч сезона — в понедельник в 12:00 МСК.') for e in entries)
         # Find this week's Cup, keyed by Monday.
-        monday=current.date()-timedelta(days=current.weekday())
-        cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==monday.isoformat()).with_for_update())
+        iso=current.date().isocalendar()
+        week_key=f'{iso.year}-W{iso.week:02d}'
+        cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==week_key).with_for_update())
         if cup and current.weekday()==6 and clock>=(8,0) and cup.status=='running':
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
                 KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
