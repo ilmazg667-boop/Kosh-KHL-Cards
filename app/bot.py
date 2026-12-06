@@ -1,4 +1,5 @@
 import asyncio, csv, os, random, shlex, html, time, hashlib, secrets, json
+from types import SimpleNamespace
 import aiohttp
 from datetime import date, datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
