@@ -134,10 +134,8 @@ def render_team_art_image(rows, strength, chemistry, team_name='Моя кома�
                 draw.text((cx, cy + 36), 'НЕТ ФОТО', font=_font(15, True), fill=MINT, anchor='mm')
                 player_name = str(card.player_name)
                 draw.text((cx, cy + 61), player_name, font=_fit(draw, player_name, x2 - x1 - 18, 14, True), fill=WHITE, anchor='mm')
-            # Always show each roster player's individual OVR in a consistent badge.
-            badge_top = y2 - 42
-            draw.rounded_rectangle((x1 + 8, badge_top, x2 - 8, y2 - 8), radius=9, fill=(8, 24, 31), outline=ACCENT, width=2)
-            draw.text((cx, badge_top + 16), f'РЕЙТИНГ  {int(card.ovr or 0)} OVR', font=_font(15, True), fill=WHITE, anchor='mm')
+            if not image_data:
+                draw.text((cx, cy + 83), f'{card.ovr} OVR', font=_font(15, True), fill=WHITE, anchor='mm')
         else:
             placeholder_used = False
             if placeholder_image_bytes:
