@@ -4786,20 +4786,6 @@ async def main():
             await c.answer('Загружаю историю…')
             if len(action)>2 and action[2]=='detail':
                 giveaway_id=action[3] if len(action)>3 else ''
-            if len(action)>2 and action[2]=='delete':
-                giveaway_id=action[3] if len(action)>3 else ''
-                async with Session() as s:
-                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
-                    if not item:
-                        await c.answer('История уже удалена.',show_alert=True); return
-                    data=json.loads(item.setting_value or '{}')
-                    if data.get('status')!='finished':
-                        await c.answer('Удалять можно только завершённую раздачу.',show_alert=True); return
-                kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить',callback_data=f'adm:giveaways:delete_confirm:{giveaway_id}'); kb.button(text='Отмена',callback_data=f'adm:giveaways:detail:{giveaway_id}'); kb.adjust(1)
-                await c.message.answer(f'Удалить историю раздачи {html.escape(giveaway_id)}? Уже выданные карточки и валюта останутся у игроков.',reply_markup=kb.as_markup())
-                return
-            if len(action)>2 and action[2]=='delete_confirm':
-                giveaway_id=action[3] if len(action)>3 else ''
                 async with Session() as s:
                     item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
                     if not item:
@@ -4863,6 +4849,33 @@ async def main():
                     kb.button(text='🗑 Удалить историю раздачи',callback_data=f'adm:giveaways:delete:{giveaway_id}')
                 kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('\n'.join(lines)[:4000],reply_markup=kb.as_markup(),parse_mode='HTML')
+            elif len(action)>2 and action[2]=='delete':
+                giveaway_id=action[3] if len(action)>3 else ''
+                async with Session() as s:
+                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
+                    if not item:
+                        await c.answer('История уже удалена.',show_alert=True); return
+                    data=json.loads(item.setting_value or '{}')
+                    if data.get('status')!='finished':
+                        await c.answer('Удалять можно только завершённую раздачу.',show_alert=True); return
+                kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить',callback_data=f'adm:giveaways:delete_confirm:{giveaway_id}'); kb.button(text='Отмена',callback_data=f'adm:giveaways:detail:{giveaway_id}'); kb.adjust(1)
+                await c.message.answer(f'Удалить историю раздачи {html.escape(giveaway_id)}? Уже выданные карточки и валюта останутся у игроков.',reply_markup=kb.as_markup())
+                return
+            elif len(action)>2 and action[2]=='delete_confirm':
+                giveaway_id=action[3] if len(action)>3 else ''
+                async with Session() as s:
+                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
+                    if not item:
+                        await c.answer('История уже удалена.',show_alert=True); return
+                    data=json.loads(item.setting_value or '{}')
+                    if data.get('status')!='finished':
+                        await c.answer('Удалять можно только завершённую раздачу.',show_alert=True); return
+                    await s.delete(item)
+                    await audit(s,c.from_user.id,'giveaway_history_delete',0,giveaway_id)
+                    await s.commit()
+                await c.answer('История раздачи удалена.')
+                kb=InlineKeyboardBuilder(); kb.button(text='📊 К истории раздач',callback_data='adm:giveaways'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer(f'🗑 История раздачи {html.escape(giveaway_id)} удалена. Выданные награды сохранены.',reply_markup=kb.as_markup())
                 return
             async with Session() as s:
                 # Giveaway IDs are millisecond timestamps, so the key itself
