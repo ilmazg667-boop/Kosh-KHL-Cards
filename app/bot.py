@@ -4877,7 +4877,6 @@ async def main():
                 kb=InlineKeyboardBuilder(); kb.button(text='📊 К истории раздач',callback_data='adm:giveaways'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer(f'🗑 История раздачи {html.escape(giveaway_id)} удалена. Выданные награды сохранены.',reply_markup=kb.as_markup())
                 return
-            async with Session() as s:
                 # Giveaway IDs are millisecond timestamps, so the key itself
                 # provides a chronological order and can use the primary-key index.
                 history_prefix='ban_loot_giveaway_history:'
