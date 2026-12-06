@@ -42,6 +42,9 @@ async def init_db():
                 'chemistry_pairs': {'special_link': 'BOOLEAN NOT NULL DEFAULT 0'},
                 'chemistry_progress': {'match_counts': "JSON NOT NULL DEFAULT '{}'", 'win_counts': "JSON NOT NULL DEFAULT '{}'"},
                 'event_progress': {'packs_opened': 'INTEGER NOT NULL DEFAULT 0'},
+                'khl_cups': {'registration_notified': 'BOOLEAN NOT NULL DEFAULT 0', 'schedule_notified_days': "JSON NOT NULL DEFAULT '[]'", 'playoff_size': 'INTEGER NOT NULL DEFAULT 8'},
+                'khl_cup_entries': {'points': 'INTEGER NOT NULL DEFAULT 0', 'wins': 'INTEGER NOT NULL DEFAULT 0', 'games': 'INTEGER NOT NULL DEFAULT 0', 'goals': 'INTEGER NOT NULL DEFAULT 0', 'playoff_place': 'INTEGER NOT NULL DEFAULT 0'},
+                'khl_cup_matches': {'stage': "VARCHAR(20) NOT NULL DEFAULT 'league'", 'scheduled_at': 'DATETIME'},
             }.items():
                 result = await conn.exec_driver_sql(f'PRAGMA table_info({table})')
                 existing = {row[1] for row in result.fetchall()}
@@ -69,6 +72,16 @@ async def init_db():
                 'ALTER TABLE matches ADD COLUMN IF NOT EXISTS result_sent BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE match_queue ADD COLUMN IF NOT EXISTS bot_offer_sent BOOLEAN NOT NULL DEFAULT FALSE',
                 'ALTER TABLE event_progress ADD COLUMN IF NOT EXISTS packs_opened INTEGER NOT NULL DEFAULT 0',
+                "ALTER TABLE khl_cups ADD COLUMN IF NOT EXISTS registration_notified BOOLEAN NOT NULL DEFAULT FALSE",
+                "ALTER TABLE khl_cups ADD COLUMN IF NOT EXISTS schedule_notified_days JSONB NOT NULL DEFAULT '[]'::jsonb",
+                "ALTER TABLE khl_cups ADD COLUMN IF NOT EXISTS playoff_size INTEGER NOT NULL DEFAULT 8",
+                'ALTER TABLE khl_cup_entries ADD COLUMN IF NOT EXISTS points INTEGER NOT NULL DEFAULT 0',
+                'ALTER TABLE khl_cup_entries ADD COLUMN IF NOT EXISTS wins INTEGER NOT NULL DEFAULT 0',
+                'ALTER TABLE khl_cup_entries ADD COLUMN IF NOT EXISTS games INTEGER NOT NULL DEFAULT 0',
+                'ALTER TABLE khl_cup_entries ADD COLUMN IF NOT EXISTS goals INTEGER NOT NULL DEFAULT 0',
+                'ALTER TABLE khl_cup_entries ADD COLUMN IF NOT EXISTS playoff_place INTEGER NOT NULL DEFAULT 0',
+                "ALTER TABLE khl_cup_matches ADD COLUMN IF NOT EXISTS stage VARCHAR(20) NOT NULL DEFAULT 'league'",
+                'ALTER TABLE khl_cup_matches ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ',
                 'ALTER TABLE battlepass_progress ADD COLUMN IF NOT EXISTS xp_curve BOOLEAN NOT NULL DEFAULT FALSE',
                 "ALTER TABLE daily_tournaments ADD COLUMN IF NOT EXISTS title VARCHAR(100) NOT NULL DEFAULT ''",
                 'ALTER TABLE daily_tournaments ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ',
