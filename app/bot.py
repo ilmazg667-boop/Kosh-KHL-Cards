@@ -2575,7 +2575,9 @@ async def main():
     async def khl_cup(m):
         current=now().astimezone(MOSCOW)
         monday=current.date()-timedelta(days=current.weekday())
-        season_key_value=(current.date()+timedelta(days=1)).isoformat() if current.weekday()==6 else monday.isoformat()
+        target_date=current.date()+timedelta(days=1) if current.weekday()==6 else monday
+        iso=target_date.isocalendar()
+        season_key_value=f'{iso.year}-W{iso.week:02d}'
         registration_open=current.weekday()==6 and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(23,0)
         async with Session() as s:
             try: await active_user(s,m.from_user)
@@ -2590,7 +2592,7 @@ async def main():
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
                 KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
             ))).all() if cup else []
-            history=(await s.scalars(select(KhlCup).where(KhlCup.status=='completed',KhlCup.champion_id>0)
+            history=(await s.scalars(select(KhlCup).where(KhlCup.status=='completed',KhlCup.champion_id>0,KhlCup.day_key.like('%-W%'))
                 .order_by(KhlCup.day_key.desc()).limit(5))).all()
             lines=[
                 '🏆 <b>КУБОК КХЛ — НЕДЕЛЬНЫЙ ЧЕМПИОНАТ</b>',
@@ -2640,7 +2642,9 @@ async def main():
         async with Session() as s:
             try: await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
-            key=(current.date()+timedelta(days=1)).isoformat()
+            next_monday=current.date()+timedelta(days=1)
+            iso=next_monday.isocalendar()
+            key=f'{iso.year}-W{iso.week:02d}'
             cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==key).with_for_update())
             if cup is None:
                 cup=KhlCup(day_key=key,status='registration')
