@@ -1382,6 +1382,38 @@ async def process_khl_cup_schedule(bot):
         if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
 
 
+async def _grant_khl_cup_prize(session,user,cup_id,coins,gems,pack_rewards):
+    """Credit weekly Cup currency and open every earned pack immediately."""
+    from .models import OwnedCard
+    user.coins=int(user.coins or 0)+coins
+    user.gems=int(user.gems or 0)+gems
+    if coins:
+        session.add(EconomyLedger(user_id=user.id,currency='coins',amount=coins,reason='khl_cup_prize',reference_id=cup_id))
+    if gems:
+        session.add(EconomyLedger(user_id=user.id,currency='gems',amount=gems,reason='khl_cup_prize',reference_id=cup_id))
+    opened=[]
+    excluded=pack_card_exclusion()
+    catalogue=(await session.scalars(select(Card).where(Card.active.is_(True),Card.source!='demo',excluded))).all()
+    catalogue=unique_player_cards(catalogue)
+    for pack_name,amount in pack_rewards.items():
+        pack=PACKS[pack_name]
+        cfg=await session.get(PackConfig,pack_name)
+        odds=cfg.odds if cfg else pack['odds']
+        available={}
+        for rarity,weight in odds:
+            cards=[card for card in catalogue if card.rarity==rarity]
+            if cards and float(weight)>0: available[rarity]=(float(weight),cards)
+        if not available:
+            logger.warning('KHL Cup prize pack %s unavailable for user %s: no eligible cards',pack_name,user.id)
+            continue
+        for _ in range(amount):
+            rarity=random.choices(list(available),weights=[v[0] for v in available.values()],k=1)[0]
+            card=random.choice(available[rarity][1])
+            session.add(OwnedCard(user_id=user.id,card_id=card.id,slot=''))
+            opened.append(f'{card.player_name} ({card.ovr} OVR)')
+    return opened
+
+
 async def resolve_khl_cup_match(match_id,bot):
     """Advance only playoff matches; regular-season points are recorded separately."""
     notifications=[]
@@ -1404,9 +1436,9 @@ async def resolve_khl_cup_match(match_id,bot):
         if len(winners)==1:
             champion_id=winners[0]; cup.champion_id=champion_id; cup.status='completed'; cup.finished_at=now()
             champ=await s.get(User,champion_id)
+            champion_cards=[]
             if champ:
-                champ.coins+=15000
-                s.add(EconomyLedger(user_id=champion_id,currency='coins',amount=15000,reason='khl_cup_champion',reference_id=cup.id))
+                champion_cards=await _grant_khl_cup_prize(s,champ,cup.id,15000,100,{'Легендарный':3})
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
             for entry in entries:
                 if entry.user_id==champion_id:
@@ -1415,12 +1447,12 @@ async def resolve_khl_cup_match(match_id,bot):
                     entry.playoff_place=2
                     user=await s.get(User,entry.user_id)
                     if user:
-                        user.coins+=10000
-                        s.add(EconomyLedger(user_id=user.id,currency='coins',amount=10000,reason='khl_cup_runner_up',reference_id=cup.id))
+                        cards=await _grant_khl_cup_prize(s,user,cup.id,10000,70,{'Легендарный':2})
+                        notifications.append((user.id,'🥈 Вы заняли 2-е место! Награда: 10 000 🪙, 70 💎 и 2 легендарных пака.\n🎴 Автоматически открыты: '+(', '.join(cards) if cards else 'карточки не выпали — сообщите администратору.')))
             champion_name=html.escape((champ.first_name or champ.team_name) if champ else str(champion_id))
             for entry in entries:
                 if entry.user_id==champion_id:
-                    message=f'🏆 <b>ВЫ ЧЕМПИОН КУБКА КХЛ!</b>\n🥇 Награда: 15 000 🪙'
+                    message=f'🏆 <b>ВЫ ЧЕМПИОН КУБКА КХЛ!</b>\n🥇 Награда: 15 000 🪙, 100 💎 и 3 легендарных пака.\n🎴 Автоматически открыты: '+(', '.join(champion_cards) if champion_cards else 'карточки не выпали — сообщите администратору.')
                 elif entry.user_id in losers:
                     message=f'🥈 <b>ВЫ ЗАНЯЛИ 2-Е МЕСТО!</b>\n🎁 Награда: 10 000 🪙'
                 else:
@@ -1443,9 +1475,15 @@ async def resolve_khl_cup_match(match_id,bot):
                     entry.playoff_place=place
                     user=await s.get(User,uid)
                     if user:
-                        user.coins+=reward
-                        s.add(EconomyLedger(user_id=uid,currency='coins',amount=reward,reason='khl_cup_playoff',reference_id=cup.id))
-                    notifications.append((uid,f'🏆 Кубок КХЛ: вы заняли место {place}–{place+3 if place==5 else place+1 if place==3 else 16} и получили {reward:,} 🪙'.replace(',', ' ')))
+                        if place==3:
+                            gems,packs=50,{'Хроматический':1}
+                        elif place==5:
+                            gems,packs=30,{'Элитный':1}
+                        else:
+                            gems,packs=15,{'Премиум':1}
+                        cards=await _grant_khl_cup_prize(s,user,cup.id,reward,gems,packs)
+                        place_label='3–4' if place==3 else ('5–8' if place==5 else '9–16')
+                        notifications.append((uid,f'🏆 Кубок КХЛ: вы заняли {place_label}-е место!\n🎁 Награда: {reward:,} 🪙, {gems} 💎 и '+('1 хроматический пак' if place==3 else '1 элитный пак' if place==5 else '1 премиум-пак')+'\n🎴 Автоматически открыты: '+(', '.join(cards) if cards else 'карточки не выпали — сообщите администратору.')))
             notifications.extend(await _create_khl_cup_round(s,cup,winners,bot,stage='playoff',scheduled_at=now()))
         await s.commit()
     for uid,message in notifications:
