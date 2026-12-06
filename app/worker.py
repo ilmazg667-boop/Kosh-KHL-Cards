@@ -1405,30 +1405,47 @@ async def resolve_khl_cup_match(match_id,bot):
             champion_id=winners[0]; cup.champion_id=champion_id; cup.status='completed'; cup.finished_at=now()
             champ=await s.get(User,champion_id)
             if champ:
-                champ.coins+=10000
-                s.add(EconomyLedger(user_id=champion_id,currency='coins',amount=10000,reason='khl_cup_champion',reference_id=cup.id))
+                champ.coins+=15000
+                s.add(EconomyLedger(user_id=champion_id,currency='coins',amount=15000,reason='khl_cup_champion',reference_id=cup.id))
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
             for entry in entries:
-                if entry.user_id==champion_id: entry.playoff_place=1
+                if entry.user_id==champion_id:
+                    entry.playoff_place=1
                 elif entry.user_id in losers:
                     entry.playoff_place=2
                     user=await s.get(User,entry.user_id)
                     if user:
-                        user.coins+=7000
-                        s.add(EconomyLedger(user_id=user.id,currency='coins',amount=7000,reason='khl_cup_runner_up',reference_id=cup.id))
-            notifications.extend((e.user_id,'🏆 <b>КУБОК КХЛ ЗАВЕРШЁН!</b>\n🥇 Чемпион недели: '+html.escape((champ.first_name or champ.team_name) if champ else str(champion_id))+'\n🎁 Награда чемпиона: 10 000 🪙') for e in entries)
+                        user.coins+=10000
+                        s.add(EconomyLedger(user_id=user.id,currency='coins',amount=10000,reason='khl_cup_runner_up',reference_id=cup.id))
+            champion_name=html.escape((champ.first_name or champ.team_name) if champ else str(champion_id))
+            for entry in entries:
+                if entry.user_id==champion_id:
+                    message=f'🏆 <b>ВЫ ЧЕМПИОН КУБКА КХЛ!</b>\n🥇 Награда: 15 000 🪙'
+                elif entry.user_id in losers:
+                    message=f'🥈 <b>ВЫ ЗАНЯЛИ 2-Е МЕСТО!</b>\n🎁 Награда: 10 000 🪙'
+                else:
+                    message=f'🏁 Кубок КХЛ завершён! Чемпион недели: {champion_name}. Спасибо за участие!'
+                notifications.append((entry.user_id,message))
         elif winners:
             qf_round=101 if cup.playoff_size==16 else 100
             semi_round=qf_round+1
             for uid in losers:
                 entry=await s.scalar(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==uid))
-                reward=4000 if cup_match.round_no==semi_round else (2000 if cup_match.round_no==qf_round else 0)
+                if cup.playoff_size==16 and cup_match.round_no==100:
+                    reward,place=2000,9
+                elif cup_match.round_no==qf_round:
+                    reward,place=4000,5
+                elif cup_match.round_no==semi_round:
+                    reward,place=6000,3
+                else:
+                    reward,place=0,0
                 if entry and reward:
-                    entry.playoff_place=3 if reward==4000 else 5
+                    entry.playoff_place=place
                     user=await s.get(User,uid)
                     if user:
                         user.coins+=reward
                         s.add(EconomyLedger(user_id=uid,currency='coins',amount=reward,reason='khl_cup_playoff',reference_id=cup.id))
+                    notifications.append((uid,f'🏆 Кубок КХЛ: вы заняли место {place}–{place+3 if place==5 else place+1 if place==3 else 16} и получили {reward:,} 🪙'.replace(',', ' ')))
             notifications.extend(await _create_khl_cup_round(s,cup,winners,bot,stage='playoff',scheduled_at=now()))
         await s.commit()
     for uid,message in notifications:
