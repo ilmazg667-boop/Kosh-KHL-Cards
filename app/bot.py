@@ -4270,6 +4270,50 @@ async def main():
                 await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='detail' and len(action)>3:
                 key=action[3]
+            elif sub=='delete' and len(action)>3:
+                key=action[3]
+                async with Session() as s:
+                    row=await s.get(AppSetting,'club_battle_history:'+key)
+                    current=await s.get(AppSetting,'club_battle_current')
+                    source=row
+                    if not source and current:
+                        try:
+                            current_data=json.loads(current.setting_value or '{}')
+                            if current_data.get('week_key')==key: source=current
+                        except Exception: pass
+                    if not source:
+                        await c.answer('История уже удалена.',show_alert=True); return
+                    data=json.loads(source.setting_value or '{}')
+                    if data.get('status')!='completed':
+                        await c.answer('Удалять можно только завершённую битву.',show_alert=True); return
+                kb=InlineKeyboardBuilder()
+                kb.button(text='⚠️ Да, удалить историю',callback_data=f'adm:club_battle_history:delete_confirm:{key}')
+                kb.button(text='Отмена',callback_data=f'adm:club_battle_history:detail:{key}')
+                kb.adjust(1)
+                await c.message.answer(f'Удалить историю Битвы клубов за {html.escape(key)}? Будут удалены составы, результаты и статистика события. Награды игроков останутся.',reply_markup=kb.as_markup())
+            elif sub=='delete_confirm' and len(action)>3:
+                key=action[3]
+                async with Session() as s:
+                    row=await s.get(AppSetting,'club_battle_history:'+key)
+                    current=await s.get(AppSetting,'club_battle_current')
+                    source=row
+                    if not source and current:
+                        try:
+                            current_data=json.loads(current.setting_value or '{}')
+                            if current_data.get('week_key')==key: source=current
+                        except Exception: pass
+                    if not source:
+                        await c.answer('История уже удалена.',show_alert=True); return
+                    data=json.loads(source.setting_value or '{}')
+                    if data.get('status')!='completed':
+                        await c.answer('Удалять можно только завершённую битву.',show_alert=True); return
+                    await s.delete(source)
+                    await audit(s,c.from_user.id,'club_battle_history_delete',0,key)
+                    await s.commit()
+                await c.answer('История битвы удалена.')
+                kb=InlineKeyboardBuilder(); kb.button(text='📚 К истории Битв клубов',callback_data='adm:club_battle_history:list'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer(f'🗑 История Битвы клубов {html.escape(key)} удалена. Награды игроков сохранены.',reply_markup=kb.as_markup())
+
                 async with Session() as s:
                     row=await s.get(AppSetting,'club_battle_history:'+key)
                     if row: data=json.loads(row.setting_value or '{}')
@@ -4296,6 +4340,8 @@ async def main():
                 for view,label in [('clubs','🏒 Клубы и составы'),('matches','📅 Матчи и результаты'),('players','⭐ Личный вклад')]:
                     kb.button(text=label,callback_data=f'adm:club_battle_history:view:{key}:{view}')
                 kb.button(text='⬅️ К истории',callback_data='adm:club_battle_history:list'); kb.adjust(1)
+                if data.get('status')=='completed':
+                    kb.button(text='🗑 Удалить историю битвы',callback_data=f'adm:club_battle_history:delete:{key}')
                 await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='view' and len(action)>4:
                 key,view=action[3],action[4]
@@ -4378,9 +4424,39 @@ async def main():
                 for label,view in [('📋 Регулярка','regular'),('🏆 Плей-офф','playoff'),('👥 Кто зарегистрирован','registered'),('📅 Расписание и итоги','results')]:
                     kb.button(text=label,callback_data=f'adm:cup_history:view:{cid}:{view}')
                 kb.button(text='⬅️ К списку кубков',callback_data='adm:cup_history:list'); kb.adjust(2,2,1)
+                if cup_item.status=='completed':
+                    kb.button(text='🗑 Удалить историю кубка',callback_data=f'adm:cup_history:delete:{cid}')
                 await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='view' and len(action)>4 and action[3].isdigit():
                 cid=int(action[3]); view=action[4]
+            elif sub=='delete' and len(action)>3 and action[3].isdigit():
+                cid=int(action[3])
+                async with Session() as s:
+                    cup_item=await s.get(KhlCup,cid)
+                    if not cup_item:
+                        await c.answer('Кубок уже удалён.',show_alert=True); return
+                    if cup_item.status!='completed':
+                        await c.answer('Удалять можно только завершённый Кубок КХЛ.',show_alert=True); return
+                kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить кубок',callback_data=f'adm:cup_history:delete_confirm:{cid}'); kb.button(text='Отмена',callback_data=f'adm:cup_history:detail:{cid}'); kb.adjust(1)
+                await c.message.answer('Удалить историю этого Кубка КХЛ? Будут удалены участники, расписание и результаты. История матчей и выданные награды игроков сохранятся.',reply_markup=kb.as_markup())
+            elif sub=='delete_confirm' and len(action)>3 and action[3].isdigit():
+                cid=int(action[3])
+                async with Session() as s:
+                    cup_item=await s.get(KhlCup,cid)
+                    if not cup_item:
+                        await c.answer('Кубок уже удалён.',show_alert=True); return
+                    if cup_item.status!='completed':
+                        await c.answer('Удалять можно только завершённый Кубок КХЛ.',show_alert=True); return
+                    await s.execute(delete(KhlCupMatch).where(KhlCupMatch.cup_id==cid))
+                    await s.execute(delete(KhlCupEntry).where(KhlCupEntry.cup_id==cid))
+                    day_key=cup_item.day_key
+                    await s.delete(cup_item)
+                    await audit(s,c.from_user.id,'khl_cup_history_delete',cid,day_key)
+                    await s.commit()
+                await c.answer('История кубка удалена.')
+                kb=InlineKeyboardBuilder(); kb.button(text='📚 К истории Кубка КХЛ',callback_data='adm:cup_history:list'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer(f'🗑 История Кубка КХЛ #{cid} удалена. Матчи и награды игроков сохранены.',reply_markup=kb.as_markup())
+
                 async with Session() as s:
                     cup_item=await s.get(KhlCup,cid)
                     if not cup_item:
@@ -4710,6 +4786,35 @@ async def main():
             await c.answer('Загружаю историю…')
             if len(action)>2 and action[2]=='detail':
                 giveaway_id=action[3] if len(action)>3 else ''
+            if len(action)>2 and action[2]=='delete':
+                giveaway_id=action[3] if len(action)>3 else ''
+                async with Session() as s:
+                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
+                    if not item:
+                        await c.answer('История уже удалена.',show_alert=True); return
+                    data=json.loads(item.setting_value or '{}')
+                    if data.get('status')!='finished':
+                        await c.answer('Удалять можно только завершённую раздачу.',show_alert=True); return
+                kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить',callback_data=f'adm:giveaways:delete_confirm:{giveaway_id}'); kb.button(text='Отмена',callback_data=f'adm:giveaways:detail:{giveaway_id}'); kb.adjust(1)
+                await c.message.answer(f'Удалить историю раздачи {html.escape(giveaway_id)}? Уже выданные карточки и валюта останутся у игроков.',reply_markup=kb.as_markup())
+                return
+            if len(action)>2 and action[2]=='delete_confirm':
+                giveaway_id=action[3] if len(action)>3 else ''
+                async with Session() as s:
+                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
+                    if not item:
+                        await c.answer('История уже удалена.',show_alert=True); return
+                    data=json.loads(item.setting_value or '{}')
+                    if data.get('status')!='finished':
+                        await c.answer('Удалять можно только завершённую раздачу.',show_alert=True); return
+                    await s.delete(item)
+                    await audit(s,c.from_user.id,'giveaway_history_delete',0,giveaway_id)
+                    await s.commit()
+                await c.answer('История раздачи удалена.')
+                kb=InlineKeyboardBuilder(); kb.button(text='📊 К истории раздач',callback_data='adm:giveaways'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer(f'🗑 История раздачи {html.escape(giveaway_id)} удалена. Выданные награды сохранены.',reply_markup=kb.as_markup())
+                return
+
                 async with Session() as s:
                     item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
                     if not item:
@@ -4754,6 +4859,8 @@ async def main():
                     lines += ['', 'Участников не было — имущество осталось у владельца.']
                 kb=InlineKeyboardBuilder()
                 kb.button(text='⬅️ К списку раздач',callback_data='adm:giveaways')
+                if data.get('status')=='finished':
+                    kb.button(text='🗑 Удалить историю раздачи',callback_data=f'adm:giveaways:delete:{giveaway_id}')
                 kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('\n'.join(lines)[:4000],reply_markup=kb.as_markup(),parse_mode='HTML')
                 return
@@ -4886,6 +4993,10 @@ async def main():
             kb=InlineKeyboardBuilder(); kb.button(text='🗑 Очистить историю всех матчей',callback_data='adm_match_clear_confirm'); kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🏒 История матчей администратора\nВведите /matchinfo НОМЕР_МАТЧА, например /matchinfo 1.\nНумерация матчей начинается с 1 и увеличивается автоматически.',reply_markup=kb.as_markup())
         elif action[1]=='trade_history':
+            await c.message.answer(        elif action[1]=='trade_history':
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🗑 Очистить завершённые обмены',callback_data='adm:trade_history:clear')
+            kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🔁 История обменов администратора\nВведите /tradeinfo НОМЕР_ОБМЕНА, например /tradeinfo 3.',reply_markup=admin_back_keyboard())
         elif action[1]=='wiz':
             kind=action[2]
