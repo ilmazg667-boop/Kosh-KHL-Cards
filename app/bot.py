@@ -2573,52 +2573,58 @@ async def main():
     @dp.message(Command('khlcup'))
     @dp.message(F.text=='🏆 Кубок КХЛ')
     async def khl_cup(m):
-        current=now()
-        day_key=current.date().isoformat()
+        current=now().astimezone(MOSCOW)
+        monday=current.date()-timedelta(days=current.weekday())
+        season_key_value=(current.date()+timedelta(days=1)).isoformat() if current.weekday()==6 else monday.isoformat()
+        registration_open=current.weekday()==6 and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(23,0)
         async with Session() as s:
             try: await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==day_key))
-            if cup is None and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(19,50):
-                cup=KhlCup(day_key=day_key,status='registration')
+            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==season_key_value))
+            if cup is None and registration_open:
+                cup=KhlCup(day_key=season_key_value,status='registration')
                 s.add(cup); await s.commit(); await s.refresh(cup)
             count=await s.scalar(select(func.count(KhlCupEntry.id)).where(KhlCupEntry.cup_id==cup.id)) if cup else 0
-            registered=bool(cup and await s.scalar(select(KhlCupEntry.id).where(KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==m.from_user.id)))
-            if cup:
-                matches=(await s.scalars(select(KhlCupMatch).where(KhlCupMatch.cup_id==cup.id).order_by(KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
-                status_text={
-                    'registration':'🟢 Регистрация открыта',
-                    'closed':'🔒 Регистрация закрыта · старт в 20:00 МСК',
-                    'running':f'⚔️ Кубок идёт · раунд {cup.round_no}',
-                    'completed':('🏆 Кубок завершён' if cup.champion_id else '🏁 Кубок завершён без чемпиона')
-                }.get(cup.status,'Ожидание')
-            else:
-                matches=[]
-                status_text='⏰ Регистрация сегодня откроется в 19:00 МСК'
+            registered=bool(cup and await s.scalar(select(KhlCupEntry.id).where(
+                KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==m.from_user.id)))
+            entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
+                KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
+            ))).all() if cup else []
+            history=(await s.scalars(select(KhlCup).where(KhlCup.status=='completed',KhlCup.champion_id>0)
+                .order_by(KhlCup.day_key.desc()).limit(5))).all()
             lines=[
-                '🏆 <b>КУБОК КХЛ</b>',
-                'Ежедневный турнир на выбывание',
-                '',
-                status_text,
-                '📝 Регистрация: 19:00–19:50 МСК',
-                '🏒 Автоматический старт матчей: 20:00 МСК',
-                f'👥 Участников: <b>{count}</b>',
-                'Нечётное число участников? Один игрок сыграет с командой бота.'
+                '🏆 <b>КУБОК КХЛ — НЕДЕЛЬНЫЙ ЧЕМПИОНАТ</b>',
+                'Регистрация: воскресенье, 19:00–23:00 МСК',
+                'Регулярный этап: понедельник–суббота, матчи в 12:00 и 18:00',
+                'Расписание дня приходит в 08:00 МСК. Плей-офф — в воскресенье.',
+                ''
             ]
-            if cup and cup.champion_id:
-                champion=await s.get(User,cup.champion_id)
-                lines.append(f'\n🥇 Чемпион: <b>{html.escape(champion.first_name or champion.team_name or str(cup.champion_id))}</b>')
-            if matches:
-                lines.append('\n<b>Результаты по раундам:</b>')
-                for item in matches[-12:]:
-                    home=await s.get(User,item.home_user_id)
-                    away=await s.get(User,item.away_user_id) if item.away_user_id else None
-                    home_name=home.team_name or home.first_name if home else f'Игрок {item.home_user_id}'
-                    away_name=away.team_name or away.first_name if away else 'Команда бота'
-                    result='⏳' if item.status!='completed' else ('✅' if item.winner_id else '❌')
-                    lines.append(f'Раунд {item.round_no}: {html.escape(home_name)} — {html.escape(away_name)} {result}')
+            if cup:
+                status_labels={'registration':'🟢 Регистрация открыта','closed':'🔒 Регистрация закрыта, сезон скоро начнётся',
+                    'running':'⚔️ Идёт регулярный этап','playoffs':'🏆 Идёт плей-офф','completed':'🏁 Сезон завершён'}
+                lines.append(status_labels.get(cup.status,'⏳ Ожидание'))
+                lines.append(f'👥 Участников: <b>{count}</b>')
+                if cup.status=='registration':
+                    lines.append('Записывайтесь до 23:00 воскресенья. Нужно минимум 2 участника.')
+                if entries and cup.status in ('running','playoffs','completed'):
+                    lines.append('\n<b>Таблица сезона:</b>')
+                    for place,entry in enumerate(entries[:16],1):
+                        user=await s.get(User,entry.user_id)
+                        name=(user.team_name or user.first_name) if user else f'Игрок {entry.user_id}'
+                        lines.append(f'{place}. {html.escape(name)} — {entry.points} очк. · {entry.games} матч. · {entry.wins} побед')
+                if cup.champion_id:
+                    champion=await s.get(User,cup.champion_id)
+                    lines.append(f'\n🥇 Чемпион недели: <b>{html.escape((champion.first_name or champion.team_name) if champion else str(cup.champion_id))}</b>')
+            else:
+                lines.append('⏳ Следующая регистрация откроется в воскресенье в 19:00 МСК.')
+            if history:
+                lines.append('\n<b>История чемпионов:</b>')
+                for old in history:
+                    champ=await s.get(User,old.champion_id)
+                    name=(champ.first_name or champ.team_name) if champ else f'Игрок {old.champion_id}'
+                    lines.append(f'• {old.day_key}: {html.escape(name)}')
             kb=InlineKeyboardBuilder()
-            if cup and cup.status=='registration' and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(19,50):
+            if cup and cup.status=='registration' and registration_open:
                 kb.button(text=('❌ Отменить регистрацию' if registered else '✅ Зарегистрироваться'),callback_data=('khlcup:leave' if registered else 'khlcup:join'))
             kb.button(text='⬅️ Главное меню',callback_data='player:home')
             kb.adjust(1)
@@ -2627,42 +2633,37 @@ async def main():
     @dp.callback_query(F.data.startswith('khlcup:'))
     async def khl_cup_action(c:CallbackQuery):
         action=c.data.split(':',1)[1]
-        current=now()
-        if (current.hour,current.minute)<(19,0) or (current.hour,current.minute)>=(19,50):
-            await c.answer('Регистрация доступна ежедневно с 19:00 до 19:50 МСК.',show_alert=True)
+        current=now().astimezone(MOSCOW)
+        if current.weekday()!=6 or (current.hour,current.minute)<(19,0) or (current.hour,current.minute)>=(23,0):
+            await c.answer('Регистрация доступна по воскресеньям с 19:00 до 23:00 МСК.',show_alert=True)
             return
         async with Session() as s:
             try: await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
-            day_key=current.date().isoformat()
-            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==day_key).with_for_update())
+            key=(current.date()+timedelta(days=1)).isoformat()
+            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==key).with_for_update())
             if cup is None:
-                cup=KhlCup(day_key=day_key,status='registration')
+                cup=KhlCup(day_key=key,status='registration')
                 s.add(cup); await s.flush()
             if cup.status!='registration':
-                await c.answer('Регистрация на сегодняшний Кубок уже закрыта.',show_alert=True)
-                return
+                await c.answer('Регистрация на этот сезон уже закрыта.',show_alert=True); return
             entry=await s.scalar(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==c.from_user.id).with_for_update())
             if action=='join':
                 roster=await lineup(s,c.from_user.id)
-                if len(roster)!=6 or {card.position for _,card in roster}!={'LW','C','RW','LD','RD','G'}:
-                    await c.answer('Для участия нужен полный состав из шести позиций. Соберите команду и повторите.',show_alert=True)
-                    return
+                if len(roster)!=6 or {card.position for _,card in roster}!=set(POSITIONS):
+                    await c.answer('Для участия нужен полный состав из шести позиций.',show_alert=True); return
                 if entry:
-                    await c.answer('Вы уже зарегистрированы.',show_alert=True)
-                    return
+                    await c.answer('Вы уже зарегистрированы.',show_alert=True); return
                 s.add(KhlCupEntry(cup_id=cup.id,user_id=c.from_user.id))
                 await s.commit()
-                await c.answer('Вы зарегистрированы на Кубок КХЛ!')
+                await c.answer('Вы зарегистрированы на недельный Кубок КХЛ!')
             elif action=='leave':
                 if not entry:
-                    await c.answer('Вы не зарегистрированы.',show_alert=True)
-                    return
+                    await c.answer('Вы не зарегистрированы.',show_alert=True); return
                 await s.delete(entry); await s.commit()
                 await c.answer('Регистрация отменена.')
             else:
-                await c.answer('Неизвестное действие.',show_alert=True)
-                return
+                await c.answer('Неизвестное действие.',show_alert=True); return
         try: await khl_cup(SimpleNamespace(from_user=c.from_user,answer=c.message.answer))
         except Exception:
             try: await c.message.answer('🏆 Статус Кубка обновлён. Откройте раздел «Кубок КХЛ» ещё раз.')
