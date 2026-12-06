@@ -1437,6 +1437,7 @@ async def resolve_khl_cup_match(match_id,bot):
             champion_id=winners[0]; cup.champion_id=champion_id; cup.status='completed'; cup.finished_at=now()
             champ=await s.get(User,champion_id)
             champion_cards=[]
+            runner_cards={}
             if champ:
                 champion_cards=await _grant_khl_cup_prize(s,champ,cup.id,15000,100,{'Легендарный':3})
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
@@ -1447,14 +1448,13 @@ async def resolve_khl_cup_match(match_id,bot):
                     entry.playoff_place=2
                     user=await s.get(User,entry.user_id)
                     if user:
-                        cards=await _grant_khl_cup_prize(s,user,cup.id,10000,70,{'Легендарный':2})
-                        notifications.append((user.id,'🥈 Вы заняли 2-е место! Награда: 10 000 🪙, 70 💎 и 2 легендарных пака.\n🎴 Автоматически открыты: '+(', '.join(cards) if cards else 'карточки не выпали — сообщите администратору.')))
+                        runner_cards[user.id]=await _grant_khl_cup_prize(s,user,cup.id,10000,70,{'Легендарный':2})
             champion_name=html.escape((champ.first_name or champ.team_name) if champ else str(champion_id))
             for entry in entries:
                 if entry.user_id==champion_id:
                     message=f'🏆 <b>ВЫ ЧЕМПИОН КУБКА КХЛ!</b>\n🥇 Награда: 15 000 🪙, 100 💎 и 3 легендарных пака.\n🎴 Автоматически открыты: '+(', '.join(champion_cards) if champion_cards else 'карточки не выпали — сообщите администратору.')
                 elif entry.user_id in losers:
-                    message=f'🥈 <b>ВЫ ЗАНЯЛИ 2-Е МЕСТО!</b>\n🎁 Награда: 10 000 🪙'
+                    message=f'🥈 <b>ВЫ ЗАНЯЛИ 2-Е МЕСТО!</b>\n🎁 Награда: 10 000 🪙, 70 💎 и 2 легендарных пака.\n🎴 Автоматически открыты: '+(', '.join(runner_cards.get(entry.user_id,[])) if runner_cards.get(entry.user_id) else 'проверьте коллекцию — пак не удалось открыть.')
                 else:
                     message=f'🏁 Кубок КХЛ завершён! Чемпион недели: {champion_name}. Спасибо за участие!'
                 notifications.append((entry.user_id,message))
