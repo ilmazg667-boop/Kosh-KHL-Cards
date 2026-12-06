@@ -4789,21 +4789,6 @@ async def main():
                 async with Session() as s:
                     item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
                     if not item:
-                        await c.answer('История уже удалена.',show_alert=True); return
-                    data=json.loads(item.setting_value or '{}')
-                    if data.get('status')!='finished':
-                        await c.answer('Удалять можно только завершённую раздачу.',show_alert=True); return
-                    await s.delete(item)
-                    await audit(s,c.from_user.id,'giveaway_history_delete',0,giveaway_id)
-                    await s.commit()
-                await c.answer('История раздачи удалена.')
-                kb=InlineKeyboardBuilder(); kb.button(text='📊 К истории раздач',callback_data='adm:giveaways'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
-                await c.message.answer(f'🗑 История раздачи {html.escape(giveaway_id)} удалена. Выданные награды сохранены.',reply_markup=kb.as_markup())
-                return
-
-                async with Session() as s:
-                    item=await s.get(AppSetting,f'ban_loot_giveaway_history:{giveaway_id}')
-                    if not item:
                         await c.message.answer('Раздача не найдена.'); return
                     try: data=json.loads(item.setting_value or '{}')
                     except Exception: data={}
