@@ -2520,10 +2520,10 @@ async def main():
                 auction_steps.pop(m.from_user.id,None)
                 await m.answer(f'✅ Ставка {amount:,} 🪙 принята. Деньги зарезервированы.'.replace(',',' '))
                 if previous_bidder and previous_bidder!=u.id:
-                    notice=(f'🔨 <b>ВАШУ СТАВКУ ПЕРЕБИЛИ!</b>\\n'
-                            f'Аукцион #{a.id} · {player_name}\\n'
-                            f'Ваша ставка: {previous_amount:,} 🪙\\n'
-                            f'Новая ставка: <b>{amount:,} 🪙</b>\\n'
+                    notice=(f'🔨 <b>ВАШУ СТАВКУ ПЕРЕБИЛИ!</b>\n'
+                            f'Аукцион #{a.id} · {player_name}\n'
+                            f'Ваша ставка: {previous_amount:,} 🪙\n'
+                            f'Новая ставка: <b>{amount:,} 🪙</b>\n'
                             f'💰 Зарезервированные за вашу ставку монеты возвращены на баланс.').replace(',',' ')
                     try: await m.bot.send_message(previous_bidder,notice,parse_mode='HTML')
                     except Exception: pass
@@ -3923,15 +3923,15 @@ async def main():
         kb.button(text='❌ Отмена',callback_data='superreset:cancel')
         kb.adjust(1)
         await m.answer(
-            '⚠️ <b>ПОЛНЫЙ СБРОС ИГРОКОВ</b>\\n\\n'
+            '⚠️ <b>ПОЛНЫЙ СБРОС ИГРОКОВ</b>\n\n'
             'Аккаунты Telegram, имена, даты регистрации и баны сохранятся. Будут удалены '
             'ВСЯ история матчей без исключений, статистика игроков, коллекции карточек, '
             'старые составы (взамен каждый игрок получит самый слабый стартовый состав), '
             'валюты сверх стартового баланса, рейтинг, рынок, аукционы, обмены, кланы, '
-            'турнирная статистика, задания и Battle Pass.\\n\\n'
-            '🎄 Прогресс Адвент-календаря, открытые дни, снежинки и полученные награды сохранятся.\\n\\n'
+            'турнирная статистика, задания и Battle Pass.\n\n'
+            '🎄 Прогресс Адвент-календаря, открытые дни, снежинки и полученные награды сохранятся.\n\n'
             'Каталог карточек, игровые настройки и промокоды останутся. Завершённая история конкурсов удалится; '
-            'активные конкурсы сохранятся, но списки участников и победителей очистятся.\\n\\n'
+            'активные конкурсы сохранятся, но списки участников и победителей очистятся.\n\n'
             'Это необратимая очистка игровой истории и прогресса.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
 
@@ -4083,7 +4083,7 @@ async def main():
             return
         parts=(m.text or '').split()
         if len(parts)!=2 or not parts[1].isdigit():
-            await m.answer('Использование: <code>/adminfinish НОМЕР_МАТЧА</code>\\nМатч будет закрыт без наград, изменения рейтинга и статистики. Ставки вернутся игрокам.',parse_mode='HTML')
+            await m.answer('Использование: <code>/adminfinish НОМЕР_МАТЧА</code>\nМатч будет закрыт без наград, изменения рейтинга и статистики. Ставки вернутся игрокам.',parse_mode='HTML')
             return
         match_id=int(parts[1])
         async with Session() as s:
@@ -4150,7 +4150,7 @@ async def main():
             kb=InlineKeyboardBuilder()
             for label,target in menus[group]: kb.button(text=label,callback_data=target)
             kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
-            await c.message.answer(f'<b>{labels[group]}</b>\\nВыберите действие:',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer(f'<b>{labels[group]}</b>\nВыберите действие:',parse_mode='HTML',reply_markup=kb.as_markup())
 
         elif action[1]=='adminquests':
             sub=action[2] if len(action)>2 else 'list'
@@ -4197,7 +4197,7 @@ async def main():
                     setting=await s.get(AppSetting,'club_battle_current')
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
-                    await c.message.answer('🔒 <b>Регистрация на Битву клубов закрыта.</b>\\nКогда будете готовы, нажмите «Начать битву».',parse_mode='HTML')
+                    await c.message.answer('🔒 <b>Регистрация на Битву клубов закрыта.</b>\nКогда будете готовы, нажмите «Начать битву».',parse_mode='HTML')
                 elif sub=='start':
                     if data.get('status')!='registration_closed':
                         await c.answer('Сначала закройте регистрацию отдельной кнопкой.',show_alert=True); return
@@ -4210,8 +4210,8 @@ async def main():
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
                     assigned=len([p for p in data['participants'].values() if p.get('club')])
-                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\\nУчастников распределено: <b>{assigned}</b>\\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
-                    announcement=('🌍 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\\nВы распределены по клубам. У вас ровно 7 дней, чтобы приносить очки своей команде.\\nОткройте «Соревнования» → «Битва клубов», чтобы увидеть свой клуб, рейтинг и правила.')
+                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\nУчастников распределено: <b>{assigned}</b>\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
+                    announcement=('🌍 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\nВы распределены по клубам. У вас ровно 7 дней, чтобы приносить очки своей команде.\nОткройте «Соревнования» → «Битва клубов», чтобы увидеть свой клуб, рейтинг и правила.')
                     for uid in ids:
                         try: await c.bot.send_message(uid,announcement,parse_mode='HTML')
                         except Exception: pass
@@ -4241,11 +4241,11 @@ async def main():
                     key=str(item.get('week_key',''))
                     count=len([x for x in item.get('participants',{}).values() if x.get('club')])
                     status='🟢 идёт' if item.get('status')=='active' else '🏁 завершена'
-                    lines.append(f'\\n{key} · {count} участников · {status}')
+                    lines.append(f'\n{key} · {count} участников · {status}')
                     kb.button(text=f'{key} · {count} уч. · {"🟢" if item.get("status")=="active" else "🏁"}',callback_data=f'adm:club_battle_history:detail:{key}')
-                if not records: lines.append('\\nИстория пока пуста. Событие создаётся автоматически при первом входе игрока в «Битву клубов».')
+                if not records: lines.append('\nИстория пока пуста. Событие создаётся автоматически при первом входе игрока в «Битву клубов».')
                 kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
-                await c.message.answer('\\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='detail' and len(action)>3:
                 key=action[3]
                 async with Session() as s:
@@ -4274,7 +4274,7 @@ async def main():
                 for view,label in [('clubs','🏒 Клубы и составы'),('matches','📅 Матчи и результаты'),('players','⭐ Личный вклад')]:
                     kb.button(text=label,callback_data=f'adm:club_battle_history:view:{key}:{view}')
                 kb.button(text='⬅️ К истории',callback_data='adm:club_battle_history:list'); kb.adjust(1)
-                await c.message.answer('\\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='view' and len(action)>4:
                 key,view=action[3],action[4]
                 async with Session() as s:
@@ -4293,7 +4293,7 @@ async def main():
                     for club,record in sorted(data.get('clubs',{}).items()):
                         members=record.get('members',[])
                         captain=_club_battle_captain(data,club)
-                        lines.append(f'\\n<b>{html.escape(club)}</b> · {record.get("points",0)} очк. · {len(members)}/5')
+                        lines.append(f'\n<b>{html.escape(club)}</b> · {record.get("points",0)} очк. · {len(members)}/5')
                         lines.append(f'Лига: {"КХЛ" if record.get("league")=="KHL" else "НХЛ"} · капитан: {html.escape(names.get(int(captain),str(captain or "не выбран")))}')
                         votes=data.get('captain_votes',{}).get(club,{})
                         if votes:
@@ -4305,7 +4305,7 @@ async def main():
                 elif view=='matches':
                     matches=data.get('matches',[])
                     for item in matches[-80:]:
-                        lines.append(f'\\n{item.get("date","—")} · {html.escape(names.get(int(item.get("user_id",0)),str(item.get("user_id","—"))))}: {item.get("score","—")} · +{item.get("points",0)} очк.')
+                        lines.append(f'\n{item.get("date","—")} · {html.escape(names.get(int(item.get("user_id",0)),str(item.get("user_id","—"))))}: {item.get("score","—")} · +{item.get("points",0)} очк.')
                     if not matches: lines.append('Матчи ещё не учитывались.')
                 elif view=='players':
                     players=sorted(data.get('participants',{}).items(),key=lambda item:(-int(item[1].get('points',0)),item[0]))
@@ -4316,7 +4316,7 @@ async def main():
                 kb=InlineKeyboardBuilder()
                 kb.button(text='⬅️ К битве',callback_data=f'adm:club_battle_history:detail:{key}')
                 kb.button(text='⬅️ К истории',callback_data='adm:club_battle_history:list'); kb.adjust(1)
-                await c.message.answer('\\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
 
         elif action[1]=='cup_history':
             sub=action[2] if len(action)>2 else 'list'
@@ -4332,7 +4332,7 @@ async def main():
                 for cid,key,total,status in rows:
                     kb.button(text=f'{key} · {total} уч. · {status}',callback_data=f'adm:cup_history:detail:{cid}')
                 kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
-                await c.message.answer('📚 <b>ИСТОРИЯ КУБКОВ КХЛ</b>\\nВыберите сезон:',parse_mode='HTML',reply_markup=kb.as_markup())
+                await c.message.answer('📚 <b>ИСТОРИЯ КУБКОВ КХЛ</b>\nВыберите сезон:',parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='detail' and len(action)>3 and action[3].isdigit():
                 cid=int(action[3])
                 async with Session() as s:
@@ -4349,8 +4349,8 @@ async def main():
                     finished=cup_item.finished_at.astimezone(MOSCOW).strftime('%d.%m.%Y %H:%M МСК') if cup_item.finished_at else 'не завершён'
                     champ_name=(champion.first_name or champion.team_name) if champion else 'не определён'
                     status={'registration':'регистрация','closed':'закрыт','running':'регулярный этап','playoffs':'плей-офф','completed':'завершён'}.get(cup_item.status,cup_item.status)
-                text_value=(f'🏆 <b>КУБОК КХЛ · {html.escape(cup_item.day_key)}</b>\\nСтатус: {status}\\n'
-                    f'Начало: {started}\\nЗавершение: {finished}\\nПобедитель: <b>{html.escape(champ_name)}</b>\\n'
+                text_value=(f'🏆 <b>КУБОК КХЛ · {html.escape(cup_item.day_key)}</b>\nСтатус: {status}\n'
+                    f'Начало: {started}\nЗавершение: {finished}\nПобедитель: <b>{html.escape(champ_name)}</b>\n'
                     f'Участников: {len(names)}')
                 kb=InlineKeyboardBuilder()
                 for label,view in [('📋 Регулярка','regular'),('🏆 Плей-офф','playoff'),('👥 Кто зарегистрирован','registered'),('📅 Расписание и итоги','results')]:
@@ -4387,8 +4387,8 @@ async def main():
                     kb=InlineKeyboardBuilder()
                     kb.button(text='⬅️ К сезону',callback_data=f'adm:cup_history:detail:{cid}')
                     kb.button(text='⬅️ К списку кубков',callback_data='adm:cup_history:list'); kb.adjust(1)
-                message='\\n'.join(body)
-                if len(message)>3900: message=message[:3850]+'\\n… список сокращён.'
+                message='\n'.join(body)
+                if len(message)>3900: message=message[:3850]+'\n… список сокращён.'
                 await c.message.answer(message,parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='setall':
             if len(action)>2 and action[2]=='menu':
