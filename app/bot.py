@@ -35,7 +35,7 @@ def keyboard():
         ('🃏 Карточки','cards'),('📦 Паки','packs'),
         ('🏪 Рынок','market'),('🔨 Аукционы','auctions'),
         ('🏆 Топы','tops'),('🎉 Ивенты','events'),('🎁 Ежедневная награда','daily'),
-        ('⚔️ Турнир','tournament'),('🏆 Кубок КХЛ','cup'),('🛡 Кланы','clans'),
+        ('⚔️ Турнир','tournament'),('🏆 Соревнования','competitions'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
         ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
@@ -2570,6 +2570,14 @@ async def main():
                 return
             await m.answer(f'⚔️ {t.title or "ТУРНИР"}\n🟢 Турнир идёт\nВсе игроки бота участвуют автоматически — отдельная регистрация не нужна. Очки начисляются за сыгранные матчи. Победа — 2 очка, поражение в OT/буллетах — 1. Призы получают места 1–5.\nЗавершение: по решению администратора.',reply_markup=tournament_keyboard())
 
+    async def competitions(m):
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🏆 Кубок КХЛ',callback_data='player:cup')
+        kb.button(text='🌍 Битва клубов',callback_data='clubbattle:home')
+        kb.button(text='⬅️ Главное меню',callback_data='player:home')
+        kb.adjust(1)
+        await m.answer('🏆 <b>СОРЕВНОВАНИЯ</b>\\nВыберите соревнование:',parse_mode='HTML',reply_markup=kb.as_markup())
+
     @dp.message(Command('khlcup'))
     @dp.message(F.text=='🏆 Кубок КХЛ')
     async def khl_cup(m):
@@ -3603,7 +3611,7 @@ async def main():
     _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📚 История Кубка КХЛ','adm:cup_history:list'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -3920,6 +3928,78 @@ async def main():
                     kb.button(text=f'#{q.id} · {q.title[:35]} · {status}',callback_data=f'admq:info:{q.id}')
                 kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('📋 <b>АДМИН-ЗАДАНИЯ</b>\nСоздавайте задания и отслеживайте выполнение:',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='cup_history':
+            sub=action[2] if len(action)>2 else 'list'
+            if sub=='list':
+                async with Session() as s:
+                    cups=(await s.scalars(select(KhlCup).order_by(KhlCup.day_key.desc()).limit(100))).all()
+                    rows=[]
+                    for cup_item in cups:
+                        total=await s.scalar(select(func.count(KhlCupEntry.id)).where(KhlCupEntry.cup_id==cup_item.id)) or 0
+                        status={'registration':'регистрация','closed':'закрыт','running':'регулярка','playoffs':'плей-офф','completed':'завершён'}.get(cup_item.status,cup_item.status)
+                        rows.append((cup_item.id,cup_item.day_key,total,status))
+                kb=InlineKeyboardBuilder()
+                for cid,key,total,status in rows:
+                    kb.button(text=f'{key} · {total} уч. · {status}',callback_data=f'adm:cup_history:detail:{cid}')
+                kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer('📚 <b>ИСТОРИЯ КУБКОВ КХЛ</b>\\nВыберите сезон:',parse_mode='HTML',reply_markup=kb.as_markup())
+            elif sub=='detail' and len(action)>3 and action[3].isdigit():
+                cid=int(action[3])
+                async with Session() as s:
+                    cup_item=await s.get(KhlCup,cid)
+                    if not cup_item:
+                        await c.answer('Кубок не найден.',show_alert=True); return
+                    entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cid).order_by(KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc()))).all()
+                    champion=await s.get(User,cup_item.champion_id) if cup_item.champion_id else None
+                    names=[]
+                    for entry_item in entries:
+                        player=await s.get(User,entry_item.user_id)
+                        names.append((player.first_name or player.team_name or str(entry_item.user_id)) if player else str(entry_item.user_id))
+                    started=cup_item.started_at.astimezone(MOSCOW).strftime('%d.%m.%Y %H:%M МСК') if cup_item.started_at else 'не начинался'
+                    finished=cup_item.finished_at.astimezone(MOSCOW).strftime('%d.%m.%Y %H:%M МСК') if cup_item.finished_at else 'не завершён'
+                    champ_name=(champion.first_name or champion.team_name) if champion else 'не определён'
+                    status={'registration':'регистрация','closed':'закрыт','running':'регулярный этап','playoffs':'плей-офф','completed':'завершён'}.get(cup_item.status,cup_item.status)
+                text_value=(f'🏆 <b>КУБОК КХЛ · {html.escape(cup_item.day_key)}</b>\\nСтатус: {status}\\n'
+                    f'Начало: {started}\\nЗавершение: {finished}\\nПобедитель: <b>{html.escape(champ_name)}</b>\\n'
+                    f'Участников: {len(names)}')
+                kb=InlineKeyboardBuilder()
+                for label,view in [('📋 Регулярка','regular'),('🏆 Плей-офф','playoff'),('👥 Кто зарегистрирован','registered'),('📅 Расписание и итоги','results')]:
+                    kb.button(text=label,callback_data=f'adm:cup_history:view:{cid}:{view}')
+                kb.button(text='⬅️ К списку кубков',callback_data='adm:cup_history:list'); kb.adjust(2,2,1)
+                await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+            elif sub=='view' and len(action)>4 and action[3].isdigit():
+                cid=int(action[3]); view=action[4]
+                async with Session() as s:
+                    cup_item=await s.get(KhlCup,cid)
+                    if not cup_item:
+                        await c.answer('Кубок не найден.',show_alert=True); return
+                    entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cid).order_by(KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc()))).all()
+                    if view=='registered':
+                        body=['👥 <b>ЗАРЕГИСТРИРОВАННЫЕ УЧАСТНИКИ</b>']
+                        for idx,e in enumerate(entries,1):
+                            u=await s.get(User,e.user_id); name=(u.first_name or u.team_name) if u else str(e.user_id)
+                            body.append(f'{idx}. {html.escape(name)} · ID <code>{e.user_id}</code>')
+                    elif view in ('regular','playoff','results'):
+                        stages=('league','playoff') if view=='results' else (('league',) if view=='regular' else ('playoff',))
+                        games=(await s.scalars(select(KhlCupMatch).where(KhlCupMatch.cup_id==cid,KhlCupMatch.stage.in_(stages)).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
+                        body=[('📅 <b>РАСПИСАНИЕ И ИТОГИ</b>' if view=='results' else '📋 <b>РЕГУЛЯРНЫЙ ЭТАП</b>' if view=='regular' else '🏆 <b>ПЛЕЙ-ОФФ</b>')]
+                        for game in games:
+                            home=await s.get(User,game.home_user_id); away=await s.get(User,game.away_user_id) if game.away_user_id else None
+                            hn=(home.first_name or home.team_name) if home else str(game.home_user_id)
+                            an=(away.first_name or away.team_name) if away else ('Бот' if game.is_bot_match else '—')
+                            match=await s.get(Match,game.match_id) if game.match_id else None
+                            when=game.scheduled_at.astimezone(MOSCOW).strftime('%d.%m %H:%M') if game.scheduled_at else 'время не назначено'
+                            result=f' · {match.home_score}:{match.away_score}' if match and match.status=='completed' else (' · ожидается' if game.status!='completed' else ' · завершён')
+                            body.append(f'{when} · {html.escape(hn)} — {html.escape(an)}{result}')
+                        if not games: body.append('Матчи ещё не сформированы.')
+                    else:
+                        await c.answer('Неизвестный раздел.',show_alert=True); return
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='⬅️ К сезону',callback_data=f'adm:cup_history:detail:{cid}')
+                    kb.button(text='⬅️ К списку кубков',callback_data='adm:cup_history:list'); kb.adjust(1)
+                message='\\n'.join(body)
+                if len(message)>3900: message=message[:3850]+'\\n… список сокращён.'
+                await c.message.answer(message,parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='setall':
             if len(action)>2 and action[2]=='menu':
                 kb=InlineKeyboardBuilder()
@@ -6923,7 +7003,7 @@ async def main():
         handlers={
             'team':team,'play':play,'matches':matches,'events':events,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
-            'daily':daily,'tournament':tournament,'cup':khl_cup,'clans':clan,'battlepass':battlepass,
+            'daily':daily,'tournament':tournament,'cup':khl_cup,'competitions':competitions,'clans':clan,'battlepass':battlepass,
             'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
         handler=handlers.get(action)
@@ -6969,7 +7049,7 @@ async def main():
                     parse_mode=kwargs.get('parse_mode')
                 )
             from types import SimpleNamespace
-            menu_text={'clans':'🛡 Кланы','battlepass':'🎟 Battle Pass','tournament':'⚔️ Турнир','cup':'🏆 Кубок КХЛ','quests':'📋 Задания'}.get(action,'')
+            menu_text={'clans':'🛡 Кланы','battlepass':'🎟 Battle Pass','tournament':'⚔️ Турнир','cup':'🏆 Кубок КХЛ','competitions':'🏆 Соревнования','quests':'📋 Задания'}.get(action,'')
             player_message=SimpleNamespace(from_user=c.from_user,bot=c.bot,text=menu_text,
                 answer=proxy_answer,answer_photo=proxy_answer_photo)
             if action=='home':
