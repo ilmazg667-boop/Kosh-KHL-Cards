@@ -1352,6 +1352,9 @@ async def process_khl_cup_schedule(bot):
                         lines=['🏒 <b>РАСПИСАНИЕ КУБКА КХЛ НА СЕГОДНЯ</b>']
                         for row in rows:
                             if entry.user_id not in (row.home_user_id,row.away_user_id): continue
+                            if row.stage=='playoff' and row.match_id is None and row.status=='completed':
+                                lines.append('10:00 — Свободный проход в следующий раунд')
+                                continue
                             opponent_id=row.away_user_id if row.home_user_id==entry.user_id else row.home_user_id
                             opponent=await s.get(User,opponent_id) if opponent_id else None
                             opponent_name=(opponent.team_name or opponent.first_name) if opponent else 'Команда бота'
