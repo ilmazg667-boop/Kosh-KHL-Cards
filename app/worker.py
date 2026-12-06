@@ -538,12 +538,15 @@ async def finish_match(match_id,bot):
                         battle=json.loads(battle_setting.setting_value)
                     except Exception:
                         battle={}
-                    iso=match_dt.astimezone(MOSCOW).date().isocalendar()
-                    battle_week=f'{iso.year}-W{iso.week:02d}'
                     processed=battle.setdefault('processed_matches',[])
-                    if battle.get('week_key')==battle_week and battle.get('status')=='active' and m.id not in processed:
+                    try:
+                        battle_start=datetime.fromisoformat(battle['started_at'])
+                        battle_end=datetime.fromisoformat(battle['ends_at'])
+                    except (KeyError,TypeError,ValueError):
+                        battle_start=battle_end=None
+                    if battle_start and battle_end and battle_start<=match_dt.astimezone(MOSCOW)<battle_end and battle.get('status')=='active' and m.id not in processed:
                         match_date=match_dt.astimezone(MOSCOW).date().isoformat()
-                        last_day=match_dt.astimezone(MOSCOW).weekday()==6
+                        last_day=match_dt.astimezone(MOSCOW)>=battle_end-timedelta(days=1)
                         for uid,won,goals in participants:
                             player=battle.get('participants',{}).get(str(uid))
                             if not player or not player.get('club'):
