@@ -4188,7 +4188,29 @@ async def main():
                     setting=await s.get(AppSetting,'club_battle_current')
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
-                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта!</b>\nИгроки могут записываться в разделе «Соревнования». Когда будете готовы, нажмите «Начать битву».',parse_mode='HTML')
+                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта!</b>\nРассылка игрокам отправляется.',parse_mode='HTML')
+                    recipients=(await s.scalars(select(User.id).where(User.is_banned.is_(False)).order_by(User.id))).all()
+                    announcement=(
+                        '🌍 <b>ОТКРЫТА РЕГИСТРАЦИЯ НА БИТВУ КЛУБОВ!</b>\n\n'
+                        'Хочешь представлять клуб КХЛ или НХЛ и привести его к победе? Присоединяйся!\n\n'
+                        '<b>Как зарегистрироваться:</b>\n'
+                        '1. Открой главное меню бота.\n'
+                        '2. Нажми «🏆 Соревнования».\n'
+                        '3. Выбери «🌍 Битва клубов».\n'
+                        '4. Нажми «✅ Зарегистрироваться».\n\n'
+                        'До закрытия регистрации можно отменить участие и зарегистрироваться снова. '
+                        'После закрытия администратор запустит битву, а участники будут распределены по клубам: '
+                        'сначала заполняются команды КХЛ, затем НХЛ. В каждом клубе не более 5 игроков.\n\n'
+                        '🏒 Битва продлится 7 дней. Набирай очки за матчи и помоги своему клубу занять первое место!'
+                    )
+                    sent=failed=0
+                    for uid in recipients:
+                        try:
+                            await c.bot.send_message(uid,announcement,parse_mode='HTML')
+                            sent+=1
+                        except Exception:
+                            failed+=1
+                    await c.message.answer(f'📣 Уведомление отправлено игрокам. Доставлено: {sent}, не доставлено: {failed}.')
                 elif sub=='close':
                     if data.get('status')!='registration':
                         await c.answer('Сейчас регистрация не открыта.',show_alert=True); return
