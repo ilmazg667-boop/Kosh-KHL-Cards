@@ -165,6 +165,42 @@ class DailyTournament(Base):
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+class KhlCup(Base):
+    __tablename__ = 'khl_cups'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    day_key: Mapped[str] = mapped_column(String(10), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(20), default='registration', index=True)
+    round_no: Mapped[int] = mapped_column(Integer, default=0)
+    champion_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class KhlCupEntry(Base):
+    __tablename__ = 'khl_cup_entries'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cup_id: Mapped[int] = mapped_column(ForeignKey('khl_cups.id'), index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint('cup_id', 'user_id'),)
+
+
+class KhlCupMatch(Base):
+    __tablename__ = 'khl_cup_matches'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cup_id: Mapped[int] = mapped_column(ForeignKey('khl_cups.id'), index=True)
+    round_no: Mapped[int] = mapped_column(Integer, index=True)
+    match_index: Mapped[int] = mapped_column(Integer)
+    match_id: Mapped[int | None] = mapped_column(ForeignKey('matches.id'), nullable=True, unique=True)
+    home_user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    away_user_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    winner_id: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(20), default='queued')
+    is_bot_match: Mapped[bool] = mapped_column(Boolean, default=False)
+    __table_args__ = (UniqueConstraint('cup_id', 'round_no', 'match_index'),)
+
+
 class TournamentPrizeConfig(Base):
     __tablename__ = 'tournament_prize_configs'
     place: Mapped[int] = mapped_column(Integer, primary_key=True)
