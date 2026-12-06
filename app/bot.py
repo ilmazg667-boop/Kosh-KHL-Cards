@@ -2619,11 +2619,7 @@ async def main():
             try: data=json.loads(setting.setting_value)
             except Exception: data={}
         current=now().astimezone(MOSCOW)
-        if data.get('status')=='registration' and data.get('registration_ends_at'):
-            try: registration_end=datetime.fromisoformat(data['registration_ends_at'])
-            except (TypeError,ValueError): registration_end=current
-            if current>=registration_end:
-                data['status']='registration_closed'
+        # Registration remains open until an administrator explicitly starts the battle.
         if data.get('status')=='active' and data.get('ends_at'):
             try: event_end=datetime.fromisoformat(data['ends_at'])
             except (TypeError,ValueError): event_end=current
@@ -2690,8 +2686,8 @@ async def main():
             if status!='active':
                 if status=='registration':
                     regs=data.get('registrations',[])
-                    text_value=('🌍 <b>БИТВА КЛУБОВ</b>\\n🟢 Регистрация открыта!\\n'
-                        f'Уже записалось: <b>{len(regs)}</b> игроков.\\n'
+                    text_value=('🌍 <b>БИТВА КЛУБОВ</b>\n🟢 Регистрация открыта!\n'
+                        f'Уже записалось: <b>{len(regs)}</b> игроков.\n'
                         'После закрытия регистрации игроки будут распределены по клубам: сначала КХЛ, затем НХЛ.')
                     kb=InlineKeyboardBuilder()
                     if c.from_user.id not in regs:
@@ -2703,19 +2699,27 @@ async def main():
                     kb.adjust(1)
                     await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
                 elif status=='registration_closed':
-                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта.\\n📅 Расписание матчей будет опубликовано в 08:00 МСК.',parse_mode='HTML')
+                    await c.message.answer(
+                        '🌍 <b>БИТВА КЛУБОВ</b>\n🔒 Регистрация закрыта.\n⏳ Ожидаем, когда администратор нажмёт «Начать битву».\n'
+                        '\n<b>ОЧКИ ЗА МАТЧИ</b>\n'
+                        'Победа в основное время — 10 очков (в последний день — 15); победа в ОТ/буллитах — 7; поражение в ОТ/буллитах — 3; каждый гол — +1.\n'
+                        'Первый сыгранный матч за день — +15 очков. Серия из 3 побед подряд — +10.\n'
+                        '\n<b>НАГРАДА ЗА УЧАСТИЕ</b>\nКаждый распределённый участник получит 1 000 🪙 после завершения события.\n'
+                        '\nТаблица клубов появится после старта битвы.',
+                        parse_mode='HTML'
+                    )
                 elif status=='active':
                     await c.message.answer('🌍 Битва клубов уже началась.')
                 elif status=='completed':
-                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🏁 Событие завершено. Следующую регистрацию откроет администратор.',parse_mode='HTML')
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\n🏁 Событие завершено. Следующую регистрацию откроет администратор.',parse_mode='HTML')
                 else:
-                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта.\\n📅 Расписание матчей будет опубликовано в 08:00 МСК.',parse_mode='HTML')
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\n🔒 Регистрация закрыта.\n⏳ Ожидайте, когда администратор откроет регистрацию.',parse_mode='HTML')
                 await c.answer(callback_message); return
             uid=str(c.from_user.id)
             participant=data.get('participants',{}).get(uid,{})
             club_name=participant.get('club') or ''
             if not club_name:
-                await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\nВсе места заняты: лимит события — 5 игроков в каждом клубе КХЛ и НХЛ.',parse_mode='HTML')
+                await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\nВсе места заняты: лимит события — 5 игроков в каждом клубе КХЛ и НХЛ.',parse_mode='HTML')
                 await c.answer(callback_message); return
             club=data.get('clubs',{}).get(club_name,{})
             members=club.get('members',[])
@@ -2744,7 +2748,7 @@ async def main():
             kb.button(text='🔄 Обновить',callback_data='clubbattle:home')
             kb.button(text='⬅️ Соревнования',callback_data='player:competitions')
             kb.adjust(1)
-            await c.message.answer('\\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer(callback_message)
 
     @dp.callback_query(F.data=='clubbattle:home')
@@ -2806,7 +2810,7 @@ async def main():
         kb.button(text='🌍 Битва клубов',callback_data='clubbattle:home')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
         kb.adjust(1)
-        await m.answer('🏆 <b>СОРЕВНОВАНИЯ</b>\\nВыберите соревнование:',parse_mode='HTML',reply_markup=kb.as_markup())
+        await m.answer('🏆 <b>СОРЕВНОВАНИЯ</b>\nВыберите соревнование:',parse_mode='HTML',reply_markup=kb.as_markup())
 
 
     @dp.message(Command('khlcup'))
@@ -4186,8 +4190,8 @@ async def main():
                     await s.commit()
                     await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта на 24 часа!</b>\\nИгроки могут записываться в разделе «Соревнования».',parse_mode='HTML')
                 elif sub=='start':
-                    if data.get('status')!='registration':
-                        await c.answer('Сейчас нет открытой регистрации.',show_alert=True); return
+                    if data.get('status') not in ('registration','registration_closed'):
+                        await c.answer('Сейчас нет регистрации, которую можно закрыть.',show_alert=True); return
                     ids=list(dict.fromkeys(int(uid) for uid in data.get('registrations',[])))
                     if len(ids)<2:
                         await c.answer('Нужно минимум 2 зарегистрированных игрока.',show_alert=True); return
