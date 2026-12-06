@@ -529,7 +529,7 @@ async def finish_match(match_id,bot):
                 quest_notifications.extend(await update_admin_quest_match(
                     s,bot,uid,won,len(m.home_goals or []) if uid==m.home_user_id else len(m.away_goals or [])
                 ))
-            if t and t.status=='open':
+            if t and t.status=='open' and m.mode not in ('cup','cup_bot'):
                 for uid,won,score in participants:
                     entry=await s.scalar(select(TournamentEntry).where(TournamentEntry.tournament_id==t.id,TournamentEntry.user_id==uid))
                     if not entry:
@@ -555,7 +555,7 @@ async def finish_match(match_id,bot):
             weekly=await s.scalar(select(WeeklyClanTournament).where(WeeklyClanTournament.week_key==week_key))
             if not weekly:
                 weekly=WeeklyClanTournament(week_key=week_key,status='open'); s.add(weekly); await s.flush()
-            if weekly.status=='open':
+            if weekly.status=='open' and m.mode not in ('cup','cup_bot'):
                 for uid,won,score in participants:
                     member=await s.scalar(select(ClanMember).where(ClanMember.user_id==uid))
                     if not member: continue
