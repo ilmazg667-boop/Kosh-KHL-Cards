@@ -1558,10 +1558,10 @@ async def process_club_battle(bot):
         except (KeyError,TypeError,ValueError): return
         if now().astimezone(MOSCOW)<end.astimezone(MOSCOW): return
         ranked=sorted(battle.get('clubs',{}).items(),key=lambda item:(-int(item[1].get('points',0)),item[0]))
-        prizes={1:(10000,100,'Легендарный'),2:(7500,75,'Элитный'),3:(5000,50,'Хроматический'),4:(3000,30,'Премиум'),5:(3000,30,'Премиум')}
+        prizes={1:(20000,100,'Легендарный'),2:(15000,75,'Элитный'),3:(10000,50,'Хроматический'),4:(6000,30,'Премиум'),5:(6000,30,'Премиум')}
         top_players=sorted(((int(uid),p) for uid,p in battle.get('participants',{}).items() if p.get('club')),
             key=lambda item:(-int(item[1].get('points',0)),-int(item[1].get('wins',0)),-int(item[1].get('goals',0)),item[0]))
-        personal={uid:amount for (uid,_),amount in zip(top_players[:3],(5000,3000,2000))}
+        personal={uid:amount for (uid,_),amount in zip(top_players[:3],(10000,6000,4000))}
         for place,(club_name,club) in enumerate(ranked,1):
             coins,gems,pack=prizes.get(place,(1500,15,'Редкий'))
             for uid in club.get('members',[]):
