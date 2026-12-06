@@ -2626,7 +2626,8 @@ async def main():
                 data['status']='completed'
                 data['ended_at']=data.get('ended_at') or current.isoformat()
                 if not data.get('participation_rewards_paid'):
-                    for uid in data.get('participants',{}):
+                    for uid,participant in data.get('participants',{}).items():
+                        if not participant.get('club'): continue
                         player=await session.get(User,int(uid))
                         if player:
                             player.coins=int(player.coins or 0)+1000
