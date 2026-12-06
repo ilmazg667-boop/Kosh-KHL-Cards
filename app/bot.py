@@ -4499,9 +4499,16 @@ async def main():
             page=max(0,int(action[2])) if len(action)>2 else 0
             page_size=8
             async with Session() as s:
-                total_codes=await s.scalar(select(func.count(PromoCode.code))) or 0
-                codes=(await s.scalars(select(PromoCode).order_by(PromoCode.created_at.desc()).offset(page*page_size).limit(page_size))).all()
-                total_uses=await s.scalar(select(func.count(PromoRedemption.id))) or 0
+                # Personal Koshelev secret codes are tracked by owner settings and hidden from admin promo statistics.
+                secret_codes=select(func.substr(AppSetting.setting_key, len('secret_koshelev_owner:')+1)).where(
+                    AppSetting.setting_key.like('secret_koshelev_owner:%')
+                )
+                visible_promos=PromoCode.code.not_in(secret_codes)
+                total_codes=await s.scalar(select(func.count(PromoCode.code)).where(visible_promos)) or 0
+                codes=(await s.scalars(select(PromoCode).where(visible_promos).order_by(
+                    PromoCode.created_at.desc()
+                ).offset(page*page_size).limit(page_size))).all()
+                total_uses=await s.scalar(select(func.coalesce(func.sum(PromoCode.uses_count),0)).where(visible_promos)) or 0
             kb=InlineKeyboardBuilder()
             for p in codes:
                 kb.button(text=f'🎟 {p.code} · {p.uses_count} активац.',callback_data=f'adm:promo_view:{p.code}:{page}')
