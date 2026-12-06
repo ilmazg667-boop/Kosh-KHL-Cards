@@ -2613,22 +2613,23 @@ async def main():
             participants[uid]={'club':club_name,'points':0,'wins':0,'goals':0,'games':0,'win_streak':0,'daily_bonus_dates':[]}
 
     async def ensure_club_battle(session, user_id=None):
-        current=now().astimezone(MOSCOW)
-        iso=current.date().isocalendar()
-        week_key=f'{iso.year}-W{iso.week:02d}'
         setting=await session.get(AppSetting,'club_battle_current')
         data={}
         if setting and setting.setting_value:
             try: data=json.loads(setting.setting_value)
             except Exception: data={}
-        event_not_expired=False
+        current=now().astimezone(MOSCOW)
+        if data.get('status')=='registration' and data.get('registration_ends_at'):
+            try: registration_end=datetime.fromisoformat(data['registration_ends_at'])
+            except (TypeError,ValueError): registration_end=current
+            if current>=registration_end:
+                data['status']='registration_closed'
         if data.get('status')=='active' and data.get('ends_at'):
-            try: event_not_expired=current < datetime.fromisoformat(data['ends_at'])
-            except (TypeError,ValueError): event_not_expired=False
-        if not event_not_expired:
-            if data and data.get('week_key'):
+            try: event_end=datetime.fromisoformat(data['ends_at'])
+            except (TypeError,ValueError): event_end=current
+            if current>=event_end:
                 data['status']='completed'
-                data['ended_at']=data.get('ended_at') or current.isoformat()
+                data['ended_at']=current.isoformat()
                 if not data.get('participation_rewards_paid'):
                     for uid,participant in data.get('participants',{}).items():
                         if not participant.get('club'): continue
@@ -2638,30 +2639,36 @@ async def main():
                             session.add(EconomyLedger(user_id=player.id,currency='coins',amount=1000,
                                 reason='club_battle_participation',reference_id=0))
                     data['participation_rewards_paid']=True
-                history_key='club_battle_history:'+str(data['week_key'])
+                history_key='club_battle_history:'+str(data.get('week_key',''))
                 history=await session.get(AppSetting,history_key)
                 payload=json.dumps(data,ensure_ascii=False)
                 if history: history.setting_value=payload
                 else: session.add(AppSetting(setting_key=history_key,setting_value=payload))
-            data={'week_key':week_key,'status':'active','started_at':current.isoformat(),
-                'ends_at':(current+timedelta(days=7)).isoformat(),
-                'ended_at':None,'participants':{},'clubs':{},'khl_clubs':list(CLUB_BATTLE_KHL_CLUBS),
-                'nhl_clubs':list(CLUB_BATTLE_NHL_CLUBS),'captain_votes':{},'captains':{},
-                'matches':[],'processed_matches':[],'daily_points':{},'participation_rewards_paid':False}
-        if user_id is not None:
-            users=(await session.scalars(select(User.id).where(User.is_banned.is_(False)).order_by(User.id))).all()
-            if str(user_id) not in data.get('participants',{}):
-                _club_battle_assign(data,users)
-                # A newly registered player joins the least-populated eligible KHL club;
-                # NHL remains locked until every KHL club has five members.
-                if str(user_id) not in data['participants']:
-                    _club_battle_assign(data,[user_id])
-        setting=await session.get(AppSetting,'club_battle_current')
+        # Player entry never starts an event: only an administrator can open registration.
+        if user_id is not None and data.get('status')=='registration':
+            data.setdefault('registrations',[])
+            if int(user_id) not in data['registrations']:
+                data['registrations'].append(int(user_id))
         payload=json.dumps(data,ensure_ascii=False)
         if setting: setting.setting_value=payload
         else: session.add(AppSetting(setting_key='club_battle_current',setting_value=payload))
         await session.flush()
         return data
+
+    async def start_club_battle(data, user_ids, current):
+        data['participants']={}
+        data['clubs']={}
+        data['captain_votes']={}
+        data['captains']={}
+        data['matches']=[]
+        data['processed_matches']=[]
+        data['daily_points']={}
+        _club_battle_assign(data,user_ids)
+        data['status']='active'
+        data['started_at']=current.isoformat()
+        data['ends_at']=(current+timedelta(days=7)).isoformat()
+        data['ended_at']=None
+        data['participation_rewards_paid']=False
 
     def _club_battle_captain(data, club_name):
         votes=data.get('captain_votes',{}).get(club_name,{})
@@ -2679,12 +2686,37 @@ async def main():
             except ValueError as e: await c.answer(str(e),show_alert=True); return
             data=await ensure_club_battle(s,c.from_user.id)
             await s.commit()
+            status=data.get('status')
+            if status!='active':
+                if status=='registration':
+                    regs=data.get('registrations',[])
+                    text_value=('🌍 <b>БИТВА КЛУБОВ</b>\\n🟢 Регистрация открыта!\\n'
+                        f'Уже записалось: <b>{len(regs)}</b> игроков.\\n'
+                        'После закрытия регистрации игроки будут распределены по клубам: сначала КХЛ, затем НХЛ.')
+                    kb=InlineKeyboardBuilder()
+                    if c.from_user.id not in regs:
+                        kb.button(text='✅ Зарегистрироваться',callback_data='clubbattle:join')
+                    else:
+                        kb.button(text='❌ Отменить регистрацию',callback_data='clubbattle:leave')
+                    kb.button(text='🔄 Обновить',callback_data='clubbattle:home')
+                    kb.button(text='⬅️ Соревнования',callback_data='player:competitions')
+                    kb.adjust(1)
+                    await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
+                elif status=='registration_closed':
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта. Ожидается запуск события администратором.',parse_mode='HTML')
+                elif status=='active':
+                    await c.message.answer('🌍 Битва клубов уже началась.')
+                elif status=='completed':
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🏁 Событие завершено. Следующую регистрацию откроет администратор.',parse_mode='HTML')
+                else:
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта. Ожидайте объявления администратора.',parse_mode='HTML')
+                await c.answer(callback_message); return
             uid=str(c.from_user.id)
             participant=data.get('participants',{}).get(uid,{})
             club_name=participant.get('club') or ''
             if not club_name:
                 await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\nВсе места заняты: лимит события — 5 игроков в каждом клубе КХЛ и НХЛ.',parse_mode='HTML')
-                await c.answer(); return
+                await c.answer(callback_message); return
             club=data.get('clubs',{}).get(club_name,{})
             members=club.get('members',[])
             captain_id=_club_battle_captain(data,club_name)
@@ -2718,6 +2750,33 @@ async def main():
     @dp.callback_query(F.data=='clubbattle:home')
     async def club_battle_home_callback(c:CallbackQuery):
         await club_battle_home(c)
+
+    @dp.callback_query(F.data=='clubbattle:join')
+    async def club_battle_join(c:CallbackQuery):
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            data=await ensure_club_battle(s,c.from_user.id)
+            if data.get('status')!='registration':
+                await c.answer('🔒 Регистрация закрыта.',show_alert=True); return
+            regs=data.setdefault('registrations',[])
+            if c.from_user.id not in regs: regs.append(c.from_user.id)
+            setting=await s.get(AppSetting,'club_battle_current')
+            setting.setting_value=json.dumps(data,ensure_ascii=False)
+            await s.commit()
+        await club_battle_home(c,'Вы записаны на Битву клубов!')
+
+    @dp.callback_query(F.data=='clubbattle:leave')
+    async def club_battle_leave(c:CallbackQuery):
+        async with Session() as s:
+            data=await ensure_club_battle(s)
+            if data.get('status')!='registration':
+                await c.answer('🔒 Регистрация закрыта.',show_alert=True); return
+            data['registrations']=[int(uid) for uid in data.get('registrations',[]) if int(uid)!=c.from_user.id]
+            setting=await s.get(AppSetting,'club_battle_current')
+            setting.setting_value=json.dumps(data,ensure_ascii=False)
+            await s.commit()
+        await club_battle_home(c,'Регистрация отменена.')
 
     @dp.callback_query(F.data.startswith('clubbattle:vote:'))
     async def club_battle_vote(c:CallbackQuery):
@@ -2790,7 +2849,8 @@ async def main():
                 ''
             ]
             if cup:
-                status_labels={'registration':'🟢 Регистрация открыта','closed':'🔒 Регистрация закрыта, сезон скоро начнётся',
+                status_labels={'registration':('🟢 Регистрация открыта' if registration_open else '🔒 Регистрация закрыта'),
+                    'closed':'🔒 Регистрация закрыта, сезон скоро начнётся',
                     'running':'⚔️ Идёт регулярный этап','playoffs':'🏆 Идёт плей-офф','completed':'🏁 Сезон завершён'}
                 lines.append(status_labels.get(cup.status,'⏳ Ожидание'))
                 lines.append(f'👥 Участников: <b>{count}</b>')
@@ -3783,7 +3843,7 @@ async def main():
     _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию и начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -4100,6 +4160,41 @@ async def main():
                     kb.button(text=f'#{q.id} · {q.title[:35]} · {status}',callback_data=f'admq:info:{q.id}')
                 kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
                 await c.message.answer('📋 <b>АДМИН-ЗАДАНИЯ</b>\nСоздавайте задания и отслеживайте выполнение:',parse_mode='HTML',reply_markup=kb.as_markup())
+
+        elif action[1]=='club_battle':
+            sub=action[2] if len(action)>2 else 'status'
+            async with Session() as s:
+                data=await ensure_club_battle(s)
+                if sub=='open':
+                    if data.get('status') in ('registration','active'):
+                        await c.answer('Регистрация уже открыта или битва уже идёт.',show_alert=True); return
+                    current=now().astimezone(MOSCOW)
+                    iso=current.date().isocalendar()
+                    data={'week_key':f'{iso.year}-W{iso.week:02d}','status':'registration',
+                        'registration_started_at':current.isoformat(),
+                        'registration_ends_at':(current+timedelta(hours=24)).isoformat(),
+                        'registrations':[],'participants':{},'clubs':{},
+                        'khl_clubs':list(CLUB_BATTLE_KHL_CLUBS),'nhl_clubs':list(CLUB_BATTLE_NHL_CLUBS),
+                        'captain_votes':{},'captains':{},'matches':[],'processed_matches':[],
+                        'daily_points':[],'participation_rewards_paid':False}
+                    setting=await s.get(AppSetting,'club_battle_current')
+                    setting.setting_value=json.dumps(data,ensure_ascii=False)
+                    await s.commit()
+                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта на 24 часа!</b>\\nИгроки могут записываться в разделе «Соревнования».',parse_mode='HTML')
+                elif sub=='start':
+                    if data.get('status')!='registration':
+                        await c.answer('Сейчас нет открытой регистрации.',show_alert=True); return
+                    ids=list(dict.fromkeys(int(uid) for uid in data.get('registrations',[])))
+                    if len(ids)<2:
+                        await c.answer('Нужно минимум 2 зарегистрированных игрока.',show_alert=True); return
+                    current=now().astimezone(MOSCOW)
+                    await start_club_battle(data,ids,current)
+                    setting=await s.get(AppSetting,'club_battle_current')
+                    setting.setting_value=json.dumps(data,ensure_ascii=False)
+                    await s.commit()
+                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\\nУчастников: <b>{len(ids)}</b>\\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
+                else:
+                    await c.answer('Неизвестная команда.',show_alert=True); return
 
         elif action[1]=='club_battle_history':
             sub=action[2] if len(action)>2 else 'list'
