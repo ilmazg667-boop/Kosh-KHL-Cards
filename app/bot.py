@@ -2703,13 +2703,13 @@ async def main():
                     kb.adjust(1)
                     await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
                 elif status=='registration_closed':
-                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта. Ожидается запуск события администратором.',parse_mode='HTML')
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта.\\n📅 Расписание матчей будет опубликовано в 08:00 МСК.',parse_mode='HTML')
                 elif status=='active':
                     await c.message.answer('🌍 Битва клубов уже началась.')
                 elif status=='completed':
                     await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🏁 Событие завершено. Следующую регистрацию откроет администратор.',parse_mode='HTML')
                 else:
-                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта. Ожидайте объявления администратора.',parse_mode='HTML')
+                    await c.message.answer('🌍 <b>БИТВА КЛУБОВ</b>\\n🔒 Регистрация закрыта.\\n📅 Расписание матчей будет опубликовано в 08:00 МСК.',parse_mode='HTML')
                 await c.answer(callback_message); return
             uid=str(c.from_user.id)
             participant=data.get('participants',{}).get(uid,{})
@@ -2853,6 +2853,8 @@ async def main():
                     'closed':'🔒 Регистрация закрыта, сезон скоро начнётся',
                     'running':'⚔️ Идёт регулярный этап','playoffs':'🏆 Идёт плей-офф','completed':'🏁 Сезон завершён'}
                 lines.append(status_labels.get(cup.status,'⏳ Ожидание'))
+                if not registration_open and cup.status in ('registration','closed'):
+                    lines.append('📅 Расписание матчей будет опубликовано в 08:00 МСК.')
                 lines.append(f'👥 Участников: <b>{count}</b>')
                 if cup.status=='registration':
                     lines.append('Записывайтесь до 23:00 воскресенья. Нужно минимум 2 участника.')
@@ -2866,7 +2868,9 @@ async def main():
                     champion=await s.get(User,cup.champion_id)
                     lines.append(f'\n🥇 Чемпион недели: <b>{html.escape((champion.first_name or champion.team_name) if champion else str(cup.champion_id))}</b>')
             else:
-                lines.append('⏳ Следующая регистрация откроется в воскресенье в 19:00 МСК.')
+                lines.append('🔒 Регистрация закрыта.')
+                lines.append('📅 Расписание матчей будет опубликовано в 08:00 МСК.')
+                lines.append('Следующая регистрация откроется в воскресенье в 19:00 МСК.')
             if history:
                 lines.append('\n<b>История чемпионов:</b>')
                 for old in history:
