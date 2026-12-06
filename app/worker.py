@@ -489,8 +489,8 @@ async def finish_match(match_id,bot):
                     away.rating=max(0,away.rating+(-delta if winner==home.id else delta))
                     home.lifetime_rating=max(home.lifetime_rating,home.rating); away.lifetime_rating=max(away.lifetime_rating,away.rating)
                     m.rating_change=delta if winner==home.id else -delta
-                if home and winner==home.id: home.gems+=1
-                if away and winner==away.id: away.gems+=1
+                if home and winner==home.id and m.mode not in ('cup','cup_bot'): home.gems+=1
+                if away and winner==away.id and m.mode not in ('cup','cup_bot'): away.gems+=1
                 if m.mode in ('pvp','ranked') and home and away:
                     if winner==home.id: home.coins+=1000; away.coins+=500
                     else: away.coins+=1000; home.coins+=500
@@ -572,6 +572,28 @@ async def finish_match(match_id,bot):
                     if won: entry.points+=2; entry.wins+=1
                     elif m.shootout or m.overtime: entry.points+=1
                     entry.goals+=_counter(score)
+            if m.mode in ('cup','cup_bot'):
+                cup_match=await s.scalar(select(KhlCupMatch).where(KhlCupMatch.match_id==m.id).with_for_update())
+                if cup_match and cup_match.stage=='league' and cup_match.status!='completed':
+                    cup_match.status='completed'
+                    cup_match.winner_id=m.home_user_id if m.home_score>m.away_score else (m.away_user_id or 0)
+                    league_cup=await s.get(KhlCup,cup_match.cup_id)
+                    for uid,score,won in (
+                        (m.home_user_id,m.home_score,m.home_score>m.away_score),
+                        (m.away_user_id,m.away_score,m.away_score>m.home_score)
+                    ):
+                        if not uid: continue
+                        entry=await s.scalar(select(KhlCupEntry).where(
+                            KhlCupEntry.cup_id==cup_match.cup_id,KhlCupEntry.user_id==uid
+                        ).with_for_update())
+                        if entry:
+                            entry.games=_counter(entry.games)+1
+                            entry.goals=_counter(entry.goals)+_counter(score)
+                            if won:
+                                entry.wins=_counter(entry.wins)+1
+                                entry.points=_counter(entry.points)+2
+                            elif m.overtime or m.shootout:
+                                entry.points=_counter(entry.points)+1
             await s.commit()
         if m.mode in ('cup','cup_bot'):
             await resolve_khl_cup_match(match_id,bot)
@@ -692,7 +714,7 @@ def format_result(m,home_user,away_user,for_home=True):
         coins_awarded = (1000 if won else 500) if m.mode in ('pvp','ranked','bot','cup_bot') else 0
         if m.bet and won:
             coins_awarded += int(m.bet)*2
-    gems_awarded = 1 if won else 0
+    gems_awarded = 0 if m.mode in ('cup','cup_bot') else (1 if won else 0)
     title+=f"\n\n💰 <b>Начислено за матч:</b>\n🪙 Монеты: <b>+{coins_awarded}</b>\n💎 Кристаллы: <b>+{gems_awarded}</b>"
     title+="\n\nПосмотреть трансляцию: /match"
     return title
