@@ -134,6 +134,9 @@ async def prepare_match(match_id,bot=None):
             m.status='searching'; await s.commit(); return
         home=await current_lineup(s,m.home_user_id)
         if len(home)!=6 or {c.position for c in home}!={'LW','C','RW','LD','RD','G'}:
+            if m.mode in ('cup','cup_bot'):
+                m.home_score=0; m.away_score=1; m.status='completed'; m.finished_at=now(); m.updated_at=now()
+                await s.commit(); await send(bot,m.home_user_id,'🏆 Кубок КХЛ: матч засчитан как техническое поражение — на момент старта у вас не было полного состава.'); return
             m.status='cancelled'; await s.commit(); await send(bot,m.home_user_id,'Матч отменён: сначала соберите полный состав из шести позиций.'); return
         m.home_power=team_power(home); m.home_goalie=goalie(home)
         m.home_card_ids=[c.id for c in home]
@@ -141,6 +144,9 @@ async def prepare_match(match_id,bot=None):
         if m.mode!='pve' and m.away_user_id:
             away=await current_lineup(s,m.away_user_id)
             if len(away)!=6 or {c.position for c in away}!={'LW','C','RW','LD','RD','G'}:
+                if m.mode=='cup':
+                    m.home_score=1; m.away_score=0; m.status='completed'; m.finished_at=now(); m.updated_at=now()
+                    await s.commit(); await send(bot,m.home_user_id,'🏆 Кубок КХЛ: соперник не смог выставить полный состав. Вам засчитана техническая победа.'); await send(bot,m.away_user_id,'🏆 Кубок КХЛ: матч засчитан как техническое поражение — у вас не было полного состава.'); return
                 m.status='cancelled'; await s.commit(); await send(bot,m.home_user_id,'Матч отменён: у соперника неполный состав.'); return
             m.away_power=team_power(away); m.away_goalie=goalie(away)
             m.away_card_ids=[c.id for c in away]
@@ -162,7 +168,7 @@ async def prepare_match(match_id,bot=None):
             m.home_power,m.away_power,m.home_goalie,m.away_goalie,home_chem,away_chem,
             home_names,away_names,home_goalie_name,away_goalie_name,home_team_name,away_team_name
         )
-        if m.mode in ('pve','bot') and hs==as_:
+        if m.mode in ('pve','bot','cup_bot') and hs==as_:
             # Every AI match has a winner; OT/skill is represented by tie-break goal.
             if random.random()<.5: hs+=1
             else: as_+=1
