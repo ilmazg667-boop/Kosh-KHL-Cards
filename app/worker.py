@@ -7,7 +7,7 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog
+from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
@@ -146,7 +146,7 @@ async def prepare_match(match_id,bot=None):
             m.away_card_ids=[c.id for c in away]
             away_chem=await chemistry(s,away)
             await record_chemistry_progress(s,m.away_user_id,away_chem)
-        elif m.mode in ('pve','bot'):
+        elif m.mode in ('pve','bot','cup_bot'):
             chosen=await choose_ai_roster(s,m.home_power,m.league or 'КХЛ')
             if chosen:
                 m.away_name,away=chosen; m.away_power=team_power(away); m.away_goalie=goalie(away)
@@ -488,7 +488,7 @@ async def finish_match(match_id,bot):
                 if m.mode in ('pvp','ranked') and home and away:
                     if winner==home.id: home.coins+=1000; away.coins+=500
                     else: away.coins+=1000; home.coins+=500
-                elif m.mode=='bot' and home:
+                elif m.mode in ('bot','cup_bot') and home:
                     home.coins+=1000 if winner==home.id else 500
                 if m.bet and home and away:
                     stake=m.bet
@@ -567,6 +567,8 @@ async def finish_match(match_id,bot):
                     elif m.shootout or m.overtime: entry.points+=1
                     entry.goals+=_counter(score)
             await s.commit()
+        if m.mode in ('cup','cup_bot'):
+            await resolve_khl_cup_match(match_id,bot)
         # Referral rewards are sent after the transaction commits; the claim flag prevents duplicate payouts.
         for reward in locals().get('referral_rewards',[]):
             try:
@@ -681,7 +683,7 @@ def format_result(m,home_user,away_user,for_home=True):
     if m.mode in ('pve','tournament'):
         coins_awarded = int(m.reward or 0) if won else int(int(m.reward or 0)*.5)
     else:
-        coins_awarded = (1000 if won else 500) if m.mode in ('pvp','ranked','bot') else 0
+        coins_awarded = (1000 if won else 500) if m.mode in ('pvp','ranked','bot','cup_bot') else 0
         if m.bet and won:
             coins_awarded += int(m.bet)*2
     gems_awarded = 1 if won else 0
@@ -1159,6 +1161,125 @@ async def process_contests(bot):
     if completed:
         logger.info('Finalized %s contests',len(completed))
 
+async def _create_khl_cup_round(session, cup, participants, bot):
+    """Create one complete bracket round; an odd player count gets a bot match."""
+    participants=list(participants)
+    random.shuffle(participants)
+    bot_player=participants.pop() if len(participants)%2 else None
+    pairings=[(participants[i],participants[i+1],False) for i in range(0,len(participants),2)]
+    if bot_player is not None:
+        pairings.append((bot_player,0,True))
+    round_no=int(cup.round_no or 0)+1
+    cup.round_no=round_no
+    notifications=[]
+    for index,(home_id,away_id,is_bot) in enumerate(pairings,1):
+        home=await session.get(User,home_id)
+        away=await session.get(User,away_id) if away_id else None
+        home_name=(home.team_name or home.first_name or f'Игрок {home_id}') if home else f'Игрок {home_id}'
+        away_name=(away.team_name or away.first_name or f'Игрок {away_id}') if away else 'Команда бота'
+        match=Match(
+            mode='cup_bot' if is_bot else 'cup', status='queued',
+            home_user_id=home_id, away_user_id=away_id or 0,
+            home_name=home_name, away_name=away_name,
+            home_power=70, away_power=70, league='КХЛ'
+        )
+        session.add(match)
+        await session.flush()
+        session.add(KhlCupMatch(
+            cup_id=cup.id,round_no=round_no,match_index=index,match_id=match.id,
+            home_user_id=home_id,away_user_id=away_id or 0,status='queued',is_bot_match=is_bot
+        ))
+        if is_bot:
+            notifications.append((home_id,f'🏆 Кубок КХЛ · раунд {round_no}\nСоперник определён: ваша команда сыграет с командой бота. Матч начнётся автоматически.'))
+        else:
+            notifications.extend([
+                (home_id,f'🏆 Кубок КХЛ · раунд {round_no}\nВаша пара: {home_name} — {away_name}. Матч начнётся автоматически.'),
+                (away_id,f'🏆 Кубок КХЛ · раунд {round_no}\nВаша пара: {home_name} — {away_name}. Матч начнётся автоматически.')
+            ])
+    await session.flush()
+    return notifications
+
+
+async def process_khl_cup_schedule(bot):
+    """Open daily registration at 19:00, close at 19:50 and start at 20:00 MSK."""
+    current=now()
+    day_key=current.date().isoformat()
+    notifications=[]
+    async with Session() as s:
+        cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==day_key).with_for_update())
+        if current.hour>=19 and cup is None:
+            cup=KhlCup(day_key=day_key,status='registration')
+            s.add(cup)
+            await s.flush()
+        if cup is None:
+            return
+        if cup.status=='registration' and (current.hour,current.minute)>=(19,50):
+            cup.status='closed'
+            ids=(await s.scalars(select(KhlCupEntry.user_id).where(KhlCupEntry.cup_id==cup.id))).all()
+            notifications.extend((uid,'🔒 Регистрация на сегодняшний Кубок КХЛ закрыта. Старт матчей — в 20:00 МСК.') for uid in ids)
+        if current.hour>=20 and cup.status in ('registration','closed'):
+            entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(KhlCupEntry.registered_at,KhlCupEntry.user_id))).all()
+            participants=[entry.user_id for entry in entries]
+            if not participants:
+                cup.status='completed'
+                cup.finished_at=current
+                notifications.append((0,'🏆 Сегодняшний Кубок КХЛ не состоялся: никто не зарегистрировался.'))
+            else:
+                cup.status='running'
+                cup.started_at=current
+                notifications.extend(await _create_khl_cup_round(s,cup,participants,bot))
+                notifications.extend((uid,'🏆 Кубок КХЛ начался! Все матчи проходят автоматически.') for uid in participants)
+        await s.commit()
+    for uid,message in notifications:
+        if uid:
+            await send(bot,uid,message)
+
+
+async def resolve_khl_cup_match(match_id,bot):
+    """Advance the bracket exactly once after a Cup match is settled."""
+    notifications=[]
+    async with Session() as s:
+        cup_match=await s.scalar(select(KhlCupMatch).where(KhlCupMatch.match_id==match_id).with_for_update())
+        if not cup_match or cup_match.status=='completed':
+            return
+        match=await s.get(Match,match_id)
+        if not match or match.status!='completed':
+            return
+        cup=await s.scalar(select(KhlCup).where(KhlCup.id==cup_match.cup_id).with_for_update())
+        if not cup or cup.status!='running':
+            return
+        winner_id=match.home_user_id if match.home_score>match.away_score else (match.away_user_id or 0)
+        cup_match.winner_id=winner_id
+        cup_match.status='completed'
+        await s.flush()
+        round_matches=(await s.scalars(select(KhlCupMatch).where(
+            KhlCupMatch.cup_id==cup.id,KhlCupMatch.round_no==cup_match.round_no
+        ).order_by(KhlCupMatch.match_index))).all()
+        if any(item.status!='completed' for item in round_matches):
+            await s.commit()
+            return
+        winners=[item.winner_id for item in round_matches if item.winner_id]
+        if len(winners)==1:
+            cup.status='completed'
+            cup.champion_id=winners[0]
+            cup.finished_at=now()
+            champion=await s.get(User,winners[0])
+            champion_name=(champion.first_name or champion.team_name or f'Игрок {winners[0]}') if champion else f'Игрок {winners[0]}'
+            entrants=(await s.scalars(select(KhlCupEntry.user_id).where(KhlCupEntry.cup_id==cup.id))).all()
+            notifications.extend((uid,f'🏆 КУБОК КХЛ ЗАВЕРШЁН!\n🥇 Чемпион дня: {champion_name}!') for uid in entrants)
+        elif len(winners)>1:
+            notifications.extend(await _create_khl_cup_round(s,cup,winners,bot))
+        else:
+            cup.status='completed'
+            cup.finished_at=now()
+            entrants=(await s.scalars(select(KhlCupEntry.user_id).where(KhlCupEntry.cup_id==cup.id))).all()
+            notifications.extend((uid,'🏁 Кубок КХЛ завершён. В этом розыгрыше не осталось победителей.') for uid in entrants)
+        await s.commit()
+    for uid,message in notifications:
+        if uid:
+            await send(bot,uid,message)
+
+
 async def run_worker():
     logger.info('Worker starting; tick=%ss bot_token_configured=%s redis_configured=%s', TICK, bool(BOT_TOKEN), bool(REDIS_URL))
     await init_db()
@@ -1197,6 +1318,7 @@ async def run_worker():
                                 except Exception: pass
                     await close_old_tournaments(s,bot)
                     await close_old_clan_tournaments(s,bot)
+                await process_khl_cup_schedule(bot)
                     expired=(await s.scalars(select(Auction).where(Auction.status=='active',Auction.ends_at<=now()))).all()
                     for a in expired:
                         oc=await s.get(OwnedCard,a.owned_card_id); card=await s.get(Card,oc.card_id) if oc else None
