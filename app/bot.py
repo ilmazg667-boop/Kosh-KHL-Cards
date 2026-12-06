@@ -324,7 +324,7 @@ async def send_team_art(target, session, uid, bot=None, replace_message=False, t
     stat_lines=[]
     for _,card in rows:
         st=stats.get(card.player_key,{'games':0,'goals':0,'assists':0})
-        stat_lines.append(f"• {html.escape(card.player_name)} — 🏒 {st['games']} матч. · ⚡ {st['goals']}+{st['assists']}")
+        stat_lines.append(f"• {html.escape(card.player_name)} — ⭐ {int(card.ovr or 0)} OVR · 🏒 {st['games']} матч. · ⚡ {st['goals']}+{st['assists']}")
 
     api_bot = bot or getattr(target, 'bot', None)
     placeholder_setting = await session.get(AppSetting, 'team_card_placeholder')
