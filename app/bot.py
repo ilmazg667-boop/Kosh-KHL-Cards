@@ -2621,7 +2621,11 @@ async def main():
         if setting and setting.setting_value:
             try: data=json.loads(setting.setting_value)
             except Exception: data={}
-        if data.get('week_key')!=week_key:
+        event_not_expired=False
+        if data.get('status')=='active' and data.get('ends_at'):
+            try: event_not_expired=current < datetime.fromisoformat(data['ends_at'])
+            except (TypeError,ValueError): event_not_expired=False
+        if not event_not_expired:
             if data and data.get('week_key'):
                 data['status']='completed'
                 data['ended_at']=data.get('ended_at') or current.isoformat()
@@ -2639,10 +2643,8 @@ async def main():
                 payload=json.dumps(data,ensure_ascii=False)
                 if history: history.setting_value=payload
                 else: session.add(AppSetting(setting_key=history_key,setting_value=payload))
-            monday=current.date()-timedelta(days=current.weekday())
-            sunday=monday+timedelta(days=7)
-            data={'week_key':week_key,'status':'active','started_at':datetime.combine(monday,datetime.min.time(),tzinfo=MOSCOW).isoformat(),
-                'ends_at':datetime.combine(sunday,datetime.min.time(),tzinfo=MOSCOW).isoformat(),
+            data={'week_key':week_key,'status':'active','started_at':current.isoformat(),
+                'ends_at':(current+timedelta(days=7)).isoformat(),
                 'ended_at':None,'participants':{},'clubs':{},'khl_clubs':list(CLUB_BATTLE_KHL_CLUBS),
                 'nhl_clubs':list(CLUB_BATTLE_NHL_CLUBS),'captain_votes':{},'captains':{},
                 'matches':[],'processed_matches':[],'daily_points':{},'participation_rewards_paid':False}
