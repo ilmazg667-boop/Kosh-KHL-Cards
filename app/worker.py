@@ -530,6 +530,57 @@ async def finish_match(match_id,bot):
                 (m.away_user_id, winner==m.away_user_id, m.away_score),
             ]
             participants=[item for item in participants if item[0]]
+            # Seven-day Club Battle: only ordinary matches count; cup fixtures are excluded.
+            if m.mode not in ('cup','cup_bot'):
+                battle_setting=await s.get(AppSetting,'club_battle_current')
+                if battle_setting and battle_setting.setting_value:
+                    try:
+                        battle=json.loads(battle_setting.setting_value)
+                    except Exception:
+                        battle={}
+                    iso=match_dt.astimezone(MOSCOW).date().isocalendar()
+                    battle_week=f'{iso.year}-W{iso.week:02d}'
+                    processed=battle.setdefault('processed_matches',[])
+                    if battle.get('week_key')==battle_week and battle.get('status')=='active' and m.id not in processed:
+                        match_date=match_dt.astimezone(MOSCOW).date().isoformat()
+                        last_day=match_dt.astimezone(MOSCOW).weekday()==6
+                        for uid,won,goals in participants:
+                            player=battle.get('participants',{}).get(str(uid))
+                            if not player or not player.get('club'):
+                                continue
+                            club=battle.setdefault('clubs',{}).get(player['club'])
+                            if not club:
+                                continue
+                            points=int(goals or 0)
+                            if won:
+                                player['wins']=int(player.get('wins',0))+1
+                                player['win_streak']=int(player.get('win_streak',0))+1
+                                points += 7 if (m.overtime or m.shootout) else (15 if last_day else 10)
+                                if player['win_streak'] % 3 == 0:
+                                    points += 10
+                            else:
+                                player['win_streak']=0
+                                if m.overtime or m.shootout:
+                                    points += 3
+                            bonus_dates=player.setdefault('daily_bonus_dates',[])
+                            if match_date not in bonus_dates:
+                                points += 15
+                                bonus_dates.append(match_date)
+                            player['games']=int(player.get('games',0))+1
+                            player['goals']=int(player.get('goals',0))+int(goals or 0)
+                            player['points']=int(player.get('points',0))+points
+                            club['points']=int(club.get('points',0))+points
+                            battle.setdefault('daily_points',{}).setdefault(match_date,{})
+                            daily=battle['daily_points'][match_date]
+                            daily[str(uid)]=int(daily.get(str(uid),0))+points
+                            battle.setdefault('matches',[]).append({
+                                'match_id':m.id,'date':match_date,'user_id':uid,
+                                'club':player['club'],'score':f'{m.home_score}:{m.away_score}',
+                                'won':bool(won),'points':points,'overtime':bool(m.overtime),
+                                'shootout':bool(m.shootout)
+                            })
+                        processed.append(m.id)
+                        battle_setting.setting_value=json.dumps(battle,ensure_ascii=False)
             quest_notifications=[]
             for uid,won,score in participants:
                 quest_notifications.extend(await update_admin_quest_match(
