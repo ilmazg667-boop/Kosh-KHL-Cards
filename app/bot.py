@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
-    TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, BattlePassProgress,
+    TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, KhlCup, KhlCupEntry, KhlCupMatch, BattlePassProgress,
     QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress, AdminQuest, AdminQuestProgress)
 from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
@@ -34,13 +34,13 @@ def keyboard():
         ('🃏 Карточки','cards'),('📦 Паки','packs'),
         ('🏪 Рынок','market'),('🔨 Аукционы','auctions'),
         ('🏆 Топы','tops'),('🎉 Ивенты','events'),('🎁 Ежедневная награда','daily'),
-        ('⚔️ Турнир','tournament'),('🛡 Кланы','clans'),
+        ('⚔️ Турнир','tournament'),('🏆 Кубок КХЛ','cup'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
         ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
-    kb.adjust(2,2,2,2,2,2,2,2,2,1)
+    kb.adjust(2,2,2,2,2,2,2,2,2,2,1)
     return kb.as_markup()
 MOSCOW=ZoneInfo('Europe/Moscow')
 
@@ -2568,6 +2568,104 @@ async def main():
                 await m.answer('🏆 Текущий турнир пока не создан. Пишите админу.')
                 return
             await m.answer(f'⚔️ {t.title or "ТУРНИР"}\n🟢 Турнир идёт\nВсе игроки бота участвуют автоматически — отдельная регистрация не нужна. Очки начисляются за сыгранные матчи. Победа — 2 очка, поражение в OT/буллетах — 1. Призы получают места 1–5.\nЗавершение: по решению администратора.',reply_markup=tournament_keyboard())
+
+    @dp.message(Command('khlcup'))
+    @dp.message(F.text=='🏆 Кубок КХЛ')
+    async def khl_cup(m):
+        current=now()
+        day_key=current.date().isoformat()
+        async with Session() as s:
+            try: await active_user(s,m.from_user)
+            except ValueError as e: await m.answer(str(e)); return
+            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==day_key))
+            if cup is None and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(19,50):
+                cup=KhlCup(day_key=day_key,status='registration')
+                s.add(cup); await s.commit(); await s.refresh(cup)
+            count=await s.scalar(select(func.count(KhlCupEntry.id)).where(KhlCupEntry.cup_id==cup.id)) if cup else 0
+            registered=bool(cup and await s.scalar(select(KhlCupEntry.id).where(KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==m.from_user.id)))
+            if cup:
+                matches=(await s.scalars(select(KhlCupMatch).where(KhlCupMatch.cup_id==cup.id).order_by(KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
+                status_text={
+                    'registration':'🟢 Регистрация открыта',
+                    'closed':'🔒 Регистрация закрыта · старт в 20:00 МСК',
+                    'running':f'⚔️ Кубок идёт · раунд {cup.round_no}',
+                    'completed':('🏆 Кубок завершён' if cup.champion_id else '🏁 Кубок завершён без чемпиона')
+                }.get(cup.status,'Ожидание')
+            else:
+                matches=[]
+                status_text='⏰ Регистрация сегодня откроется в 19:00 МСК'
+            lines=[
+                '🏆 <b>КУБОК КХЛ</b>',
+                'Ежедневный турнир на выбывание',
+                '',
+                status_text,
+                '📝 Регистрация: 19:00–19:50 МСК',
+                '🏒 Автоматический старт матчей: 20:00 МСК',
+                f'👥 Участников: <b>{count}</b>',
+                'Нечётное число участников? Один игрок сыграет с командой бота.'
+            ]
+            if cup and cup.champion_id:
+                champion=await s.get(User,cup.champion_id)
+                lines.append(f'\n🥇 Чемпион: <b>{html.escape(champion.first_name or champion.team_name or str(cup.champion_id))}</b>')
+            if matches:
+                lines.append('\n<b>Результаты по раундам:</b>')
+                for item in matches[-12:]:
+                    home=await s.get(User,item.home_user_id)
+                    away=await s.get(User,item.away_user_id) if item.away_user_id else None
+                    home_name=home.team_name or home.first_name if home else f'Игрок {item.home_user_id}'
+                    away_name=away.team_name or away.first_name if away else 'Команда бота'
+                    result='⏳' if item.status!='completed' else ('✅' if item.winner_id else '❌')
+                    lines.append(f'Раунд {item.round_no}: {html.escape(home_name)} — {html.escape(away_name)} {result}')
+            kb=InlineKeyboardBuilder()
+            if cup and cup.status=='registration' and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(19,50):
+                kb.button(text=('❌ Отменить регистрацию' if registered else '✅ Зарегистрироваться'),callback_data=('khlcup:leave' if registered else 'khlcup:join'))
+            kb.button(text='⬅️ Главное меню',callback_data='player:home')
+            kb.adjust(1)
+        await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data.startswith('khlcup:'))
+    async def khl_cup_action(c:CallbackQuery):
+        action=c.data.split(':',1)[1]
+        current=now()
+        if (current.hour,current.minute)<(19,0) or (current.hour,current.minute)>=(19,50):
+            await c.answer('Регистрация доступна ежедневно с 19:00 до 19:50 МСК.',show_alert=True)
+            return
+        async with Session() as s:
+            try: await active_user(s,c.from_user)
+            except ValueError as e: await c.answer(str(e),show_alert=True); return
+            day_key=current.date().isoformat()
+            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==day_key).with_for_update())
+            if cup is None:
+                cup=KhlCup(day_key=day_key,status='registration')
+                s.add(cup); await s.flush()
+            if cup.status!='registration':
+                await c.answer('Регистрация на сегодняшний Кубок уже закрыта.',show_alert=True)
+                return
+            entry=await s.scalar(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id,KhlCupEntry.user_id==c.from_user.id).with_for_update())
+            if action=='join':
+                roster=await lineup(s,c.from_user.id)
+                if len(roster)!=6 or {card.position for _,card in roster}!={'LW','C','RW','LD','RD','G'}:
+                    await c.answer('Для участия нужен полный состав из шести позиций. Соберите команду и повторите.',show_alert=True)
+                    return
+                if entry:
+                    await c.answer('Вы уже зарегистрированы.',show_alert=True)
+                    return
+                s.add(KhlCupEntry(cup_id=cup.id,user_id=c.from_user.id))
+                await s.commit()
+                await c.answer('Вы зарегистрированы на Кубок КХЛ!')
+            elif action=='leave':
+                if not entry:
+                    await c.answer('Вы не зарегистрированы.',show_alert=True)
+                    return
+                await s.delete(entry); await s.commit()
+                await c.answer('Регистрация отменена.')
+            else:
+                await c.answer('Неизвестное действие.',show_alert=True)
+                return
+        try: await khl_cup(SimpleNamespace(from_user=c.from_user,answer=c.message.answer))
+        except Exception:
+            try: await c.message.answer('🏆 Статус Кубка обновлён. Откройте раздел «Кубок КХЛ» ещё раз.')
+            except Exception: pass
 
     @dp.callback_query(F.data.startswith('tournament:'))
     async def tournament_action(c:CallbackQuery):
@@ -6811,7 +6909,7 @@ async def main():
         handlers={
             'team':team,'play':play,'matches':matches,'events':events,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
-            'daily':daily,'tournament':tournament,'clans':clan,'battlepass':battlepass,
+            'daily':daily,'tournament':tournament,'cup':khl_cup,'clans':clan,'battlepass':battlepass,
             'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
         handler=handlers.get(action)
