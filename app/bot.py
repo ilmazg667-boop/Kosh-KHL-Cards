@@ -4993,11 +4993,24 @@ async def main():
             kb=InlineKeyboardBuilder(); kb.button(text='🗑 Очистить историю всех матчей',callback_data='adm_match_clear_confirm'); kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🏒 История матчей администратора\nВведите /matchinfo НОМЕР_МАТЧА, например /matchinfo 1.\nНумерация матчей начинается с 1 и увеличивается автоматически.',reply_markup=kb.as_markup())
         elif action[1]=='trade_history':
-            await c.message.answer(        elif action[1]=='trade_history':
-            kb=InlineKeyboardBuilder()
-            kb.button(text='🗑 Очистить завершённые обмены',callback_data='adm:trade_history:clear')
-            kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
-            await c.message.answer('🔁 История обменов администратора\nВведите /tradeinfo НОМЕР_ОБМЕНА, например /tradeinfo 3.',reply_markup=admin_back_keyboard())
+            if len(action)>2 and action[2]=='clear':
+                kb=InlineKeyboardBuilder()
+                kb.button(text='⚠️ Да, удалить завершённые обмены',callback_data='adm:trade_history:clear_confirm')
+                kb.button(text='Отмена',callback_data='adm:trade_history'); kb.adjust(1)
+                await c.message.answer('Удалить все завершённые, отменённые и просроченные обмены из истории? Незавершённые предложения и имущество игроков останутся без изменений.',reply_markup=kb.as_markup())
+            elif len(action)>2 and action[2]=='clear_confirm':
+                async with Session() as s:
+                    result=await s.execute(delete(TradeOffer).where(TradeOffer.status!='pending'))
+                    removed=max(0,int(result.rowcount or 0))
+                    await audit(s,c.from_user.id,'trade_history_clear',0,f'removed={removed}')
+                    await s.commit()
+                await c.answer(f'Удалено обменов: {removed}.')
+                await c.message.answer(f'🗑 Удалено записей обменов: {removed}. Активные предложения сохранены.',reply_markup=admin_back_keyboard())
+            else:
+                kb=InlineKeyboardBuilder()
+                kb.button(text='🗑 Очистить завершённые обмены',callback_data='adm:trade_history:clear')
+                kb.button(text='⬅️ В админ-меню',callback_data='adm:home'); kb.adjust(1)
+                await c.message.answer('🔁 История обменов администратора\\nВведите /tradeinfo НОМЕР_ОБМЕНА, например /tradeinfo 3.',reply_markup=kb.as_markup())
         elif action[1]=='wiz':
             kind=action[2]
             admin_steps[c.from_user.id]={'kind':kind,'step':'user'}
