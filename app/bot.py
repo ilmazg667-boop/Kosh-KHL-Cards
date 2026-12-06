@@ -4588,7 +4588,7 @@ async def main():
             kb.button(text='⬅️ К списку промокодов',callback_data=f'adm:promo_stats:{page}')
             kb.adjust(1)
             await c.message.answer(
-                f'✅ История активаций промокода <b>{html.escape(code)}</b> удалена.\\n'
+                f'✅ История активаций промокода <b>{html.escape(code)}</b> удалена.\n'
                 f'Удалено записей: {removed}. Счётчик использований сброшен; выданные награды не затронуты.',
                 reply_markup=kb.as_markup(),parse_mode='HTML'
             )
