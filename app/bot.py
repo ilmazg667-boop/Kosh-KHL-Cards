@@ -2688,7 +2688,7 @@ async def main():
                     regs=data.get('registrations',[])
                     text_value=('🌍 <b>БИТВА КЛУБОВ</b>\n🟢 Регистрация открыта!\n'
                         f'Уже записалось: <b>{len(regs)}</b> игроков.\n'
-                        'После закрытия регистрации игроки будут распределены по клубам: сначала КХЛ, затем НХЛ.')
+                        'Когда администратор нажмёт «Начать битву», игроки распределятся по клубам: сначала КХЛ, затем НХЛ.')
                     kb=InlineKeyboardBuilder()
                     if c.from_user.id not in regs:
                         kb.button(text='✅ Зарегистрироваться',callback_data='clubbattle:join')
@@ -2732,7 +2732,8 @@ async def main():
                 '', '<b>ОЧКИ ЗА МАТЧИ</b>',
                 'Победа в основное время — 10 очков (в последний день — 15); победа в ОТ/буллитах — 7; поражение в ОТ/буллитах — 3; каждый гол — +1.',
                 'Каждый день первый сыгранный матч даёт +15 очков. Серия из 3 побед подряд — +10.',
-                'За участие в событии каждый игрок получит 1 000 🪙 после завершения недели.',
+                '', '<b>НАГРАДЫ</b>',
+                'Каждый участник получит 1 000 🪙 после завершения недели.',
                 '', '<b>РЕЙТИНГ КЛУБОВ</b>']
             ranked=sorted(data.get('clubs',{}).items(),key=lambda item:(-int(item[1].get('points',0)),item[0]))
             for place,(name,record) in enumerate(ranked[:10],1):
@@ -3851,7 +3852,7 @@ async def main():
     _broadcast_drafts={}
     def admin_keyboard():
         kb=InlineKeyboardBuilder()
-        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию и начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
+        for label,data in [('👥 Игроки','adm:players:0'),('📊 Статистика','adm:stats'),('📢 Рассылка','adm:broadcast'),('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('💰 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать алмазы','adm:wiz:givegems'),('🌍 Установить баланс всем','adm:setall:menu'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Выдать Premium Pass','adm:wiz:givepremium'),('⭐ Выдать уровни Pass','adm:wiz:givebpxp'),('🚫 Управление банами','adm:bans'),('🏆 Управление турниром','adm:tournaments'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests'),('🔨 Аукционы','adm:auctions'),('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('📩 Сообщения игроков','adm:messages'),('📖 Все команды','adm:help')]:
             kb.button(text=label,callback_data=data)
         kb.adjust(2)
         return kb.as_markup()
@@ -4188,7 +4189,7 @@ async def main():
                     setting=await s.get(AppSetting,'club_battle_current')
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
-                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта на 24 часа!</b>\nИгроки могут записываться в разделе «Соревнования».',parse_mode='HTML')
+                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта!</b>\nИгроки могут записываться в разделе «Соревнования». Когда будете готовы, нажмите «Начать битву».',parse_mode='HTML')
                 elif sub=='start':
                     if data.get('status') not in ('registration','registration_closed'):
                         await c.answer('Сейчас нет регистрации, которую можно закрыть.',show_alert=True); return
