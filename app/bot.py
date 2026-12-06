@@ -4565,7 +4565,7 @@ async def main():
             kb.button(text='❌ Отмена',callback_data=f'adm:promo_view:{code}:{page}')
             kb.adjust(1)
             await c.message.answer(
-                f'⚠️ <b>Удалить историю промокода {html.escape(code)}?</b>\\n'
+                f'⚠️ <b>Удалить историю промокода {html.escape(code)}?</b>\n'
                 f'Будут удалены все записи об активациях ({activations}). Счётчик использований будет сброшен, '
                 'поэтому лимит использований начнёт отсчитываться заново. Уже выданные награды у игроков не изменятся.',
                 reply_markup=kb.as_markup(),parse_mode='HTML'
@@ -4583,9 +4583,15 @@ async def main():
                 await audit(s,c.from_user.id,'promo_history_delete',0,f'{code}: удалено активаций {removed}')
                 await s.commit()
             await c.answer(f'История удалена: {removed}.')
-            action[1]='promo_view'
-            action[2]=code
-            action[3]=str(page)
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🎟 Открыть промокод',callback_data=f'adm:promo_view:{code}:{page}')
+            kb.button(text='⬅️ К списку промокодов',callback_data=f'adm:promo_stats:{page}')
+            kb.adjust(1)
+            await c.message.answer(
+                f'✅ История активаций промокода <b>{html.escape(code)}</b> удалена.\\n'
+                f'Удалено записей: {removed}. Счётчик использований сброшен; выданные награды не затронуты.',
+                reply_markup=kb.as_markup(),parse_mode='HTML'
+            )
         elif action[1] in ('promo_close','promo_open'):
             code=action[2].upper()
             page=max(0,int(action[3])) if len(action)>3 else 0
