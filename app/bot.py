@@ -4188,7 +4188,7 @@ async def main():
                     setting=await s.get(AppSetting,'club_battle_current')
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
-                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта на 24 часа!</b>\\nИгроки могут записываться в разделе «Соревнования».',parse_mode='HTML')
+                    await c.message.answer('🟢 <b>Регистрация на Битву клубов открыта на 24 часа!</b>\nИгроки могут записываться в разделе «Соревнования».',parse_mode='HTML')
                 elif sub=='start':
                     if data.get('status') not in ('registration','registration_closed'):
                         await c.answer('Сейчас нет регистрации, которую можно закрыть.',show_alert=True); return
@@ -4200,7 +4200,7 @@ async def main():
                     setting=await s.get(AppSetting,'club_battle_current')
                     setting.setting_value=json.dumps(data,ensure_ascii=False)
                     await s.commit()
-                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\\nУчастников: <b>{len(ids)}</b>\\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
+                    await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\nУчастников: <b>{len(ids)}</b>\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
                 else:
                     await c.answer('Неизвестная команда.',show_alert=True); return
 
