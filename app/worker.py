@@ -1544,6 +1544,53 @@ async def resolve_khl_cup_match(match_id,bot):
         if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
 
 
+
+async def process_club_battle(bot):
+    """Finalize the seven-day Club Battle exactly once and pay automatic prizes."""
+    notifications=[]
+    async with Session() as s:
+        setting=await s.get(AppSetting,'club_battle_current')
+        if not setting or not setting.setting_value: return
+        try: battle=json.loads(setting.setting_value)
+        except Exception: return
+        if battle.get('status')!='active' or battle.get('rewards_paid'): return
+        try: end=datetime.fromisoformat(battle['ends_at'])
+        except (KeyError,TypeError,ValueError): return
+        if now().astimezone(MOSCOW)<end.astimezone(MOSCOW): return
+        ranked=sorted(battle.get('clubs',{}).items(),key=lambda item:(-int(item[1].get('points',0)),item[0]))
+        prizes={1:(10000,100,'Легендарный'),2:(7500,75,'Элитный'),3:(5000,50,'Хроматический'),4:(3000,30,'Премиум'),5:(3000,30,'Премиум')}
+        top_players=sorted(((int(uid),p) for uid,p in battle.get('participants',{}).items() if p.get('club')),
+            key=lambda item:(-int(item[1].get('points',0)),-int(item[1].get('wins',0)),-int(item[1].get('goals',0)),item[0]))
+        personal={uid:amount for (uid,_),amount in zip(top_players[:3],(5000,3000,2000))}
+        for place,(club_name,club) in enumerate(ranked,1):
+            coins,gems,pack=prizes.get(place,(1500,15,'Редкий'))
+            for uid in club.get('members',[]):
+                user=await s.get(User,int(uid),with_for_update=True)
+                if not user: continue
+                bonus=personal.get(int(uid),0)
+                user.coins=int(user.coins or 0)+coins+bonus
+                user.gems=int(user.gems or 0)+gems
+                s.add(EconomyLedger(user_id=user.id,currency='coins',amount=coins,reason='club_battle_prize',reference_id=0))
+                s.add(EconomyLedger(user_id=user.id,currency='gems',amount=gems,reason='club_battle_prize',reference_id=0))
+                if bonus: s.add(EconomyLedger(user_id=user.id,currency='coins',amount=bonus,reason='club_battle_mvp',reference_id=0))
+                opened=await award_pack_card(s,user.id,pack)
+                note=f'🏁 <b>БИТВА КЛУБОВ ЗАВЕРШЕНА!</b>\\nВаш клуб: <b>{club_name}</b> · место: <b>{place}</b>\\n🎁 Награда: {coins:,} 🪙 + {gems} 💎 + {pack} пак'
+                if opened: note+=f'\\n🃏 Карточка из пака: {opened.player_name} · {opened.ovr} OVR'
+                if bonus: note+=f'\\n⭐ Личный бонус: +{bonus:,} 🪙'
+                notifications.append((user.id,note))
+        battle['status']='completed'; battle['ended_at']=now().astimezone(MOSCOW).isoformat()
+        battle['rewards_paid']=True; battle['participation_rewards_paid']=True
+        history_key='club_battle_history:'+str(battle.get('week_key',''))
+        history=await s.get(AppSetting,history_key)
+        payload=json.dumps(battle,ensure_ascii=False)
+        if history: history.setting_value=payload
+        else: s.add(AppSetting(setting_key=history_key,setting_value=payload))
+        setting.setting_value=payload
+        await s.commit()
+    for uid,message in notifications:
+        await send(bot,uid,message,parse_mode='HTML')
+
+
 async def run_worker():
     logger.info('Worker starting; tick=%ss bot_token_configured=%s redis_configured=%s', TICK, bool(BOT_TOKEN), bool(REDIS_URL))
     await init_db()
@@ -1605,6 +1652,7 @@ async def run_worker():
                             await send(bot,owner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nКарточка: {card_name}\nПричина: {reason if winner_id else "Не поступило ни одной ставки"}\nКарточка возвращена в вашу коллекцию.\n💰 Ваш баланс: {owner_balance} 🪙')
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
                 await process_khl_cup_schedule(bot)
+                await process_club_battle(bot)
                 await process_ban_loot_giveaway(bot)
                 await process_contests(bot)
                 await matchmaking(bot)
