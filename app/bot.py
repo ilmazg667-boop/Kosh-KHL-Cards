@@ -2620,26 +2620,7 @@ async def main():
             except Exception: data={}
         current=now().astimezone(MOSCOW)
         # Registration remains open until an administrator explicitly starts the battle.
-        if data.get('status')=='active' and data.get('ends_at'):
-            try: event_end=datetime.fromisoformat(data['ends_at'])
-            except (TypeError,ValueError): event_end=current
-            if current>=event_end:
-                data['status']='completed'
-                data['ended_at']=current.isoformat()
-                if not data.get('participation_rewards_paid'):
-                    for uid,participant in data.get('participants',{}).items():
-                        if not participant.get('club'): continue
-                        player=await session.get(User,int(uid))
-                        if player:
-                            player.coins=int(player.coins or 0)+1000
-                            session.add(EconomyLedger(user_id=player.id,currency='coins',amount=1000,
-                                reason='club_battle_participation',reference_id=0))
-                    data['participation_rewards_paid']=True
-                history_key='club_battle_history:'+str(data.get('week_key',''))
-                history=await session.get(AppSetting,history_key)
-                payload=json.dumps(data,ensure_ascii=False)
-                if history: history.setting_value=payload
-                else: session.add(AppSetting(setting_key=history_key,setting_value=payload))
+        # The worker owns event expiry and prize settlement; player views never settle rewards.
         # Player entry never starts an event: only an administrator can open registration.
         if user_id is not None and data.get('status')=='registration':
             data.setdefault('registrations',[])
@@ -2725,7 +2706,7 @@ async def main():
             members=club.get('members',[])
             captain_id=_club_battle_captain(data,club_name)
             votes=data.get('captain_votes',{}).get(club_name,{})
-            lines=['🌍 <b>БИТВА КЛУБОВ</b>',f'🗓 Неделя: <b>{html.escape(data["week_key"])}</b>',
+            lines=['🌍 <b>БИТВА КЛУБОВ</b>',f'🗓 Событие: <b>{html.escape(data["week_key"])}</b>',
                 f'🏒 Ваша команда: <b>{html.escape(club_name)}</b> · {"КХЛ" if club.get("league")=="KHL" else "НХЛ"}',
                 f'👥 Состав: <b>{len(members)}/5</b>',f'👑 Капитан: <code>{captain_id or "пока не выбран"}</code>',
                 f'⭐ Ваш вклад: <b>{participant.get("points",0)}</b> очков · {participant.get("games",0)} матч. · {participant.get("wins",0)} побед',
@@ -4255,7 +4236,7 @@ async def main():
                         if all(x.get('week_key')!=active.get('week_key') for x in records): records.insert(0,active)
                     except Exception: pass
                 kb=InlineKeyboardBuilder()
-                lines=['🌍 <b>ИСТОРИЯ БИТВ КЛУБОВ</b>','Выберите неделю:']
+                lines=['🌍 <b>ИСТОРИЯ БИТВ КЛУБОВ</b>','Выберите событие:']
                 for item in records[:50]:
                     key=str(item.get('week_key',''))
                     count=len([x for x in item.get('participants',{}).values() if x.get('club')])
