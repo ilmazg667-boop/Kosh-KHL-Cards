@@ -596,6 +596,30 @@ async def finish_match(match_id,bot):
                                 entry.points=_counter(entry.points)+1
             await s.commit()
         if m.mode in ('cup','cup_bot'):
+            # Technical lineup results are already marked completed by prepare_match();
+            # record their league points here as well, exactly once.
+            async with Session() as cup_session:
+                cup_match=await cup_session.scalar(select(KhlCupMatch).where(
+                    KhlCupMatch.match_id==m.id).with_for_update())
+                if cup_match and cup_match.stage=='league' and cup_match.status!='completed':
+                    cup_match.status='completed'
+                    cup_match.winner_id=m.home_user_id if m.home_score>m.away_score else (m.away_user_id or 0)
+                    for uid,score,won in (
+                        (m.home_user_id,m.home_score,m.home_score>m.away_score),
+                        (m.away_user_id,m.away_score,m.away_score>m.home_score)
+                    ):
+                        if not uid: continue
+                        entry=await cup_session.scalar(select(KhlCupEntry).where(
+                            KhlCupEntry.cup_id==cup_match.cup_id,KhlCupEntry.user_id==uid).with_for_update())
+                        if entry:
+                            entry.games=_counter(entry.games)+1
+                            entry.goals=_counter(entry.goals)+_counter(score)
+                            if won:
+                                entry.wins=_counter(entry.wins)+1
+                                entry.points=_counter(entry.points)+2
+                            elif m.overtime or m.shootout:
+                                entry.points=_counter(entry.points)+1
+                    await cup_session.commit()
             await resolve_khl_cup_match(match_id,bot)
         # Referral rewards are sent after the transaction commits; the claim flag prevents duplicate payouts.
         for reward in locals().get('referral_rewards',[]):
@@ -1311,7 +1335,7 @@ async def process_khl_cup_schedule(bot):
         if cup and cup.status in ('closed','running','playoffs'):
             if current.weekday()<6 and cup.status=='closed':
                 cup.status='running'; cup.started_at=current
-            if current.weekday()<6 and clock>=(8,0):
+            if (current.weekday()<6 or current.weekday()==6 and cup.status=='playoffs') and clock>=(8,0):
                 today=current.date().isoformat()
                 notified=list(cup.schedule_notified_days or [])
                 if today not in notified:
@@ -1347,18 +1371,6 @@ async def process_khl_cup_schedule(bot):
                         home_power=70,away_power=70,league='КХЛ')
                     s.add(match); await s.flush()
                     row.match_id=match.id; row.status='queued'
-            if False:
-                entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
-                    KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
-                ))).all()
-                qualified=entries[:cup.playoff_size]
-                if len(qualified)>=2:
-                    cup.status='playoffs'; cup.round_no=99
-                    notifications.extend(await _create_khl_cup_round(s,cup,[e.user_id for e in qualified],bot,stage='playoff',scheduled_at=current))
-                    notifications.extend((e.user_id,'🏆 Регулярный этап завершён! Начинается плей-офф Кубка КХЛ.') for e in qualified)
-                else:
-                    cup.status='completed'; cup.finished_at=current
-                    notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
         await s.commit()
     for uid,message in notifications:
         if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
