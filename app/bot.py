@@ -4103,6 +4103,8 @@ async def main():
             sub=action[2] if len(action)>2 else 'list'
             if sub=='list':
                 async with Session() as s:
+                    await ensure_club_battle(s)
+                    await s.commit()
                     rows=(await s.scalars(select(AppSetting).where(AppSetting.setting_key.like('club_battle_history:%')).order_by(desc(AppSetting.setting_key)).limit(50))).all()
                     current=await s.get(AppSetting,'club_battle_current')
                 records=[]
@@ -4174,6 +4176,12 @@ async def main():
                         captain=_club_battle_captain(data,club)
                         lines.append(f'\\n<b>{html.escape(club)}</b> · {record.get("points",0)} очк. · {len(members)}/5')
                         lines.append(f'Лига: {"КХЛ" if record.get("league")=="KHL" else "НХЛ"} · капитан: {html.escape(names.get(int(captain),str(captain or "не выбран")))}')
+                        votes=data.get('captain_votes',{}).get(club,{})
+                        if votes:
+                            counts={}
+                            for voted in votes.values(): counts[str(voted)]=counts.get(str(voted),0)+1
+                            vote_text=', '.join(f'{html.escape(names.get(int(candidate),candidate))}: {count}' for candidate,count in sorted(counts.items(),key=lambda item:-item[1]))
+                            lines.append('Голоса: '+vote_text)
                         for uid in members: lines.append(f'• {html.escape(names.get(int(uid),str(uid)))} · ID <code>{uid}</code>')
                 elif view=='matches':
                     matches=data.get('matches',[])
