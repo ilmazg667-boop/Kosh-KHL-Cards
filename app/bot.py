@@ -2575,10 +2575,10 @@ async def main():
     async def khl_cup(m):
         current=now().astimezone(MOSCOW)
         monday=current.date()-timedelta(days=current.weekday())
+        registration_open=current.weekday()==6 and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(23,0)
         target_date=current.date()+timedelta(days=1) if registration_open else monday
         iso=target_date.isocalendar()
         season_key_value=f'{iso.year}-W{iso.week:02d}'
-        registration_open=current.weekday()==6 and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(23,0)
         async with Session() as s:
             try: await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
@@ -6977,7 +6977,8 @@ async def main():
                 await handler(player_message)
             # Do not append the main menu automatically: each section should
             # remain visible until the player explicitly returns.
-        except Exception:
+        except Exception as e:
+            print(f'Не удалось открыть раздел {action!r} для user_id={c.from_user.id}: {type(e).__name__}: {e}')
             await c.bot.send_message(c.from_user.id,'Не удалось открыть раздел. Попробуйте ещё раз.')
 
 
