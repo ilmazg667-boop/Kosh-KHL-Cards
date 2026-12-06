@@ -2671,7 +2671,7 @@ async def main():
         club=data.get('clubs',{}).get(club_name,{})
         return min(tied,key=lambda uid:(0 if uid in club.get('members',[]) else 1,uid))
 
-    async def club_battle_home(c):
+    async def club_battle_home(c, callback_message=''):
         async with Session() as s:
             try: await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
@@ -2711,7 +2711,7 @@ async def main():
             kb.button(text='⬅️ Соревнования',callback_data='player:competitions')
             kb.adjust(1)
             await c.message.answer('\\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
-        await c.answer()
+        await c.answer(callback_message)
 
     @dp.callback_query(F.data=='clubbattle:home')
     async def club_battle_home_callback(c:CallbackQuery):
@@ -2737,8 +2737,7 @@ async def main():
             setting=await s.get(AppSetting,'club_battle_current')
             setting.setting_value=json.dumps(data,ensure_ascii=False)
             await s.commit()
-        await c.answer('Ваш голос учтён!')
-        await club_battle_home(c)
+        await club_battle_home(c,'Ваш голос учтён!')
 
     async def competitions(m):
         kb=InlineKeyboardBuilder()
