@@ -1318,7 +1318,6 @@ async def run_worker():
                                 except Exception: pass
                     await close_old_tournaments(s,bot)
                     await close_old_clan_tournaments(s,bot)
-                await process_khl_cup_schedule(bot)
                     expired=(await s.scalars(select(Auction).where(Auction.status=='active',Auction.ends_at<=now()))).all()
                     for a in expired:
                         oc=await s.get(OwnedCard,a.owned_card_id); card=await s.get(Card,oc.card_id) if oc else None
@@ -1341,6 +1340,7 @@ async def run_worker():
                             reason='Минимальная цена не достигнута' if winner_id and bid<minimum else 'Покупатель не найден или лот недоступен'
                             await send(bot,owner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nКарточка: {card_name}\nПричина: {reason if winner_id else "Не поступило ни одной ставки"}\nКарточка возвращена в вашу коллекцию.\n💰 Ваш баланс: {owner_balance} 🪙')
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
+                await process_khl_cup_schedule(bot)
                 await process_ban_loot_giveaway(bot)
                 await process_contests(bot)
                 await matchmaking(bot)
