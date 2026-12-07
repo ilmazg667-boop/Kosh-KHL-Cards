@@ -2854,11 +2854,14 @@ async def main():
                     lines.append('\n<b>Таблица сезона:</b>')
                     for place,entry in enumerate(entries[:16],1):
                         user=await s.get(User,entry.user_id)
-                        name=('@'+user.username.lstrip('@')) if user and user.username else (' '.join(x for x in (user.first_name,user.last_name) if x) if user else f'Игрок {entry.user_id}')
+                        nick=(user.team_name or user.first_name or f'Игрок {entry.user_id}') if user else f'Игрок {entry.user_id}'
+                        name=f'{nick} (@{user.username.lstrip("@")})' if user and user.username else nick
                         lines.append(f'{place}. {html.escape(name)} — {entry.points} очк. · {entry.games} матч. · {entry.wins} побед')
                 if cup.champion_id:
                     champion=await s.get(User,cup.champion_id)
-                    lines.append(f'\n🥇 Чемпион недели: <b>{html.escape(("@"+champion.username.lstrip("@")) if champion and champion.username else (" ".join(x for x in (champion.first_name,champion.last_name) if x) if champion else str(cup.champion_id)))}</b>')
+                    champion_nick=(champion.team_name or champion.first_name or f'Игрок {cup.champion_id}') if champion else str(cup.champion_id)
+                    champion_label=f'{champion_nick} (@{champion.username.lstrip("@")})' if champion and champion.username else champion_nick
+                    lines.append(f'\n🥇 Чемпион недели: <b>{html.escape(champion_label)}</b>')
             else:
                 lines.append('🔒 Регистрация закрыта.')
                 lines.append('📅 Расписание матчей будет опубликовано в 08:00 МСК.')
@@ -4479,8 +4482,10 @@ async def main():
                         body=[('📅 <b>РАСПИСАНИЕ И ИТОГИ</b>' if view=='results' else '📋 <b>РЕГУЛЯРНЫЙ ЭТАП</b>' if view=='regular' else '🏆 <b>ПЛЕЙ-ОФФ</b>')]
                         for game in games:
                             home=await s.get(User,game.home_user_id); away=await s.get(User,game.away_user_id) if game.away_user_id else None
-                            hn=('@'+home.username.lstrip('@')) if home and home.username else (' '.join(x for x in (home.first_name,home.last_name) if x) if home else str(game.home_user_id))
-                            an=('@'+away.username.lstrip('@')) if away and away.username else (' '.join(x for x in (away.first_name,away.last_name) if x) if away else ('Бот' if game.is_bot_match else '—'))
+                            home_nick=(home.team_name or home.first_name or str(game.home_user_id)) if home else str(game.home_user_id)
+                            hn=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
+                            away_nick=(away.team_name or away.first_name or ('Бот' if game.is_bot_match else '—')) if away else ('Бот' if game.is_bot_match else '—')
+                            an=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
                             match=await s.get(Match,game.match_id) if game.match_id else None
                             when=game.scheduled_at.astimezone(MOSCOW).strftime('%d.%m %H:%M') if game.scheduled_at else 'время не назначено'
                             result=f' · {match.home_score}:{match.away_score}' if match and match.status=='completed' else (' · ожидается' if game.status!='completed' else ' · завершён')
