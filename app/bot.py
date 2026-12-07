@@ -37,11 +37,11 @@ def keyboard():
         ('🏆 Топы','tops'),('🎉 Ивенты','events'),('🎁 Ежедневная награда','daily'),
         ('⚔️ Турнир','tournament'),('🏆 Соревнования','competitions'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
-        ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),
+        ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),('💳 Донат','donate'),
         ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
-    kb.adjust(2,2,2,2,2,2,2,2,2,2,1)
+    kb.adjust(2,2,2,2,2,2,2,2,2,2,2,1)
     return kb.as_markup()
 MOSCOW=ZoneInfo('Europe/Moscow')
 
@@ -795,6 +795,113 @@ async def main():
     @dp.message(F.text=='❔ Помощь')
     async def help_cmd(m):
         await m.answer('Команды игрока:\n/equip ID POS — поставить карточку в состав\n/pve — матчи против AI\n/pvp — обычный PvP поиск\n/ranked — рейтинговый поиск\n/challenge ID [ставка] — вызов игрока\n/cancelchallenge — отменить исходящий вызов\n/sell ID PRICE — выставить на рынок\n/buy ID — купить лот\n/trades — обмены карточками через кнопки\n/auction_submit ID — передать карточку администрации\n/bid AUCTION_ID AMOUNT — ставка\n/tournament — ежедневный турнир\n/clan create НАЗВАНИЕ | /clan join ID | /clan invite USER_ID | /clan role USER_ID admin|member | /clan transfer USER_ID | /clan kick USER_ID | /clan leave | /clanbattle — недельная клановая битва\n/bp — Battle Pass с 10 страницами уровней\n/match — статус и текущая трансляция\n/leaderboard — рейтинг игроков\n/promo КОД — активировать промокод.')
+
+    def donation_main_keyboard():
+        kb=InlineKeyboardBuilder()
+        kb.button(text='💎 Пополнить баланс',callback_data='donate:replenish')
+        kb.button(text='🔥 Специальные предложения',callback_data='donate:offers')
+        kb.button(text='📜 Как работает донат',callback_data='donate:info')
+        kb.button(text='⬅️ Главное меню',callback_data='player:home')
+        kb.adjust(1)
+        return kb.as_markup()
+
+    def donation_replenish_keyboard():
+        kb=InlineKeyboardBuilder()
+        kb.button(text='💠 KOSH COINS',callback_data='donate:currency:kosh')
+        kb.button(text='💎 Алмазы',callback_data='donate:currency:gems')
+        kb.button(text='🪙 Монеты',callback_data='donate:currency:coins')
+        kb.button(text='⬅️ Назад',callback_data='donate:main')
+        kb.adjust(1)
+        return kb.as_markup()
+
+    @dp.callback_query(F.data == 'donate:main')
+    async def donation_main(c:CallbackQuery):
+        await c.message.answer(
+            '💳 <b>ДОНАТ-ЦЕНТР KOSH</b>\\nВыберите, что хотите сделать: пополнить одну из валют или посмотреть специальные наборы.',
+            reply_markup=donation_main_keyboard(),parse_mode='HTML')
+        await c.answer()
+
+    @dp.callback_query(F.data == 'donate:replenish')
+    async def donation_replenish(c:CallbackQuery):
+        await c.message.answer(
+            '💎 <b>ПОПОЛНЕНИЕ БАЛАНСА</b>\\nВыберите валюту для пополнения. Обычные монеты, алмазы и премиальная валюта KOSH COINS отображаются отдельно.',
+            reply_markup=donation_replenish_keyboard(),parse_mode='HTML')
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('donate:currency:'))
+    async def donation_currency(c:CallbackQuery):
+        kind=c.data.rsplit(':',1)[1]
+        catalog={
+            'kosh':('💠 KOSH COINS','Премиальная валюта для эксклюзивных карточек, легендарных паков и особых предложений.'),
+            'gems':('💎 Алмазы','Алмазы используются для покупки премиальных паков и других игровых возможностей.'),
+            'coins':('🪙 Монеты','Обычные игровые монеты для повседневных покупок и развития команды.')
+        }
+        if kind not in catalog:
+            await c.answer('Раздел не найден.',show_alert=True); return
+        title,description=catalog[kind]
+        kb=InlineKeyboardBuilder()
+        kb.button(text='⭐ Telegram Stars',callback_data='donate:payment:stars')
+        kb.button(text='🏦 ЮKassa / СБП',callback_data='donate:payment:yookassa')
+        kb.button(text='⬅️ К валютам',callback_data='donate:replenish')
+        kb.adjust(1)
+        await c.message.answer(
+            f'<b>{title}</b>\\n{description}\\n\\nПлатёжные варианты: Telegram Stars или ЮKassa / СБП. Каталог сумм и оформление оплаты появятся после подключения платёжных уведомлений.',
+            reply_markup=kb.as_markup(),parse_mode='HTML')
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('donate:payment:'))
+    async def donation_payment_info(c:CallbackQuery):
+        method=c.data.rsplit(':',1)[1]
+        label='Telegram Stars' if method=='stars' else 'ЮKassa / СБП'
+        await c.answer(f'{label}: приём платежей ещё не подключён.',show_alert=True)
+
+    @dp.callback_query(F.data == 'donate:offers')
+    async def donation_offers(c:CallbackQuery):
+        kb=InlineKeyboardBuilder()
+        for key,label in [
+            ('starter','🎁 Стартовый набор'),
+            ('crystal','💎 Кристальный набор'),
+            ('collector','🃏 Набор коллекционера'),
+            ('champion','🏆 Набор чемпиона'),
+            ('legend','👑 Легендарный набор')
+        ]:
+            kb.button(text=label,callback_data=f'donate:offer:{key}')
+        kb.button(text='⬅️ Назад',callback_data='donate:main')
+        kb.adjust(1)
+        await c.message.answer(
+            '🔥 <b>СПЕЦИАЛЬНЫЕ ПРЕДЛОЖЕНИЯ</b>\\nНаборы объединяют игровые паки, алмазы и монеты. Ассортимент будет обновляться; ниже — категории наборов.',
+            reply_markup=kb.as_markup(),parse_mode='HTML')
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('donate:offer:'))
+    async def donation_offer_detail(c:CallbackQuery):
+        key=c.data.rsplit(':',1)[1]
+        offers={
+            'starter':('🎁 <b>СТАРТОВЫЙ НАБОР</b>','Алмазы + монеты + набор базовых и премиальных паков. Для быстрого старта коллекции.'),
+            'crystal':('💎 <b>КРИСТАЛЬНЫЙ НАБОР</b>','Алмазы + монеты + паки, которые можно открывать за алмазы.'),
+            'collector':('🃏 <b>НАБОР КОЛЛЕКЦИОНЕРА</b>','Алмазы + монеты + премиальные и элитные паки для расширения коллекции.'),
+            'champion':('🏆 <b>НАБОР ЧЕМПИОНА</b>','Алмазы + монеты + элитные и легендарные паки.'),
+            'legend':('👑 <b>ЛЕГЕНДАРНЫЙ НАБОР</b>','Алмазы + монеты + легендарные и хроматические паки.')
+        }
+        item=offers.get(key)
+        if not item:
+            await c.answer('Набор не найден.',show_alert=True); return
+        title,description=item
+        kb=InlineKeyboardBuilder()
+        kb.button(text='🔥 Другие предложения',callback_data='donate:offers')
+        kb.button(text='⬅️ В донат-центр',callback_data='donate:main')
+        kb.adjust(1)
+        await c.message.answer(
+            f'{title}\\n{description}\\n\\nСостав в точных количествах и цена будут показаны после утверждения тарифов и подключения оплаты. Покупка пока недоступна.',
+            reply_markup=kb.as_markup(),parse_mode='HTML')
+        await c.answer()
+
+    @dp.callback_query(F.data == 'donate:info')
+    async def donation_info(c:CallbackQuery):
+        await c.message.answer(
+            'ℹ️ <b>О ДОНАТЕ</b>\\nВ игре используются три отдельные валюты: монеты, алмазы и KOSH COINS. KOSH COINS — премиальная валюта. Планируемые способы оплаты: Telegram Stars и ЮKassa / СБП.',
+            reply_markup=donation_main_keyboard(),parse_mode='HTML')
+        await c.answer()
 
     @dp.message(Command('balance'))
     @dp.message(lambda m: m.text and m.text.strip().casefold()=='баланс')
@@ -7578,7 +7685,7 @@ async def main():
             'team':team,'play':play,'matches':matches,'events':events,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
             'daily':daily,'tournament':tournament,'cup':khl_cup,'competitions':competitions,'clans':clan,'battlepass':battlepass,
-            'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'trades':trade_menu,'quests':quest,'help':help_cmd
+            'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'donate':donation_main,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
         handler=handlers.get(action)
         if not handler and action!='home':
