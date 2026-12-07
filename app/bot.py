@@ -834,12 +834,81 @@ async def main():
     @dp.callback_query(F.data.startswith('donate:currency:'))
     async def donation_currency(c:CallbackQuery):
         kind=c.data.rsplit(':',1)[1]
-        labels={'kosh':'KOSH COINS','gems':'алмазов','coins':'монет'}
-        label=labels.get(kind,'валюты')
+        labels={'kosh':'KOSH COINS','gems':'Алмазы','coins':'Монеты'}
+        label=labels.get(kind)
+        if not label:
+            await c.answer('Неизвестная валюта.',show_alert=True); return
+        kb=InlineKeyboardBuilder()
+        quantities={
+            'kosh':[50,120,300,700,1500,3500,8000,20000],
+            'gems':[100,300,700,1500,4000,10000],
+            'coins':[10000,30000,60000,100000,200000,500000]
+        }
+        for amount in quantities[kind]:
+            kb.button(text=f'{amount:,}'.replace(',',' '),callback_data=f'donate:sbp:order:{kind}:{amount}')
+        kb.button(text='⬅️ Назад',callback_data='donate:replenish')
+        kb.adjust(2)
         await c.message.answer(
-            f'💠 <b>{label.upper()}</b>\\nПрямая покупка за Telegram Stars отключена. KOSH COINS можно получить от администрации или из игровых наград.',
-            reply_markup=donation_replenish_keyboard(),parse_mode='HTML')
+            f'🏦 <b>ЗАКАЗ НА ПОПОЛНЕНИЕ ЧЕРЕЗ СБП</b>\\nВыберите желаемое количество: <b>{label}</b>.\\nПосле оформления главному администратору придёт заявка. Он свяжется с вами, подтвердит стоимость и отправит реквизиты для оплаты.',
+            reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
+
+    @dp.callback_query(F.data.startswith('donate:sbp:order:'))
+    async def create_sbp_donation_order(c:CallbackQuery):
+        parts=c.data.split(':')
+        if len(parts)!=5:
+            await c.answer('Некорректный заказ.',show_alert=True); return
+        _,_,_,kind,raw_amount=parts
+        labels={'kosh':'KOSH COINS','gems':'Алмазы','coins':'Монеты'}
+        if kind not in labels or not raw_amount.isdigit():
+            await c.answer('Некорректный заказ.',show_alert=True); return
+        amount=int(raw_amount)
+        allowed={'kosh':{50,120,300,700,1500,3500,8000,20000},
+                 'gems':{100,300,700,1500,4000,10000},
+                 'coins':{10000,30000,60000,100000,200000,500000}}
+        if amount not in allowed[kind]:
+            await c.answer('Такого количества нет в каталоге.',show_alert=True); return
+        user_label=html.escape(c.from_user.full_name or 'Без имени')
+        username=(f'@{c.from_user.username}' if c.from_user.username else 'не указан')
+        async with Session() as s:
+            user=await s.get(User,c.from_user.id)
+            nickname=(user.team_name if user and user.team_name and user.team_name!='Моя команда'
+                      else (user.first_name if user and user.first_name else c.from_user.first_name or 'Не указан'))
+            nickname=html.escape(nickname)
+            body=(f'Валюта: {labels[kind]}\\nКоличество: {amount}\\nОплата: СБП\\n'
+                  f'Ник: {nickname}\\nUsername: {username}\\nTelegram ID: {c.from_user.id}')
+            order=SupportMessage(user_id=c.from_user.id,category='donation_order',body=body,anonymous=False)
+            s.add(order)
+            await s.commit()
+            await s.refresh(order)
+        admin_text=(
+            f'🧾 <b>НОВАЯ ЗАЯВКА НА ДОНАТ #{order.id}</b>\\n'
+            f'💳 Способ оплаты: <b>СБП</b>\\n'
+            f'📦 Что нужно: <b>{labels[kind]}</b>\\n'
+            f'🔢 Количество: <b>{amount:,}</b>\\n'
+            f'👤 Ник: <b>{nickname}</b>\\n'
+            f'🔗 Username: {html.escape(username)}\\n'
+            f'🆔 Telegram ID: <code>{c.from_user.id}</code>\\n'
+            f'Имя профиля Telegram: {user_label}\\n'
+            f'Связаться: <a href="tg://user?id={c.from_user.id}">открыть профиль игрока</a>'
+        ).replace(',',' ')
+        delivered=False
+        try:
+            await c.bot.send_message(1205576607,admin_text,parse_mode='HTML')
+            delivered=True
+        except Exception:
+            import logging
+            logging.getLogger('kosh.bot').exception('Failed to notify superadmin about donation order %s',order.id)
+        if delivered:
+            await c.message.answer(
+                f'✅ <b>Заявка #{order.id} создана!</b>\\nВы запросили: {amount:,} {labels[kind]}.\\nГлавный администратор получил ваши данные и свяжется с вами для согласования оплаты через СБП.'.replace(',',' '),
+                parse_mode='HTML',reply_markup=donation_replenish_keyboard())
+            await c.answer('Заявка отправлена!')
+        else:
+            await c.message.answer(
+                f'⚠️ Заявка #{order.id} сохранена, но уведомление администратору не доставлено. Напишите в поддержку и укажите номер заявки.',
+                reply_markup=donation_replenish_keyboard())
+            await c.answer('Заявка сохранена без уведомления.',show_alert=True)
 
     @dp.callback_query(F.data.startswith('donate:payment:'))
     async def donation_payment_info(c:CallbackQuery):
@@ -1009,7 +1078,7 @@ async def main():
     @dp.callback_query(F.data == 'donate:info')
     async def donation_info(c:CallbackQuery):
         await c.message.answer(
-            'ℹ️ <b>О ДОНАТЕ</b>\nМонеты и алмазы можно получать в игре и скидочных наборах. KOSH COINS — премиальная валюта для специальных предложений; покупка за Stars отключена.',
+            'ℹ️ <b>О ДОНАТЕ</b>\nПополнение оформляется заявкой через СБП. Вы выбираете валюту и количество, затем главный администратор связывается с вами для оплаты и начисления.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
         await c.answer()
 
