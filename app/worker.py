@@ -1438,7 +1438,7 @@ async def process_khl_cup_schedule(bot):
             else:
                 cup.status='completed'; cup.finished_at=current
                 notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
-        if cup and cup.status in ('closed','running','playoffs'):
+        if cup and cup.status in ('closed','running','playoffs','completed'):
             # Align this week's legacy slots with the published 09:00 / 15:00 schedule.
             # Only untouched scheduled rows are shifted; started/completed games stay intact.
             if current.weekday()<6 and cup.status in ('closed','running'):
