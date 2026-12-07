@@ -706,6 +706,44 @@ async def finish_match(match_id,bot):
             'Match #%s result notification delivery: home_delivered=%s away_delivered=%s retry_pending=%s',
             match_id, home_ok, away_ok, not (home_ok and away_ok)
         )
+        # Publish every Cup result to all entrants, not only the two opponents.
+        if m.mode in ('cup','cup_bot'):
+            async with Session() as public_session:
+                cup_match=await public_session.scalar(select(KhlCupMatch).where(
+                    KhlCupMatch.match_id==match_id
+                ))
+                if cup_match:
+                    marker_key=f'khl_cup_match_announcement:{match_id}'
+                    marker=await public_session.get(AppSetting,marker_key)
+                    if not marker:
+                        cup_entries=(await public_session.scalars(select(KhlCupEntry).where(
+                            KhlCupEntry.cup_id==cup_match.cup_id
+                        ))).all()
+                        home_label=html.escape(str(m.home_name or 'Первая команда'))
+                        away_label=html.escape(str(m.away_name or 'Вторая команда'))
+                        if m.home_score>m.away_score:
+                            winner_label=home_label
+                        elif m.away_score>m.home_score:
+                            winner_label=away_label
+                        else:
+                            winner_label='Ничья'
+                        extra=' · буллиты' if m.shootout else (' · овертайм' if m.overtime else '')
+                        public_text=(
+                            '🏁 <b>РЕЗУЛЬТАТ МАТЧА КУБКА КХЛ</b>\\n'
+                            f'🔴 {home_label} <b>{m.home_score}:{m.away_score}</b> 🔵 {away_label}{extra}\\n'
+                            f'🏆 Победитель: <b>{winner_label}</b>'
+                        )
+                        delivery_ok=True
+                        for entry in cup_entries:
+                            if entry.user_id in (m.home_user_id,m.away_user_id):
+                                continue
+                            if not await send(bot,entry.user_id,public_text,parse_mode='HTML'):
+                                delivery_ok=False
+                        if delivery_ok:
+                            public_session.add(AppSetting(setting_key=marker_key,setting_value='sent'))
+                            await public_session.commit()
+                        logger.info('KHL Cup public result #%s delivered=%s entrants=%s',
+                                    match_id,delivery_ok,len(cup_entries))
         # Quest completion notifications are deliberately sent only after match results.
         for item in locals().get('quest_notifications',[]):
             try:
@@ -1429,10 +1467,24 @@ async def process_khl_cup_schedule(bot):
                         notifications.append((entry.user_id,'\n'.join(lines)))
                     cup.schedule_notified_days=notified+[today]
             if current.weekday()<6 or cup.status=='playoffs':
-                due=(await s.scalars(select(KhlCupMatch).where(
+                # Fetch every still-scheduled game and compare normalized Moscow timestamps.
+                # This also recovers slots missed while the worker was restarting/offline.
+                scheduled_rows=(await s.scalars(select(KhlCupMatch).where(
                     KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage.in_(['league','playoff']),
-                    KhlCupMatch.status=='scheduled',KhlCupMatch.scheduled_at<=current
-                ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.match_index))).all()
+                    KhlCupMatch.status=='scheduled',KhlCupMatch.scheduled_at.is_not(None)
+                ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.match_index).with_for_update())).all()
+                due=[]
+                for candidate in scheduled_rows:
+                    slot_time=candidate.scheduled_at
+                    if slot_time.tzinfo is None:
+                        slot_time=slot_time.replace(tzinfo=MOSCOW)
+                    else:
+                        slot_time=slot_time.astimezone(MOSCOW)
+                    if slot_time<=current:
+                        due.append(candidate)
+                if due:
+                    logger.info('KHL Cup catch-up: cup=%s overdue_scheduled_matches=%s current=%s',
+                                cup.id,len(due),current.isoformat())
                 for row in due:
                     home=await s.get(User,row.home_user_id)
                     away=await s.get(User,row.away_user_id) if row.away_user_id else None
