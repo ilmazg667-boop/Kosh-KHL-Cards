@@ -377,6 +377,17 @@ class ClanInvite(Base):
     status: Mapped[str] = mapped_column(String(20), default='pending')
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+class TelegramStarPayment(Base):
+    __tablename__ = 'telegram_star_payments'
+    telegram_payment_charge_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    payload: Mapped[str] = mapped_column(String(128))
+    currency: Mapped[str] = mapped_column(String(3), default='XTR')
+    total_amount: Mapped[int] = mapped_column(Integer)
+    kosh_coins_awarded: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class EconomyLedger(Base):
     __tablename__ = 'economy_ledger'
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
