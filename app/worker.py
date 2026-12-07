@@ -1349,6 +1349,19 @@ async def process_khl_cup_schedule(bot):
     current=now().astimezone(MOSCOW)
     clock=(current.hour,current.minute)
     notifications=[]
+
+    async def cup_player_nick(session, user_id):
+        if not user_id:
+            return 'Команда бота'
+        player=await session.get(User,user_id)
+        if not player:
+            return f'Игрок {user_id}'
+        if player.username:
+            return '@'+player.username.lstrip('@')
+        full_name=' '.join(x for x in (player.first_name,player.last_name) if x).strip()
+        if full_name:
+            return full_name
+        return player.team_name if player.team_name and player.team_name!='Моя команда' else f'Игрок {user_id}'
     async with Session() as s:
         if current.weekday()==6 and clock>=(19,0):
             next_monday=current.date()+timedelta(days=1)
@@ -1409,10 +1422,9 @@ async def process_khl_cup_schedule(bot):
                             if row.stage=='playoff' and row.match_id is None and row.status=='completed':
                                 lines.append('10:00 — Свободный проход в следующий раунд')
                                 continue
-                            opponent_id=row.away_user_id if row.home_user_id==entry.user_id else row.home_user_id
-                            opponent=await s.get(User,opponent_id) if opponent_id else None
-                            opponent_name=(opponent.team_name or opponent.first_name) if opponent else 'Команда бота'
-                            lines.append(f'{row.scheduled_at.strftime("%H:%M")} — {html.escape(opponent_name)}')
+                            home_name=await cup_player_nick(s,row.home_user_id)
+                            away_name=await cup_player_nick(s,row.away_user_id)
+                            lines.append(f'{row.scheduled_at.strftime("%H:%M")} — <b>{html.escape(home_name)}</b> vs <b>{html.escape(away_name)}</b>')
                         if len(lines)==1: lines.append('Сегодня матчей по расписанию нет.')
                         notifications.append((entry.user_id,'\n'.join(lines)))
                     cup.schedule_notified_days=notified+[today]
@@ -1431,6 +1443,12 @@ async def process_khl_cup_schedule(bot):
                         home_power=70,away_power=70,league='КХЛ')
                     s.add(match); await s.flush()
                     row.match_id=match.id; row.status='queued'
+                    home_nick=await cup_player_nick(s,row.home_user_id)
+                    away_nick=await cup_player_nick(s,row.away_user_id)
+                    kickoff=(f'🏒 <b>КУБОК КХЛ — НАЧАЛО МАТЧА!</b>\n'
+                             f'🔴 {html.escape(home_nick)} vs 🔵 {html.escape(away_nick)}\n'
+                             f'⏱ Начинается прямая трансляция. Следите за ходом матча здесь!')
+                    notifications.extend((uid,kickoff) for uid in (row.home_user_id,row.away_user_id) if uid)
         await s.commit()
     for uid,message in notifications:
         if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
