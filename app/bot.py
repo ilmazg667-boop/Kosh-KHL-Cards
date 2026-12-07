@@ -831,132 +831,19 @@ async def main():
             reply_markup=donation_replenish_keyboard(),parse_mode='HTML')
         await c.answer()
 
-    KOSH_STAR_PACKS = {
-        'p50': {'title':'Маленькая горсть','coins':50,'stars':25},
-        'p120': {'title':'Небольшой запас','coins':120,'stars':50},
-        'p300': {'title':'Серебряный запас','coins':300,'stars':100},
-        'p700': {'title':'Золотой запас','coins':700,'stars':200},
-        'p1500': {'title':'Большая покупка','coins':1500,'stars':400},
-        'p3500': {'title':'Сокровищница','coins':3500,'stars':900},
-        'p8000': {'title':'Гигант','coins':8000,'stars':1800},
-        'p20000': {'title':'Легенда','coins':20000,'stars':4000},
-    }
-
     @dp.callback_query(F.data.startswith('donate:currency:'))
     async def donation_currency(c:CallbackQuery):
         kind=c.data.rsplit(':',1)[1]
-        if kind!='kosh':
-            label='Алмазы' if kind=='gems' else 'Монеты'
-            await c.message.answer(
-                f'💡 {label} не продаются отдельно за Stars. Их можно получать в игре и в специальных наборах за KOSH COINS.',
-                reply_markup=donation_replenish_keyboard())
-            await c.answer()
-            return
-        kb=InlineKeyboardBuilder()
-        for key,item in KOSH_STAR_PACKS.items():
-            kb.button(text=f"⭐ {item['coins']:,} KOSH COINS — {item['stars']} Stars".replace(',',' '),
-                      callback_data=f'donate:stars:buy:{key}')
-        kb.button(text='⬅️ К валютам',callback_data='donate:replenish')
-        kb.adjust(1)
-        async with Session() as s:
-            user=await s.get(User,c.from_user.id)
-            balance=int(user.kosh_coins or 0) if user else 0
+        labels={'kosh':'KOSH COINS','gems':'алмазов','coins':'монет'}
+        label=labels.get(kind,'валюты')
         await c.message.answer(
-            f'💠 <b>ПОПОЛНЕНИЕ KOSH COINS</b>\nВаш баланс: <b>{balance} KOSH COINS</b>\nВыберите пакет. Оплата проходит внутри Telegram в Stars; KOSH COINS начисляются после подтверждения платежа.',
-            reply_markup=kb.as_markup(),parse_mode='HTML')
+            f'💠 <b>{label.upper()}</b>\\nПрямая покупка за Telegram Stars отключена. KOSH COINS можно получить от администрации или из игровых наград.',
+            reply_markup=donation_replenish_keyboard(),parse_mode='HTML')
         await c.answer()
-
-    @dp.callback_query(F.data.startswith('donate:stars:buy:'))
-    async def create_kosh_stars_invoice(c:CallbackQuery):
-        key=c.data.rsplit(':',1)[1]
-        item=KOSH_STAR_PACKS.get(key)
-        if not item:
-            await c.answer('Пакет не найден.',show_alert=True); return
-        async with Session() as s:
-            user=await s.get(User,c.from_user.id)
-            if not user or user.is_banned:
-                await c.answer('Профиль недоступен для покупки.',show_alert=True); return
-        payload=f"kosh:{c.from_user.id}:{key}:{secrets.token_urlsafe(8)}"
-        await c.message.answer_invoice(
-            title=f"{item['coins']:,} KOSH COINS".replace(',',' '),
-            description=f"Пополнение премиального баланса KOSH COINS: {item['coins']:,} монет.".replace(',',' '),
-            payload=payload,
-            provider_token='',
-            currency='XTR',
-            prices=[LabeledPrice(label=f"{item['coins']} KOSH COINS",amount=item['stars'])],
-            start_parameter=f"kosh-{key}")
-        await c.answer()
-
-    @dp.pre_checkout_query()
-    async def validate_kosh_stars_checkout(query):
-        parts=str(query.invoice_payload or '').split(':')
-        valid=False
-        if len(parts)==4 and parts[0]=='kosh' and parts[1].isdigit():
-            item=KOSH_STAR_PACKS.get(parts[2])
-            valid=bool(item and int(parts[1])==query.from_user.id and
-                       query.currency=='XTR' and query.total_amount==item['stars'])
-        if not valid:
-            await query.answer(ok=False,error_message='Платёж не прошёл проверку. Откройте магазин и создайте новый счёт.')
-            return
-        async with Session() as s:
-            user=await s.get(User,query.from_user.id)
-            if not user or user.is_banned:
-                await query.answer(ok=False,error_message='Профиль недоступен для оплаты.')
-                return
-        await query.answer(ok=True)
-
-    @dp.message(F.successful_payment)
-    async def process_kosh_stars_payment(m:Message):
-        payment=m.successful_payment
-        parts=str(payment.invoice_payload or '').split(':')
-        if len(parts)!=4 or parts[0]!='kosh' or not parts[1].isdigit():
-            await m.answer('⚠️ Платёж получен, но данные заказа не распознаны. Обратитесь к администратору и не оплачивайте повторно.')
-            return
-        user_id=int(parts[1])
-        key=parts[2]
-        item=KOSH_STAR_PACKS.get(key)
-        if (not item or user_id!=m.from_user.id or payment.currency!='XTR'
-                or payment.total_amount!=item['stars'] or not payment.telegram_payment_charge_id):
-            await m.answer('⚠️ Платёж получен, но проверка заказа не пройдена. Обратитесь к администратору; повторно оплачивать не нужно.')
-            return
-        charge_id=payment.telegram_payment_charge_id
-        reference_id=int(hashlib.sha256(charge_id.encode()).hexdigest()[:7],16)
-        duplicate=False
-        async with Session() as s:
-            existing=await s.get(TelegramStarPayment,charge_id)
-            if existing:
-                duplicate=True
-                balance=None
-            else:
-                user=await s.scalar(select(User).where(User.id==user_id).with_for_update())
-                if not user:
-                    raise RuntimeError(f'Successful Telegram Stars payment has no user: {user_id}')
-                # Recheck after taking the player lock: simultaneous duplicate updates
-                # for the same Telegram charge must never credit the balance twice.
-                existing=await s.get(TelegramStarPayment,charge_id)
-                if existing:
-                    duplicate=True
-                    balance=None
-                else:
-                    s.add(TelegramStarPayment(
-                        telegram_payment_charge_id=charge_id,user_id=user_id,
-                        payload=payment.invoice_payload,currency=payment.currency,
-                        total_amount=payment.total_amount,kosh_coins_awarded=item['coins']))
-                    user.kosh_coins+=item['coins']
-                    s.add(EconomyLedger(user_id=user_id,currency='kosh_coins',amount=item['coins'],
-                                        reason='telegram_stars_purchase',reference_id=reference_id))
-                    await s.commit()
-                    balance=user.kosh_coins
-        if duplicate:
-            await m.answer('✅ Этот платёж уже был обработан ранее. Повторного начисления не было.')
-            return
-        await m.answer(
-            f"⭐ Оплата прошла успешно!\n💠 Начислено: <b>{item['coins']:,} KOSH COINS</b>\nВаш баланс: <b>{balance:,} KOSH COINS</b>".replace(',',' '),
-            parse_mode='HTML')
 
     @dp.callback_query(F.data.startswith('donate:payment:'))
     async def donation_payment_info(c:CallbackQuery):
-        await c.answer('Выберите пакет KOSH COINS — оплата Stars откроется отдельным счётом.',show_alert=True)
+        await c.answer('Покупка за Stars отключена.',show_alert=True)
 
     # Персональный магазин скидок: два периода в сутки, три предложения на период.
     # Список и уже показанные за день предложения хранятся отдельно для каждого игрока.
@@ -1122,7 +1009,7 @@ async def main():
     @dp.callback_query(F.data == 'donate:info')
     async def donation_info(c:CallbackQuery):
         await c.message.answer(
-            'ℹ️ <b>О ДОНАТЕ</b>\nМонеты и алмазы можно получать в игре и скидочных наборах. KOSH COINS — премиальная валюта, которую можно пополнить через Telegram Stars. Скидочные наборы покупаются за KOSH COINS.',
+            'ℹ️ <b>О ДОНАТЕ</b>\nМонеты и алмазы можно получать в игре и скидочных наборах. KOSH COINS — премиальная валюта для специальных предложений; покупка за Stars отключена.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
         await c.answer()
 
