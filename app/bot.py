@@ -981,11 +981,15 @@ async def main():
                 promo.uses_count+=1
                 if promo.max_uses and promo.uses_count>=promo.max_uses:
                     promo.active=False; promo.closed_at=now()
-                promo_info={'coins':promo.reward_coins,'gems':promo.reward_gems,'xp':promo.reward_xp,
-                    'premium':promo.reward_premium,'cards':len(promo.reward_card_ids or [])}
+                bonus_amount=(amount*promo.topup_bonus_percent)//100
+                promo_info={'coins':promo.reward_coins,'gems':promo.reward_gems,'kosh':promo.reward_kosh_coins,'xp':promo.reward_xp,
+                    'premium':promo.reward_premium,'cards':len(promo.reward_card_ids or []),
+                    'percent':promo.topup_bonus_percent,'topup_bonus':bonus_amount,'kind':kind}
                 s.add(PromoRedemption(promo_code=promo_code,user_id=c.from_user.id,coins_awarded=promo.reward_coins,
-                    gems_awarded=promo.reward_gems,xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium))
-            bonus=(f'\nПромокод: {promo_code}\nБонус к выдаче после оплаты: {promo.reward_coins} игровых монет, {promo.reward_gems} алмазов, {promo.reward_xp} XP, Premium: {"да" if promo.reward_premium else "нет"}, карточек: {len(promo.reward_card_ids or [])}' if promo else '')
+                    gems_awarded=promo.reward_gems,kosh_coins_awarded=promo.reward_kosh_coins,xp_awarded=promo.reward_xp,
+                    premium_awarded=promo.reward_premium,topup_bonus_percent=promo.topup_bonus_percent,
+                    topup_bonus_amount=bonus_amount,topup_bonus_currency=kind))
+            bonus=(f'\nПромокод: {promo_code}\nБонус к выдаче после оплаты: {promo.reward_kosh_coins} KOSH COINS, {promo.reward_coins} игровых монет, {promo.reward_gems} алмазов, {promo.reward_xp} XP, +{promo.topup_bonus_percent}% ({(amount*promo.topup_bonus_percent)//100} {DONATION_LABELS[kind]}), Premium: {"да" if promo.reward_premium else "нет"}, карточек: {len(promo.reward_card_ids or [])}' if promo else '')
             body=(f'Валюта: {DONATION_LABELS[kind]}\nКоличество: {amount}\nСумма: {format_rubles(price)}\nОплата: СБП{bonus}\n'
                   f'Ник: {nickname}\nUsername: {username}\nTelegram ID: {c.from_user.id}')
             order=SupportMessage(user_id=c.from_user.id,category='donation_order',body=body,anonymous=False)
@@ -1002,7 +1006,7 @@ async def main():
             f'🔗 Username: {html.escape(username)}\n'
             f'🆔 Telegram ID: <code>{c.from_user.id}</code>\n'
             f'Имя профиля Telegram: {user_label}\n'
-            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонус после оплаты: {promo_info["coins"]} 🪙 · {promo_info["gems"]} 💎 · {promo_info["xp"]} XP · карточек: {promo_info["cards"]}\n' if promo_info else '')+
+            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонусы после оплаты: {promo_info["kosh"]} KOSH COINS · {promo_info["coins"]} 🪙 · {promo_info["gems"]} 💎 · {promo_info["xp"]} XP · карточек: {promo_info["cards"]}\n📈 Бонус к пополнению: +{promo_info["percent"]}% = {promo_info["topup_bonus"]} {DONATION_LABELS[kind]}\n' if promo_info else '')+
             f'Связаться: <a href="tg://user?id={c.from_user.id}">открыть профиль игрока</a>'
         )
         delivered=False
@@ -5631,10 +5635,10 @@ async def main():
             kb.button(text='➕ Создать промокод',callback_data='adm:promo_create')
             kb.button(text='📈 Статистика промокодов',callback_data='adm:promo_stats')
             kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
-            await c.message.answer('🎟 УПРАВЛЕНИЕ ПРОМОКОДАМИ\nСоздавайте коды с наградой в монетах и/или алмазах. Лимит 0 означает без ограничений.',reply_markup=kb.as_markup())
+            await c.message.answer('🎟 УПРАВЛЕНИЕ ПРОМОКОДАМИ\nСоздавайте коды с KOSH COINS, монетами, алмазами, XP, Premium, карточками и процентным бонусом к пополнению. Лимит 0 — без ограничений.',reply_markup=kb.as_markup())
         elif action[1]=='promo_create':
             admin_steps[c.from_user.id]={'kind':'promo','step':'code','data':{}}
-            await c.message.answer('🎟 Шаг 1 из 4. Введите промокод латинскими буквами или цифрами (до 40 символов).')
+            await c.message.answer('🎟 Шаг 1 из 9. Введите промокод латинскими буквами, цифрами или _ (до 40 символов).')
         elif action[1]=='promo_stats':
             page=max(0,int(action[2])) if len(action)>2 else 0
             page_size=8
@@ -5687,7 +5691,7 @@ async def main():
                 f'Открыт: {opened}\nЗакрыт: {closed}\n'
                 f'Активаций: <b>{activations}/{limit}</b>\nУникальных игроков: {unique_users}\n'
                 f'Последняя активация: {latest_text}\n'
-                f'Награда: {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}',
+                f'Награда: {p.reward_kosh_coins} KOSH COINS · {p.reward_coins} 🪙 · {p.reward_gems} 💎 · {p.reward_xp} XP · Premium: {"да" if p.reward_premium else "нет"} · карточек: {len(p.reward_card_ids or [])}\nБонус к пополнению: +{p.topup_bonus_percent}%',
                 reply_markup=kb.as_markup(),parse_mode='HTML')
         elif action[1]=='promo_history_delete_confirm':
             code=action[2].upper()
@@ -6566,27 +6570,37 @@ async def main():
                     async with Session() as s:
                         if await s.get(PromoCode,code): await m.answer('Такой промокод уже существует. Придумайте другой.'); return
                     data['code']=code; state['step']='coins'
-                    await m.answer('Шаг 2 из 7. Сколько монет выдавать? 0 — без монет.')
+                    await m.answer('Шаг 2 из 9. Сколько игровых монет выдавать? 0 — без монет.')
                 elif step=='coins':
                     value=int(m.text.strip())
                     if value<0: raise ValueError()
                     data['coins']=value; state['step']='gems'
-                    await m.answer('Шаг 3 из 7. Сколько алмазов выдавать? 0 — без алмазов.')
+                    await m.answer('Шаг 3 из 9. Сколько алмазов выдавать? 0 — без алмазов.')
                 elif step=='gems':
                     value=int(m.text.strip())
                     if value<0: raise ValueError()
-                    data['gems']=value; state['step']='xp'
-                    await m.answer('Шаг 4 из 7. Сколько XP Battle Pass начислить? 0 — без XP.')
+                    data['gems']=value; state['step']='kosh'
+                    await m.answer('Шаг 4 из 9. Сколько KOSH COINS выдавать? 0 — без KOSH COINS.')
+                elif step=='kosh':
+                    value=int(m.text.strip())
+                    if value<0: raise ValueError()
+                    data['kosh_coins']=value; state['step']='xp'
+                    await m.answer('Шаг 5 из 9. Сколько XP Battle Pass начислить? 0 — без XP.')
                 elif step=='xp':
                     value=int(m.text.strip())
                     if value<0 or value>100000: raise ValueError()
                     data['xp']=value; state['step']='premium'
-                    await m.answer('Шаг 5 из 7. Подарить Premium Battle Pass? Ответьте да или нет.')
+                    await m.answer('Шаг 6 из 9. Подарить Premium Battle Pass? Ответьте да или нет.')
                 elif step=='premium':
                     value=m.text.strip().lower()
                     if value not in ('да','нет','yes','no'): await m.answer('Ответьте «да» или «нет».'); return
-                    data['premium']=value in ('да','yes'); state['step']='cards_count'
-                    await m.answer('Шаг 6 из 7. Сколько разных карточек игроков будет выдаваться за промокод? Укажите число от 0 до 20.')
+                    data['premium']=value in ('да','yes'); state['step']='topup_bonus'
+                    await m.answer('Шаг 7 из 9. Какой процент бонуса давать при пополнении? Введите целое число от 0 до 10000. 0 — без процентного бонуса.')
+                elif step=='topup_bonus':
+                    value=int(m.text.strip())
+                    if value<0 or value>10000: raise ValueError()
+                    data['topup_bonus_percent']=value; state['step']='cards_count'
+                    await m.answer('Шаг 8 из 9. Сколько разных карточек игроков будет выдаваться за промокод? Укажите число от 0 до 20.')
                 elif step=='cards_count':
                     count=int(m.text.strip())
                     if count<0 or count>20: raise ValueError()
@@ -6596,19 +6610,20 @@ async def main():
                         kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                         await m.answer(f'Выберите карточку 1 из {count}:',reply_markup=kb.as_markup())
                     else:
-                        state['step']='limit'; await m.answer('Шаг 7 из 7. Укажите максимальное число активаций. 0 — без ограничений.')
+                        state['step']='limit'; await m.answer('Шаг 9 из 9. Укажите максимальное число активаций. 0 — без ограничений.')
                 elif step=='limit':
                     limit=int(m.text.strip())
                     if limit<0: raise ValueError()
-                    if not any((data.get('coins',0),data.get('gems',0),data.get('xp',0),data.get('premium',False),data.get('card_ids',[]))):
-                        await m.answer('Укажите хотя бы одну награду: монеты, алмазы, XP, Premium или карточки.'); return
+                    if not any((data.get('coins',0),data.get('gems',0),data.get('kosh_coins',0),data.get('xp',0),data.get('premium',False),data.get('card_ids',[]),data.get('topup_bonus_percent',0))):
+                        await m.answer('Укажите хотя бы одну награду или процентный бонус к пополнению.'); return
                     async with Session() as s:
                         s.add(PromoCode(code=data['code'],reward_coins=data['coins'],reward_gems=data['gems'],
-                            reward_xp=data['xp'],reward_premium=data['premium'],reward_card_ids=data.get('card_ids',[]),max_uses=limit,uses_count=0,active=True))
+                            reward_kosh_coins=data['kosh_coins'],reward_xp=data['xp'],topup_bonus_percent=data['topup_bonus_percent'],
+                            reward_premium=data['premium'],reward_card_ids=data.get('card_ids',[]),max_uses=limit,uses_count=0,active=True))
                         await audit(s,m.from_user.id,'promo_create',0,f'{data["code"]}:{data["coins"]}:{data["gems"]}:{data["xp"]}:{data["premium"]}:{limit}')
                         await s.commit()
                     admin_steps.pop(m.from_user.id,None)
-                    await m.answer(f'✅ Промокод {data["code"]} создан!\nНаграда: {data["coins"]} 🪙 · {data["gems"]} 💎 · {data["xp"]} XP · Premium: {"да" if data["premium"] else "нет"}\nЛимит: {limit if limit else "без ограничений"}',reply_markup=admin_keyboard())
+                    await m.answer(f'✅ Промокод {data["code"]} создан!\nНаграда: {data["kosh_coins"]} KOSH COINS · {data["coins"]} 🪙 · {data["gems"]} 💎 · {data["xp"]} XP · Premium: {"да" if data["premium"] else "нет"}\nБонус к пополнению: +{data["topup_bonus_percent"]}%\nЛимит: {limit if limit else "без ограничений"}',reply_markup=admin_keyboard())
                 return
             if kind in ('setallcoins','setallgems') and step=='amount':
                 amount=int(m.text.strip())
@@ -6838,7 +6853,7 @@ async def main():
             used=await s.scalar(select(PromoRedemption.id).where(PromoRedemption.promo_code==code,PromoRedemption.user_id==u.id))
             if used:
                 await m.answer('Вы уже активировали этот промокод.'); return
-            u.coins+=promo.reward_coins; u.gems+=promo.reward_gems; promo.uses_count+=1
+            u.coins+=promo.reward_coins; u.gems+=promo.reward_gems; u.kosh_coins+=promo.reward_kosh_coins; promo.uses_count+=1
             if promo.max_uses and promo.uses_count>=promo.max_uses:
                 promo.active=False
                 promo.closed_at=now()
@@ -6855,7 +6870,7 @@ async def main():
                 ensure_bp_xp_curve(bp)
                 bp.xp=min(BP_MAX_XP,bp.xp+promo.reward_xp)
                 if promo.reward_premium: bp.premium=True
-            s.add(PromoRedemption(promo_code=code,user_id=u.id,coins_awarded=promo.reward_coins,gems_awarded=promo.reward_gems,
+            s.add(PromoRedemption(promo_code=code,user_id=u.id,coins_awarded=promo.reward_coins,gems_awarded=promo.reward_gems,kosh_coins_awarded=promo.reward_kosh_coins,
                 xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium))
             await s.commit()
         await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
