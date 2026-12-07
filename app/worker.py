@@ -1420,7 +1420,7 @@ async def process_khl_cup_schedule(bot):
                 else:
                     cup.playoff_size=8 if len(entries)<=16 else 16
                     await _build_khl_cup_league_schedule(s,cup,[e.user_id for e in entries])
-                    notifications.extend((e.user_id,'🔒 Регистрация закрыта. Первый матч сезона — в понедельник в 12:00 МСК.') for e in entries)
+                    notifications.extend((e.user_id,'🔒 Регистрация закрыта. Первый матч сезона — в понедельник в 09:00 МСК.') for e in entries)
         # Find this week's Cup, keyed by Monday.
         iso=current.date().isocalendar()
         week_key=f'{iso.year}-W{iso.week:02d}'
@@ -1438,7 +1438,7 @@ async def process_khl_cup_schedule(bot):
             else:
                 cup.status='completed'; cup.finished_at=current
                 notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
-        if cup and cup.status in ('closed','running','playoffs','completed'):
+        if cup and cup.status in ('registration','closed','running','playoffs','completed'):
             # Align this week's legacy slots with the published 09:00 / 15:00 schedule.
             # Only untouched scheduled rows are shifted; started/completed games stay intact.
             if current.weekday()<6 and cup.status in ('closed','running'):
@@ -1452,8 +1452,9 @@ async def process_khl_cup_schedule(bot):
                         legacy.scheduled_at=slot_time.replace(hour=9)
                     elif slot_time.hour==18:
                         legacy.scheduled_at=slot_time.replace(hour=15)
-            if current.weekday()<6 and cup.status=='closed':
-                cup.status='running'; cup.started_at=current
+            if current.weekday()<6 and cup.status in ('registration','closed'):
+                cup.status='running'
+                if not cup.started_at: cup.started_at=current
             if (current.weekday()<6 or current.weekday()==6 and cup.status=='playoffs') and clock>=(8,0):
                 today=current.date().isoformat()
                 notified=list(cup.schedule_notified_days or [])
@@ -1482,7 +1483,7 @@ async def process_khl_cup_schedule(bot):
                 # This also recovers slots missed while the worker was restarting/offline.
                 scheduled_rows=(await s.scalars(select(KhlCupMatch).where(
                     KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage.in_(['league','playoff']),
-                    KhlCupMatch.status=='scheduled',KhlCupMatch.scheduled_at.is_not(None)
+                    KhlCupMatch.status.in_(['scheduled','queued']),KhlCupMatch.scheduled_at.is_not(None)
                 ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.match_index).with_for_update())).all()
                 due=[]
                 for candidate in scheduled_rows:
@@ -1491,11 +1492,11 @@ async def process_khl_cup_schedule(bot):
                         slot_time=slot_time.replace(tzinfo=MOSCOW)
                     else:
                         slot_time=slot_time.astimezone(MOSCOW)
-                    if slot_time<=current:
+                    if slot_time<=current and (candidate.status=='scheduled' or not candidate.match_id):
                         due.append(candidate)
                 if due:
-                    logger.info('KHL Cup catch-up: cup=%s overdue_scheduled_matches=%s current=%s',
-                                cup.id,len(due),current.isoformat())
+                    logger.info('KHL Cup catch-up: cup=%s overdue_matches_to_queue=%s status=%s current=%s',
+                                cup.id,len(due),cup.status,current.isoformat())
                 for row in due:
                     home=await s.get(User,row.home_user_id)
                     away=await s.get(User,row.away_user_id) if row.away_user_id else None
