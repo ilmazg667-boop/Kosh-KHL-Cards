@@ -6075,7 +6075,7 @@ async def main():
                     kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
                     await c.message.answer(f'Выбрана карточка {player_name} · {ovr} OVR. Теперь выберите карточку {len(state["data"]["card_ids"])+1} из {state["data"]["cards_count"]}:',reply_markup=kb.as_markup())
                 else:
-                    state['step']='limit'; await c.message.answer('Все карточки выбраны. Шаг 7 из 7. Укажите максимальное число активаций. 0 — без ограничений.')
+                    state['step']='limit'; await c.message.answer('Все карточки выбраны. Шаг 9 из 9. Укажите максимальное число активаций. 0 — без ограничений.')
             else:
                 admin_steps.pop(c.from_user.id,None)
                 try:
