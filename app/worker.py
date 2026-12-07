@@ -1474,7 +1474,7 @@ async def process_khl_cup_schedule(bot):
                 cup.status='running'
                 if not cup.started_at: cup.started_at=current
             # One-time full-week schedule update: notify every entrant with the new Moscow start times.
-            schedule_update_key=f'khl_cup_schedule_1210_1710_v2:{cup.id}'
+            schedule_update_key=f'khl_cup_schedule_personal_v3:{cup.id}'
             schedule_update_marker=await s.get(AppSetting,schedule_update_key)
             if not schedule_update_marker:
                 all_slots=(await s.scalars(select(KhlCupMatch).where(
