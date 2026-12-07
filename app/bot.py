@@ -884,6 +884,7 @@ async def main():
             await m.answer(f'Количество должно быть от 1 до {DONATION_LIMITS[kind]:,}.'.replace(',',' '))
             return
         price=donation_price_kopecks(kind,amount)
+        amount_display=f'{amount:,}'.replace(',',' ')
         donation_amount_steps.pop(m.from_user.id,None)
         donation_pending_orders[m.from_user.id]={'kind':kind,'amount':amount,'price_kopecks':price}
         kb=InlineKeyboardBuilder()
@@ -894,9 +895,9 @@ async def main():
         await m.answer(
             f'🧾 <b>ПРОВЕРЬТЕ ЗАКАЗ</b>\n'
             f'Валюта: <b>{DONATION_LABELS[kind]}</b>\n'
-            f'Количество: <b>{amount:,}</b>\n'
+            f'Количество: <b>{amount_display}</b>\n'
             f'К оплате через СБП: <b>{format_rubles(price)}</b>\n\n'
-            f'Подтвердить отправку заявки главному администратору?'.replace(',',' '),
+            f'Подтвердить отправку заявки главному администратору?',
             reply_markup=kb.as_markup(),parse_mode='HTML')
 
     @dp.callback_query(F.data=='donate:sbp:confirm')
@@ -905,6 +906,7 @@ async def main():
         if not pending:
             await c.answer('Заказ не найден. Начните оформление заново.',show_alert=True); return
         kind=pending['kind']; amount=pending['amount']; price=pending['price_kopecks']
+        amount_display=f'{amount:,}'.replace(',',' ')
         user_label=html.escape(c.from_user.full_name or 'Без имени')
         username=(f'@{c.from_user.username}' if c.from_user.username else 'не указан')
         async with Session() as s:
@@ -922,14 +924,14 @@ async def main():
             f'🧾 <b>НОВАЯ ЗАЯВКА НА ДОНАТ #{order.id}</b>\n'
             f'💳 Способ оплаты: <b>СБП</b>\n'
             f'📦 Что нужно: <b>{DONATION_LABELS[kind]}</b>\n'
-            f'🔢 Количество: <b>{amount:,}</b>\n'
+            f'🔢 Количество: <b>{amount_display}</b>\n'
             f'💰 Сумма к оплате: <b>{format_rubles(price)}</b>\n'
             f'👤 Ник: <b>{nickname}</b>\n'
             f'🔗 Username: {html.escape(username)}\n'
             f'🆔 Telegram ID: <code>{c.from_user.id}</code>\n'
             f'Имя профиля Telegram: {user_label}\n'
             f'Связаться: <a href="tg://user?id={c.from_user.id}">открыть профиль игрока</a>'
-        ).replace(',',' ')
+        )
         delivered=False
         try:
             await c.bot.send_message(1205576607,admin_text,parse_mode='HTML')
@@ -941,9 +943,9 @@ async def main():
         if delivered:
             await c.message.answer(
                 f'✅ <b>Заявка #{order.id} отправлена!</b>\n'
-                f'Вы заказали: {amount:,} {DONATION_LABELS[kind]}.\n'
+                f'Вы заказали: {amount_display} {DONATION_LABELS[kind]}.\n'
                 f'Сумма к оплате: <b>{format_rubles(price)}</b>.\n'
-                f'Главный администратор получил заявку и свяжется с вами для оплаты через СБП.'.replace(',',' '),
+                f'Главный администратор получил заявку и свяжется с вами для оплаты через СБП.',
                 parse_mode='HTML',reply_markup=donation_replenish_keyboard())
             await c.answer('Заявка отправлена!')
         else:
