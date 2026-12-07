@@ -966,6 +966,7 @@ async def main():
         amount_display=f'{amount:,}'.replace(',',' ')
         user_label=html.escape(c.from_user.full_name or 'Без имени')
         username=(f'@{c.from_user.username}' if c.from_user.username else 'не указан')
+        promo_info=None
         async with Session() as s:
             user=await s.get(User,c.from_user.id)
             nickname=(user.team_name if user and user.team_name and user.team_name!='Моя команда'
@@ -980,6 +981,8 @@ async def main():
                 promo.uses_count+=1
                 if promo.max_uses and promo.uses_count>=promo.max_uses:
                     promo.active=False; promo.closed_at=now()
+                promo_info={'coins':promo.reward_coins,'gems':promo.reward_gems,'xp':promo.reward_xp,
+                    'premium':promo.reward_premium,'cards':len(promo.reward_card_ids or [])}
                 s.add(PromoRedemption(promo_code=promo_code,user_id=c.from_user.id,coins_awarded=promo.reward_coins,
                     gems_awarded=promo.reward_gems,xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium))
             bonus=(f'\nПромокод: {promo_code}\nБонус к выдаче после оплаты: {promo.reward_coins} игровых монет, {promo.reward_gems} алмазов, {promo.reward_xp} XP, Premium: {"да" if promo.reward_premium else "нет"}, карточек: {len(promo.reward_card_ids or [])}' if promo else '')
@@ -999,7 +1002,7 @@ async def main():
             f'🔗 Username: {html.escape(username)}\n'
             f'🆔 Telegram ID: <code>{c.from_user.id}</code>\n'
             f'Имя профиля Telegram: {user_label}\n'
-            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонус после оплаты: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · карточек: {len(promo.reward_card_ids or [])}\n' if promo else '')+
+            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонус после оплаты: {promo_info["coins"]} 🪙 · {promo_info["gems"]} 💎 · {promo_info["xp"]} XP · карточек: {promo_info["cards"]}\n' if promo_info else '')+
             f'Связаться: <a href="tg://user?id={c.from_user.id}">открыть профиль игрока</a>'
         )
         delivered=False
