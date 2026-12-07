@@ -2828,7 +2828,7 @@ async def main():
             lines=[
                 '🏆 <b>КУБОК КХЛ</b>',
                 'Регистрация: воскресенье, 19:00–23:00 МСК',
-                'Матчи: понедельник–суббота, 12:00 и 18:00. Плей-офф — воскресенье.',
+                'Матчи: понедельник–суббота, 12:10 и 17:10 МСК. Плей-офф — воскресенье.',
                 'Очки: победа — 2, поражение в овертайме — 1.',
                 '',
                 '<b>🎁 НАГРАДЫ:</b>',
@@ -2854,11 +2854,11 @@ async def main():
                     lines.append('\n<b>Таблица сезона:</b>')
                     for place,entry in enumerate(entries[:16],1):
                         user=await s.get(User,entry.user_id)
-                        name=(user.team_name or user.first_name) if user else f'Игрок {entry.user_id}'
+                        name=('@'+user.username.lstrip('@')) if user and user.username else (' '.join(x for x in (user.first_name,user.last_name) if x) if user else f'Игрок {entry.user_id}')
                         lines.append(f'{place}. {html.escape(name)} — {entry.points} очк. · {entry.games} матч. · {entry.wins} побед')
                 if cup.champion_id:
                     champion=await s.get(User,cup.champion_id)
-                    lines.append(f'\n🥇 Чемпион недели: <b>{html.escape((champion.first_name or champion.team_name) if champion else str(cup.champion_id))}</b>')
+                    lines.append(f'\\n🥇 Чемпион недели: <b>{html.escape(("@"+champion.username.lstrip("@")) if champion and champion.username else (" ".join(x for x in (champion.first_name,champion.last_name) if x) if champion else str(cup.champion_id)))}</b>')
             else:
                 lines.append('🔒 Регистрация закрыта.')
                 lines.append('📅 Расписание матчей будет опубликовано в 08:00 МСК.')
@@ -4471,7 +4471,7 @@ async def main():
                     if view=='registered':
                         body=['👥 <b>ЗАРЕГИСТРИРОВАННЫЕ УЧАСТНИКИ</b>']
                         for idx,e in enumerate(entries,1):
-                            u=await s.get(User,e.user_id); name=(u.first_name or u.team_name) if u else str(e.user_id)
+                            u=await s.get(User,e.user_id); name=('@'+u.username.lstrip('@')) if u and u.username else (' '.join(x for x in (u.first_name,u.last_name) if x) if u else str(e.user_id))
                             body.append(f'{idx}. {html.escape(name)} · ID <code>{e.user_id}</code>')
                     elif view in ('regular','playoff','results'):
                         stages=('league','playoff') if view=='results' else (('league',) if view=='regular' else ('playoff',))
@@ -4479,8 +4479,8 @@ async def main():
                         body=[('📅 <b>РАСПИСАНИЕ И ИТОГИ</b>' if view=='results' else '📋 <b>РЕГУЛЯРНЫЙ ЭТАП</b>' if view=='regular' else '🏆 <b>ПЛЕЙ-ОФФ</b>')]
                         for game in games:
                             home=await s.get(User,game.home_user_id); away=await s.get(User,game.away_user_id) if game.away_user_id else None
-                            hn=(home.first_name or home.team_name) if home else str(game.home_user_id)
-                            an=(away.first_name or away.team_name) if away else ('Бот' if game.is_bot_match else '—')
+                            hn=('@'+home.username.lstrip('@')) if home and home.username else (' '.join(x for x in (home.first_name,home.last_name) if x) if home else str(game.home_user_id))
+                            an=('@'+away.username.lstrip('@')) if away and away.username else (' '.join(x for x in (away.first_name,away.last_name) if x) if away else ('Бот' if game.is_bot_match else '—'))
                             match=await s.get(Match,game.match_id) if game.match_id else None
                             when=game.scheduled_at.astimezone(MOSCOW).strftime('%d.%m %H:%M') if game.scheduled_at else 'время не назначено'
                             result=f' · {match.home_score}:{match.away_score}' if match and match.status=='completed' else (' · ожидается' if game.status!='completed' else ' · завершён')
