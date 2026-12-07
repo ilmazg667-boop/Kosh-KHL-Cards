@@ -4864,6 +4864,46 @@ async def main():
                 await c.message.answer(text_value,parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='view' and len(action)>4 and action[3].isdigit():
                 cid=int(action[3]); view=action[4]
+                async with Session() as s:
+                    cup_item=await s.get(KhlCup,cid)
+                    if not cup_item:
+                        await c.answer('Кубок не найден.',show_alert=True); return
+                    entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cid).order_by(KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc()))).all()
+                    if view=='registered':
+                        body=['👥 <b>ЗАРЕГИСТРИРОВАННЫЕ УЧАСТНИКИ</b>']
+                        for idx,e in enumerate(entries,1):
+                            u=await s.get(User,e.user_id)
+                            if u:
+                                nick=u.team_name if u.team_name and u.team_name!='Моя команда' else (u.first_name or str(e.user_id))
+                                name=f'{nick} (@{u.username.lstrip("@")})' if u.username else nick
+                            else:
+                                name=str(e.user_id)
+                            body.append(f'{idx}. {html.escape(name)} · ID <code>{e.user_id}</code>')
+                    elif view in ('regular','playoff','results'):
+                        stages=('league','playoff') if view=='results' else (('league',) if view=='regular' else ('playoff',))
+                        games=(await s.scalars(select(KhlCupMatch).where(KhlCupMatch.cup_id==cid,KhlCupMatch.stage.in_(stages)).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
+                        body=[('📅 <b>РАСПИСАНИЕ И ИТОГИ</b>' if view=='results' else '📋 <b>РЕГУЛЯРНЫЙ ЭТАП</b>' if view=='regular' else '🏆 <b>ПЛЕЙ-ОФФ</b>')]
+                        for game in games:
+                            home=await s.get(User,game.home_user_id)
+                            away=await s.get(User,game.away_user_id) if game.away_user_id else None
+                            home_nick=(home.team_name if home and home.team_name and home.team_name!='Моя команда' else (home.first_name if home else str(game.home_user_id)))
+                            hn=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
+                            away_nick=(away.team_name if away and away.team_name and away.team_name!='Моя команда' else (away.first_name if away else ('Бот' if game.is_bot_match else '—')))
+                            an=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
+                            match=await s.get(Match,game.match_id) if game.match_id else None
+                            when=game.scheduled_at.astimezone(MOSCOW).strftime('%d.%m %H:%M МСК') if game.scheduled_at else 'время не назначено'
+                            result=f' · {match.home_score}:{match.away_score}' if match and match.status=='completed' else (' · ожидается' if game.status!='completed' else ' · завершён')
+                            body.append(f'{when} · {html.escape(str(hn))} — {html.escape(str(an))}{result}')
+                        if not games: body.append('Матчи ещё не сформированы.')
+                    else:
+                        await c.answer('Неизвестный раздел.',show_alert=True); return
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='⬅️ К сезону',callback_data=f'adm:cup_history:detail:{cid}')
+                    kb.button(text='⬅️ К списку кубков',callback_data='adm:cup_history:list')
+                    kb.adjust(1)
+                message='\n'.join(body)
+                if len(message)>3900: message=message[:3850]+'\n… список сокращён.'
+                await c.message.answer(message,parse_mode='HTML',reply_markup=kb.as_markup())
             elif sub=='delete' and len(action)>3 and action[3].isdigit():
                 cid=int(action[3])
                 async with Session() as s:
@@ -4872,7 +4912,10 @@ async def main():
                         await c.answer('Кубок уже удалён.',show_alert=True); return
                     if cup_item.status!='completed':
                         await c.answer('Удалять можно только завершённый Кубок КХЛ.',show_alert=True); return
-                kb=InlineKeyboardBuilder(); kb.button(text='⚠️ Да, удалить кубок',callback_data=f'adm:cup_history:delete_confirm:{cid}'); kb.button(text='Отмена',callback_data=f'adm:cup_history:detail:{cid}'); kb.adjust(1)
+                kb=InlineKeyboardBuilder()
+                kb.button(text='⚠️ Да, удалить кубок',callback_data=f'adm:cup_history:delete_confirm:{cid}')
+                kb.button(text='Отмена',callback_data=f'adm:cup_history:detail:{cid}')
+                kb.adjust(1)
                 await c.message.answer('Удалить историю этого Кубка КХЛ? Будут удалены участники, расписание и результаты. История матчей и выданные награды игроков сохранятся.',reply_markup=kb.as_markup())
             elif sub=='delete_confirm' and len(action)>3 and action[3].isdigit():
                 cid=int(action[3])
@@ -4889,42 +4932,12 @@ async def main():
                     await audit(s,c.from_user.id,'khl_cup_history_delete',cid,day_key)
                     await s.commit()
                 await c.answer('История кубка удалена.')
-                kb=InlineKeyboardBuilder(); kb.button(text='📚 К истории Кубка КХЛ',callback_data='adm:cup_history:list'); kb.button(text='⬅️ В админ-панель',callback_data='adm:home'); kb.adjust(1)
+                kb=InlineKeyboardBuilder()
+                kb.button(text='📚 К истории Кубка КХЛ',callback_data='adm:cup_history:list')
+                kb.button(text='⬅️ В админ-панель',callback_data='adm:home')
+                kb.adjust(1)
                 await c.message.answer(f'🗑 История Кубка КХЛ #{cid} удалена. Матчи и награды игроков сохранены.',reply_markup=kb.as_markup())
 
-                async with Session() as s:
-                    cup_item=await s.get(KhlCup,cid)
-                    if not cup_item:
-                        await c.answer('Кубок не найден.',show_alert=True); return
-                    entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cid).order_by(KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc()))).all()
-                    if view=='registered':
-                        body=['👥 <b>ЗАРЕГИСТРИРОВАННЫЕ УЧАСТНИКИ</b>']
-                        for idx,e in enumerate(entries,1):
-                            u=await s.get(User,e.user_id); name=('@'+u.username.lstrip('@')) if u and u.username else (' '.join(x for x in (u.first_name,u.last_name) if x) if u else str(e.user_id))
-                            body.append(f'{idx}. {html.escape(name)} · ID <code>{e.user_id}</code>')
-                    elif view in ('regular','playoff','results'):
-                        stages=('league','playoff') if view=='results' else (('league',) if view=='regular' else ('playoff',))
-                        games=(await s.scalars(select(KhlCupMatch).where(KhlCupMatch.cup_id==cid,KhlCupMatch.stage.in_(stages)).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
-                        body=[('📅 <b>РАСПИСАНИЕ И ИТОГИ</b>' if view=='results' else '📋 <b>РЕГУЛЯРНЫЙ ЭТАП</b>' if view=='regular' else '🏆 <b>ПЛЕЙ-ОФФ</b>')]
-                        for game in games:
-                            home=await s.get(User,game.home_user_id); away=await s.get(User,game.away_user_id) if game.away_user_id else None
-                            home_nick=(home.team_name or home.first_name or str(game.home_user_id)) if home else str(game.home_user_id)
-                            hn=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
-                            away_nick=(away.team_name or away.first_name or ('Бот' if game.is_bot_match else '—')) if away else ('Бот' if game.is_bot_match else '—')
-                            an=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
-                            match=await s.get(Match,game.match_id) if game.match_id else None
-                            when=game.scheduled_at.astimezone(MOSCOW).strftime('%d.%m %H:%M') if game.scheduled_at else 'время не назначено'
-                            result=f' · {match.home_score}:{match.away_score}' if match and match.status=='completed' else (' · ожидается' if game.status!='completed' else ' · завершён')
-                            body.append(f'{when} · {html.escape(hn)} — {html.escape(an)}{result}')
-                        if not games: body.append('Матчи ещё не сформированы.')
-                    else:
-                        await c.answer('Неизвестный раздел.',show_alert=True); return
-                    kb=InlineKeyboardBuilder()
-                    kb.button(text='⬅️ К сезону',callback_data=f'adm:cup_history:detail:{cid}')
-                    kb.button(text='⬅️ К списку кубков',callback_data='adm:cup_history:list'); kb.adjust(1)
-                message='\n'.join(body)
-                if len(message)>3900: message=message[:3850]+'\n… список сокращён.'
-                await c.message.answer(message,parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='setall':
             if len(action)>2 and action[2]=='menu':
                 kb=InlineKeyboardBuilder()
