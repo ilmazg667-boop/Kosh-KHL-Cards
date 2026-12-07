@@ -735,8 +735,6 @@ async def finish_match(match_id,bot):
                         )
                         delivery_ok=True
                         for entry in cup_entries:
-                            if entry.user_id in (m.home_user_id,m.away_user_id):
-                                continue
                             if not await send(bot,entry.user_id,public_text,parse_mode='HTML'):
                                 delivery_ok=False
                         if delivery_ok:
