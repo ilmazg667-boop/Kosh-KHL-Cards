@@ -889,7 +889,7 @@ async def main():
         ]
         return {item['key']:item for item in offers}
 
-    async def get_discount_shop(session, user_id):
+    async def get_discount_shop(session, user_id, commit=True):
         today=datetime.now(MOSCOW).date().isoformat()
         slot=0 if datetime.now(MOSCOW).hour<12 else 1
         period=f'{today}:{slot}'
@@ -916,7 +916,8 @@ async def main():
                 setting.setting_value=payload
             else:
                 session.add(AppSetting(setting_key=f'discount_shop:{user_id}',setting_value=payload))
-            await session.commit()
+            if commit:
+                await session.commit()
         return state,discount_offer_catalog()
 
     def discount_offer_description(item):
@@ -924,7 +925,7 @@ async def main():
         if item['coins']: parts.append(f"🪙 {item['coins']:,} монет".replace(',',' '))
         if item['gems']: parts.append(f"💎 {item['gems']:,} алмазов".replace(',',' '))
         if item['packs']: parts.append('📦 '+', '.join(item['packs']))
-        return '\\n'.join(parts) or 'Набор'
+        return '\n'.join(parts) or 'Набор'
 
     @dp.callback_query(F.data == 'donate:offers')
     async def donation_offers(c:CallbackQuery):
@@ -937,11 +938,10 @@ async def main():
             item=catalog[key]
             label=f"{item['title']} · {item['price']} KOSH"
             kb.button(text=label[:60],callback_data=f"dshop:view:{key}")
-        kb.button(text='🔄 Обновить предложения',callback_data='donate:offers')
         kb.button(text='⬅️ Назад',callback_data='donate:main')
         kb.adjust(1)
         await c.message.answer(
-            f"🔥 <b>ПЕРСОНАЛЬНЫЕ СКИДКИ</b>\\nУ вас 3 предложения на ближайшие 12 часов. Следующее обновление — в {'12:00' if datetime.now(MOSCOW).hour<12 else '00:00'} МСК.\\n\\n💠 Ваш баланс: <b>{balance} KOSH COINS</b>\\nСостав и скидки индивидуальны для каждого игрока. Секретный набор и суперскидка входят в тройку.",
+            f"🔥 <b>ПЕРСОНАЛЬНЫЕ СКИДКИ</b>\nУ вас 3 предложения на ближайшие 12 часов. Следующее обновление — в {'12:00' if datetime.now(MOSCOW).hour<12 else '00:00'} МСК.\n\n💠 Ваш баланс: <b>{balance} KOSH COINS</b>\nСостав и скидки индивидуальны для каждого игрока. Секретный набор и суперскидка входят в тройку.",
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
@@ -959,7 +959,7 @@ async def main():
         kb.button(text='⬅️ К предложениям',callback_data='donate:offers')
         kb.adjust(1)
         await c.message.answer(
-            f"<b>{item['title']}</b>\\n{discount_offer_description(item)}\\n\\nСтарая цена: <s>{item['old']} KOSH</s>\\n🔥 Цена со скидкой: <b>{item['price']} KOSH COINS</b>",
+            f"<b>{item['title']}</b>\n{discount_offer_description(item)}\n\nСтарая цена: <s>{item['old']} KOSH</s>\n🔥 Цена со скидкой: <b>{item['price']} KOSH COINS</b>",
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
@@ -976,7 +976,7 @@ async def main():
                 user=await s.scalar(select(User).where(User.id==c.from_user.id).with_for_update())
                 if not user:
                     raise ValueError('Профиль игрока не найден.')
-                state,unused=await get_discount_shop(s,c.from_user.id)
+                state,unused=await get_discount_shop(s,c.from_user.id,commit=False)
                 if key not in state.get('offers',[]) or key in state.get('purchased',[]):
                     raise ValueError('Это предложение уже куплено или больше не действует.')
                 if int(user.kosh_coins or 0)<item['price']:
@@ -1012,9 +1012,9 @@ async def main():
         except ValueError as exc:
             await c.answer(str(exc)[:190],show_alert=True); return
         summary=discount_offer_description(item)
-        pack_summary='\\n'.join(awarded) if awarded else ''
+        pack_summary='\n'.join(awarded) if awarded else ''
         await c.message.answer(
-            f"✅ <b>Набор куплен!</b>\\n{summary}\\n💠 Списано: {item['price']} KOSH COINS\\n💠 Остаток: {balance} KOSH COINS"+(f"\\n\\nПолученные карточки:\\n{pack_summary}" if pack_summary else ''),
+            f"✅ <b>Набор куплен!</b>\n{summary}\n💠 Списано: {item['price']} KOSH COINS\n💠 Остаток: {balance} KOSH COINS"+(f"\n\nПолученные карточки:\n{pack_summary}" if pack_summary else ''),
             parse_mode='HTML')
         await c.answer('Покупка успешна!')
 
