@@ -1482,32 +1482,46 @@ async def process_khl_cup_schedule(bot):
                     KhlCupMatch.scheduled_at.is_not(None)
                 ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
                 if all_slots:
-                    schedule_lines=['🏒 <b>РАСПИСАНИЕ МАТЧЕЙ КУБКА КХЛ</b>','⏰ Время указано по Москве.','','📌 <b>Сегодняшние матчи:</b>']
-                    today_rows=[]
-                    for slot_row in all_slots:
-                        slot_time=slot_row.scheduled_at
-                        if slot_time.tzinfo is None: slot_time=slot_time.replace(tzinfo=MOSCOW)
-                        else: slot_time=slot_time.astimezone(MOSCOW)
-                        if slot_time.date()==current.date(): today_rows.append((slot_row,slot_time))
-                    if today_rows:
-                        for slot_row,slot_time in today_rows:
-                            home_nick=await cup_player_nick(s,slot_row.home_user_id)
-                            away_nick=await cup_player_nick(s,slot_row.away_user_id)
-                            schedule_lines.append(f'{slot_time:%H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>')
-                    else:
-                        schedule_lines.append('На сегодня матчей по расписанию нет.')
-                    schedule_lines.extend(['','📅 <b>Остальные матчи регулярного этапа:</b>'])
-                    for slot_row in all_slots:
-                        slot_time=slot_row.scheduled_at
-                        if slot_time.tzinfo is None: slot_time=slot_time.replace(tzinfo=MOSCOW)
-                        else: slot_time=slot_time.astimezone(MOSCOW)
-                        if slot_time.date()<=current.date(): continue
-                        home_nick=await cup_player_nick(s,slot_row.home_user_id)
-                        away_nick=await cup_player_nick(s,slot_row.away_user_id)
-                        schedule_lines.append(f'{slot_time:%d.%m %H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>')
-                    full_schedule='\n'.join(schedule_lines)
                     all_entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
-                    notifications.extend((entry.user_id,full_schedule) for entry in all_entries)
+                    for entry in all_entries:
+                        # Each player receives only the matches in which they participate.
+                        own_slots=[row for row in all_slots
+                                   if entry.user_id in (row.home_user_id,row.away_user_id)]
+                        today_rows=[]
+                        future_rows=[]
+                        for slot_row in own_slots:
+                            slot_time=slot_row.scheduled_at
+                            if slot_time.tzinfo is None: slot_time=slot_time.replace(tzinfo=MOSCOW)
+                            else: slot_time=slot_time.astimezone(MOSCOW)
+                            if slot_time.date()==current.date():
+                                today_rows.append((slot_row,slot_time))
+                            elif slot_time.date()>current.date():
+                                future_rows.append((slot_row,slot_time))
+                        schedule_lines=[
+                            '🏒 <b>ВАШЕ РАСПИСАНИЕ — КУБОК КХЛ</b>',
+                            '⏰ Время указано по Москве.',
+                            '',
+                            '📌 <b>Сегодня:</b>'
+                        ]
+                        if today_rows:
+                            for slot_row,slot_time in today_rows:
+                                home_nick=await cup_player_nick(s,slot_row.home_user_id)
+                                away_nick=await cup_player_nick(s,slot_row.away_user_id)
+                                schedule_lines.append(
+                                    f'{slot_time:%H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>'
+                                )
+                        else:
+                            schedule_lines.append('Сегодня у вас матчей нет.')
+                        if future_rows:
+                            schedule_lines.extend(['', '📅 <b>Ваши следующие матчи:</b>'])
+                            for slot_row,slot_time in future_rows:
+                                home_nick=await cup_player_nick(s,slot_row.home_user_id)
+                                away_nick=await cup_player_nick(s,slot_row.away_user_id)
+                                schedule_lines.append(
+                                    f'{slot_time:%d.%m %H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>'
+                                )
+                        full_schedule='\n'.join(schedule_lines)
+                        notifications.append((entry.user_id,full_schedule))
                     s.add(AppSetting(setting_key=schedule_update_key,setting_value='sent'))
             if (current.weekday()<6 or current.weekday()==6 and cup.status=='playoffs') and clock>=(8,0):
                 today=current.date().isoformat()
