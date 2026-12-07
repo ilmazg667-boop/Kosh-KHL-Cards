@@ -1384,6 +1384,12 @@ async def main():
                         ep=EventProgress(user_id=u.id,event_key=str(now().year),snowflakes=0,packs_opened=1,opened_days=[],paid_days=[],claimed_achievements=[])
                         s.add(ep)
                     else: ep.packs_opened=int(ep.packs_opened or 0)+1
+                    pack_day_key=f'advent_packs:{u.id}:{now().year}:{now().astimezone(MOSCOW).day}'
+                    pack_day=await s.get(AppSetting,pack_day_key)
+                    if pack_day is None:
+                        s.add(AppSetting(setting_key=pack_day_key,setting_value='1'))
+                    else:
+                        pack_day.setting_value=str(int(pack_day.setting_value or 0)+1)
                     await s.commit()
                 else:
                     await s.commit()
@@ -7156,11 +7162,17 @@ async def main():
             await session.flush()
         return row
 
-    async def advent_stats(session, uid, year):
-        start=datetime(year,12,1,tzinfo=MOSCOW)
-        end=now()
+    async def advent_stats(session, uid, year, task_day=None):
+        # Daily calendar tasks count only activity completed during that Moscow
+        # calendar day. Day 31 intentionally remains the cumulative final test.
+        if task_day is not None and task_day != 31:
+            start=datetime(year,12,task_day,tzinfo=MOSCOW)
+            end=start+timedelta(days=1)
+        else:
+            start=datetime(year,12,1,tzinfo=MOSCOW)
+            end=now()
         matches=(await session.scalars(select(Match).where(
-            Match.status=='completed', Match.mode.in_(['pve','ranked','pvp','bot','clan','tournament']), Match.finished_at>=start, Match.finished_at<=end,
+            Match.status=='completed', Match.mode.in_(['pve','ranked','pvp','bot','clan','tournament']), Match.finished_at>=start, Match.finished_at<end,
             or_(Match.home_user_id==uid,Match.away_user_id==uid)
         ).order_by(Match.finished_at))).all()
         games=wins=goals=streak=0
@@ -7181,7 +7193,11 @@ async def main():
             best=max(best,run)
         streak=best
         event_progress=await advent_progress(session,uid,year)
-        packs=int(event_progress.packs_opened or 0)
+        if task_day is not None and task_day != 31:
+            pack_day=await session.get(AppSetting,f'advent_packs:{uid}:{year}:{task_day}')
+            packs=int(pack_day.setting_value or 0) if pack_day else 0
+        else:
+            packs=int(event_progress.packs_opened or 0)
         user=await session.get(User,uid)
         return {'games':games,'wins':wins,'goals':goals,'packs':packs,'streak':streak,
                 'daily':bool(user and user.daily_claimed==now().date().isoformat())}
@@ -7351,7 +7367,7 @@ async def main():
             if day>today:
                 await c.answer('Это окошко откроется в свой день.',show_alert=True)
                 return
-            stats=await advent_stats(session,c.from_user.id,year)
+            stats=await advent_stats(session,c.from_user.id,year,day)
             opened=set(progress.opened_days or [])
             if day in opened:
                 status='✅ Подарок уже получен.'
@@ -7485,7 +7501,7 @@ async def main():
                     progress.snowflakes-=cost
                     progress.paid_days=sorted(set(progress.paid_days or [])|{day})
                 else:
-                    stats=await advent_stats(session,c.from_user.id,year)
+                    stats=await advent_stats(session,c.from_user.id,year,day)
                     if not advent_task_done(day,stats,progress): raise ValueError('Сначала выполни задание этого дня.')
                 if day==31 and not progress.selected_prize:
                     kb=InlineKeyboardBuilder()
