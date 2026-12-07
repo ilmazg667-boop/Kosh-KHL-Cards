@@ -185,6 +185,9 @@ async def prepare_match(match_id,bot=None):
         home_display=(getattr(home_user,'team_name',None) or m.home_name or 'Команда 1')
         away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
         away_display=(getattr(away_user,'team_name',None) or m.away_name or 'Команда соперника')
+        if m.mode in ('cup','cup_bot'):
+            home_display=('@'+home_user.username.lstrip('@')) if home_user and home_user.username else (' '.join(x for x in (home_user.first_name,home_user.last_name) if x) if home_user else f'Игрок {m.home_user_id}')
+            away_display=('@'+away_user.username.lstrip('@')) if away_user and away_user.username else (' '.join(x for x in (away_user.first_name,away_user.last_name) if x) if away_user else 'Команда бота')
 
         lineups=[
             (home,home_chem,m.home_power,home_display,'🔴 ПЕРВАЯ КОМАНДА'),
