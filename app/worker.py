@@ -729,8 +729,8 @@ async def finish_match(match_id,bot):
                             winner_label='Ничья'
                         extra=' · буллиты' if m.shootout else (' · овертайм' if m.overtime else '')
                         public_text=(
-                            '🏁 <b>РЕЗУЛЬТАТ МАТЧА КУБКА КХЛ</b>\\n'
-                            f'🔴 {home_label} <b>{m.home_score}:{m.away_score}</b> 🔵 {away_label}{extra}\\n'
+                            '🏁 <b>РЕЗУЛЬТАТ МАТЧА КУБКА КХЛ</b>\n'
+                            f'🔴 {home_label} <b>{m.home_score}:{m.away_score}</b> 🔵 {away_label}{extra}\n'
                             f'🏆 Победитель: <b>{winner_label}</b>'
                         )
                         delivery_ok=True
@@ -1642,9 +1642,9 @@ async def process_club_battle(bot):
                 s.add(EconomyLedger(user_id=user.id,currency='gems',amount=gems,reason='club_battle_prize',reference_id=0))
                 if bonus: s.add(EconomyLedger(user_id=user.id,currency='coins',amount=bonus,reason='club_battle_mvp',reference_id=0))
                 opened=await award_pack_card(s,user.id,pack)
-                note=f'🏁 <b>БИТВА КЛУБОВ ЗАВЕРШЕНА!</b>\\nВаш клуб: <b>{club_name}</b> · место: <b>{place}</b>\\n🎁 Награда: {coins:,} 🪙 + {gems} 💎 + {pack} пак'
-                if opened: note+=f'\\n🃏 Карточка из пака: {opened.player_name} · {opened.ovr} OVR'
-                if bonus: note+=f'\\n⭐ Личный бонус: +{bonus:,} 🪙'
+                note=f'🏁 <b>БИТВА КЛУБОВ ЗАВЕРШЕНА!</b>\nВаш клуб: <b>{club_name}</b> · место: <b>{place}</b>\n🎁 Награда: {coins:,} 🪙 + {gems} 💎 + {pack} пак'
+                if opened: note+=f'\n🃏 Карточка из пака: {opened.player_name} · {opened.ovr} OVR'
+                if bonus: note+=f'\n⭐ Личный бонус: +{bonus:,} 🪙'
                 notifications.append((user.id,note))
         battle['status']='completed'; battle['ended_at']=now().astimezone(MOSCOW).isoformat()
         battle['rewards_paid']=True; battle['participation_rewards_paid']=True
