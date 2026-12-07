@@ -680,6 +680,8 @@ async def main():
 
 
     support_steps={}
+    donation_amount_steps={}
+    donation_pending_orders={}
     team_name_steps=set()
     @dp.callback_query(F.data=='teamrename:start')
     async def team_rename_start(c:CallbackQuery):
@@ -831,43 +833,78 @@ async def main():
             reply_markup=donation_replenish_keyboard(),parse_mode='HTML')
         await c.answer()
 
+    DONATION_LABELS={'kosh':'KOSH COINS','gems':'Алмазы','coins':'Игровые монеты'}
+    DONATION_LIMITS={'kosh':100000,'gems':1000000,'coins':100000000}
+
+    def donation_price_kopecks(kind, amount):
+        if kind=='kosh':
+            return amount*100
+        if kind=='gems':
+            return amount*25
+        if kind=='coins':
+            # 0.50 RUB per 1,000 coins; round up to the nearest kopeck.
+            return (amount*50+999)//1000
+        raise ValueError('Неизвестная валюта.')
+
+    def format_rubles(kopecks):
+        return f'{kopecks//100:,}'.replace(',',' ') + f',{kopecks%100:02d} ₽'
+
     @dp.callback_query(F.data.startswith('donate:currency:'))
     async def donation_currency(c:CallbackQuery):
         kind=c.data.rsplit(':',1)[1]
-        labels={'kosh':'KOSH COINS','gems':'Алмазы','coins':'Монеты'}
-        label=labels.get(kind)
-        if not label:
+        if kind not in DONATION_LABELS:
             await c.answer('Неизвестная валюта.',show_alert=True); return
+        donation_amount_steps[c.from_user.id]=kind
         kb=InlineKeyboardBuilder()
-        quantities={
-            'kosh':[50,120,300,700,1500,3500,8000,20000],
-            'gems':[100,300,700,1500,4000,10000],
-            'coins':[10000,30000,60000,100000,200000,500000]
-        }
-        for amount in quantities[kind]:
-            kb.button(text=f'{amount:,}'.replace(',',' '),callback_data=f'donate:sbp:order:{kind}:{amount}')
-        kb.button(text='⬅️ Назад',callback_data='donate:replenish')
-        kb.adjust(2)
+        kb.button(text='❌ Отмена',callback_data='donate:amount:cancel')
         await c.message.answer(
-            f'🏦 <b>ЗАКАЗ НА ПОПОЛНЕНИЕ ЧЕРЕЗ СБП</b>\nВыберите желаемое количество: <b>{label}</b>.\nПосле оформления главному администратору придёт заявка. Он свяжется с вами, подтвердит стоимость и отправит реквизиты для оплаты.',
+            f'🏦 <b>ПОПОЛНЕНИЕ ЧЕРЕЗ СБП</b>\n'
+            f'Вы выбрали: <b>{DONATION_LABELS[kind]}</b>.\n'
+            f'Напишите одним сообщением, сколько хотите получить. Можно ввести любое целое число от 1 до {DONATION_LIMITS[kind]:,}.\n\n'
+            f'<i>Тариф: 1 KOSH COIN — 1 ₽; 1 алмаз — 0,25 ₽; 1 000 игровых монет — 0,50 ₽.</i>'.replace(',',' '),
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
-    @dp.callback_query(F.data.startswith('donate:sbp:order:'))
-    async def create_sbp_donation_order(c:CallbackQuery):
-        parts=c.data.split(':')
-        if len(parts)!=5:
-            await c.answer('Некорректный заказ.',show_alert=True); return
-        _,_,_,kind,raw_amount=parts
-        labels={'kosh':'KOSH COINS','gems':'Алмазы','coins':'Монеты'}
-        if kind not in labels or not raw_amount.isdigit():
-            await c.answer('Некорректный заказ.',show_alert=True); return
-        amount=int(raw_amount)
-        allowed={'kosh':{50,120,300,700,1500,3500,8000,20000},
-                 'gems':{100,300,700,1500,4000,10000},
-                 'coins':{10000,30000,60000,100000,200000,500000}}
-        if amount not in allowed[kind]:
-            await c.answer('Такого количества нет в каталоге.',show_alert=True); return
+    @dp.callback_query(F.data=='donate:amount:cancel')
+    async def donation_amount_cancel(c:CallbackQuery):
+        donation_amount_steps.pop(c.from_user.id,None)
+        donation_pending_orders.pop(c.from_user.id,None)
+        await c.message.answer('Ввод количества отменён.',reply_markup=donation_replenish_keyboard())
+        await c.answer()
+
+    @dp.message(lambda m: m.from_user.id in donation_amount_steps)
+    async def donation_amount_input(m:Message):
+        kind=donation_amount_steps.get(m.from_user.id)
+        raw=(m.text or '').strip().replace(' ','').replace('\u00a0','')
+        if not raw.isdigit():
+            await m.answer('Введите только целое положительное число. Например: 250. Для отмены нажмите кнопку отмены.')
+            return
+        amount=int(raw)
+        if amount<1 or amount>DONATION_LIMITS[kind]:
+            await m.answer(f'Количество должно быть от 1 до {DONATION_LIMITS[kind]:,}.'.replace(',',' '))
+            return
+        price=donation_price_kopecks(kind,amount)
+        donation_amount_steps.pop(m.from_user.id,None)
+        donation_pending_orders[m.from_user.id]={'kind':kind,'amount':amount,'price_kopecks':price}
+        kb=InlineKeyboardBuilder()
+        kb.button(text='✅ Подтвердить заявку',callback_data='donate:sbp:confirm')
+        kb.button(text='✏️ Изменить количество',callback_data=f'donate:currency:{kind}')
+        kb.button(text='❌ Отмена',callback_data='donate:amount:cancel')
+        kb.adjust(1)
+        await m.answer(
+            f'🧾 <b>ПРОВЕРЬТЕ ЗАКАЗ</b>\n'
+            f'Валюта: <b>{DONATION_LABELS[kind]}</b>\n'
+            f'Количество: <b>{amount:,}</b>\n'
+            f'К оплате через СБП: <b>{format_rubles(price)}</b>\n\n'
+            f'Подтвердить отправку заявки главному администратору?'.replace(',',' '),
+            reply_markup=kb.as_markup(),parse_mode='HTML')
+
+    @dp.callback_query(F.data=='donate:sbp:confirm')
+    async def confirm_sbp_donation_order(c:CallbackQuery):
+        pending=donation_pending_orders.get(c.from_user.id)
+        if not pending:
+            await c.answer('Заказ не найден. Начните оформление заново.',show_alert=True); return
+        kind=pending['kind']; amount=pending['amount']; price=pending['price_kopecks']
         user_label=html.escape(c.from_user.full_name or 'Без имени')
         username=(f'@{c.from_user.username}' if c.from_user.username else 'не указан')
         async with Session() as s:
@@ -875,7 +912,7 @@ async def main():
             nickname=(user.team_name if user and user.team_name and user.team_name!='Моя команда'
                       else (user.first_name if user and user.first_name else c.from_user.first_name or 'Не указан'))
             nickname=html.escape(nickname)
-            body=(f'Валюта: {labels[kind]}\nКоличество: {amount}\nОплата: СБП\n'
+            body=(f'Валюта: {DONATION_LABELS[kind]}\nКоличество: {amount}\nСумма: {format_rubles(price)}\nОплата: СБП\n'
                   f'Ник: {nickname}\nUsername: {username}\nTelegram ID: {c.from_user.id}')
             order=SupportMessage(user_id=c.from_user.id,category='donation_order',body=body,anonymous=False)
             s.add(order)
@@ -884,8 +921,9 @@ async def main():
         admin_text=(
             f'🧾 <b>НОВАЯ ЗАЯВКА НА ДОНАТ #{order.id}</b>\n'
             f'💳 Способ оплаты: <b>СБП</b>\n'
-            f'📦 Что нужно: <b>{labels[kind]}</b>\n'
+            f'📦 Что нужно: <b>{DONATION_LABELS[kind]}</b>\n'
             f'🔢 Количество: <b>{amount:,}</b>\n'
+            f'💰 Сумма к оплате: <b>{format_rubles(price)}</b>\n'
             f'👤 Ник: <b>{nickname}</b>\n'
             f'🔗 Username: {html.escape(username)}\n'
             f'🆔 Telegram ID: <code>{c.from_user.id}</code>\n'
@@ -899,14 +937,18 @@ async def main():
         except Exception:
             import logging
             logging.getLogger('kosh.bot').exception('Failed to notify superadmin about donation order %s',order.id)
+        donation_pending_orders.pop(c.from_user.id,None)
         if delivered:
             await c.message.answer(
-                f'✅ <b>Заявка #{order.id} создана!</b>\nВы запросили: {amount:,} {labels[kind]}.\nГлавный администратор получил ваши данные и свяжется с вами для согласования оплаты через СБП.'.replace(',',' '),
+                f'✅ <b>Заявка #{order.id} отправлена!</b>\n'
+                f'Вы заказали: {amount:,} {DONATION_LABELS[kind]}.\n'
+                f'Сумма к оплате: <b>{format_rubles(price)}</b>.\n'
+                f'Главный администратор получил заявку и свяжется с вами для оплаты через СБП.'.replace(',',' '),
                 parse_mode='HTML',reply_markup=donation_replenish_keyboard())
             await c.answer('Заявка отправлена!')
         else:
             await c.message.answer(
-                f'⚠️ Заявка #{order.id} сохранена, но уведомление администратору не доставлено. Напишите в поддержку и укажите номер заявки.',
+                f'⚠️ Заявка #{order.id} сохранена на сумму {format_rubles(price)}, но уведомление администратору не доставлено. Напишите в поддержку и укажите номер заявки.',
                 reply_markup=donation_replenish_keyboard())
             await c.answer('Заявка сохранена без уведомления.',show_alert=True)
 
