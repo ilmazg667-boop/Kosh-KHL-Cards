@@ -4148,7 +4148,7 @@ async def main():
             group=action[2] if len(action)>2 else 'home'
             menus={
                 'players':[('👥 Список игроков','adm:players:0'),('🚫 Управление банами','adm:bans')],
-                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
                 'economy':[('🌍 Установить баланс всем','adm:setall:menu'),('📊 Статистика экономики','adm:stats')],
                 'competitions':[('🏆 Управление турниром','adm:tournaments'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию','adm:club_battle:close'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests')],
                 'content':[('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('🔨 Аукционы','adm:auctions')],
@@ -5024,7 +5024,7 @@ async def main():
         elif action[1]=='wiz':
             kind=action[2]
             admin_steps[c.from_user.id]={'kind':kind,'step':'user'}
-            prompt={'givecoins':'💰 Введите Telegram ID игрока. Баланс монет будет изменён на указанную сумму.','givegems':'💎 Введите Telegram ID игрока. Баланс алмазов будет изменён на указанную сумму.','givecard':'🃏 Введите числовой Telegram ID игрока, которому нужно выдать карточку.','givepremium':'🎟 Введите Telegram ID игрока, которому нужно выдать Premium Pass.','givebpxp':'⭐ Введите Telegram ID игрока, которому нужно начислить уровни Battle Pass.','ban':'🚫 Введите Telegram ID игрока, которого нужно заблокировать. Далее укажите причину и срок.', 'banloot':'🎲 Введите Telegram ID забаненного игрока, имущество которого раздать случайным игрокам.', 'deleteuser':'🗑 Введите Telegram ID игрока, чьи данные нужно полностью удалить.'}.get(kind,'Неизвестное действие.')
+            prompt={'givecoins':'💰 Введите Telegram ID игрока. Баланс монет будет изменён на указанную сумму.','givegems':'💎 Введите Telegram ID игрока. Баланс алмазов будет изменён на указанную сумму.','givekoshcoins':'💠 Введите Telegram ID игрока. Баланс KOSH COINS будет изменён на указанную сумму.','givecard':'🃏 Введите числовой Telegram ID игрока, которому нужно выдать карточку.','givepremium':'🎟 Введите Telegram ID игрока, которому нужно выдать Premium Pass.','givebpxp':'⭐ Введите Telegram ID игрока, которому нужно начислить уровни Battle Pass.','ban':'🚫 Введите Telegram ID игрока, которого нужно заблокировать. Далее укажите причину и срок.', 'banloot':'🎲 Введите Telegram ID забаненного игрока, имущество которого раздать случайным игрокам.', 'deleteuser':'🗑 Введите Telegram ID игрока, чьи данные нужно полностью удалить.'}.get(kind,'Неизвестное действие.')
             await c.message.answer(prompt+'\n'+('Шаг 1 из 3.' if kind=='ban' else 'Шаг 1 из 1.' if kind in ('banloot','deleteuser') else 'Шаг 1 из 4.' if kind=='givecard' else 'Шаг 1 из 2.')+' Отмена: /canceladmin')
         elif action[1]=='tournaments':
             async with Session() as s:
@@ -6227,9 +6227,9 @@ async def main():
                     if not await s.get(User,uid):
                         await m.answer('Игрок с таким Telegram ID не найден.'); return
                 state['uid']=uid
-                if kind in ('givecoins','givegems'):
+                if kind in ('givecoins','givegems','givekoshcoins'):
                     state['step']='amount'
-                    await m.answer('Шаг 2 из 2. Введите количество монет или алмазов. Например: 500 начислит 500, а -200 спишет 200.')
+                    await m.answer('Шаг 2 из 2. Введите количество валюты. Например: 500 начислит 500, а -200 спишет 200.')
                 elif kind=='givecard':
                     state['step']='league'
                     kb=InlineKeyboardBuilder(); kb.button(text='🏒 КХЛ',callback_data='admcard:league:KHL'); kb.button(text='🇺🇸 НХЛ',callback_data='admcard:league:NHL'); kb.button(text='⭐ Легенды',callback_data='admcard:league:LEGENDS'); kb.button(text='🏆 Легенды КХЛ',callback_data='admcard:league:KHL_LEGENDS'); kb.button(text='💎 Эксклюзив',callback_data='admcard:league:EXCLUSIVE'); kb.button(text='🏒 Завершили карьеру',callback_data='admcard:league:RETIRED'); kb.button(text='🆓 НСА',callback_data='admcard:league:NFA'); kb.button(text='❌ Отмена',callback_data='admcard:cancel'); kb.adjust(1)
@@ -6339,7 +6339,7 @@ async def main():
                     await m.answer(f'✅ Начислено {amount} уровней Battle Pass ({xp} XP) игроку {state["uid"]}.',reply_markup=admin_keyboard())
                     return
                 async with Session() as s:
-                    target=await s.get(User,state['uid']); field='coins' if kind=='givecoins' else 'gems'
+                    target=await s.get(User,state['uid']); field={'givecoins':'coins','givegems':'gems','givekoshcoins':'kosh_coins'}[kind]
                     if getattr(target,field)+amount<0: await m.answer('Недостаточно средств для списания. Введите другую сумму.'); return
                     setattr(target,field,getattr(target,field)+amount)
                     await audit(s,m.from_user.id,kind,state['uid'],str(amount)); await s.commit()
@@ -6490,6 +6490,24 @@ async def main():
             await m.bot.send_message(uid,f'🎁 Администрация {action} вам {abs(amount)} алмазов 💎.')
         except Exception: pass
         await m.answer('Баланс алмазов изменён.')
+
+    @dp.message(Command('givekoshcoins'))
+    async def givekoshcoins(m):
+        if not admin(m.from_user.id): return
+        try: _,uid,amount=m.text.split(); uid=int(uid); amount=int(amount)
+        except: await m.answer('Формат: /givekoshcoins ID_ИГРОКА СУММА'); return
+        async with Session() as s:
+            u=await s.get(User,uid)
+            if not u or amount==0: await m.answer('Игрок не найден или сумма равна нулю.'); return
+            if u.kosh_coins+amount<0: await m.answer('Операция приведёт к отрицательному балансу.'); return
+            u.kosh_coins+=amount
+            await audit(s,m.from_user.id,'givekoshcoins',uid,str(amount))
+            await s.commit()
+        try:
+            action='начислила' if amount>0 else 'списала'
+            await m.bot.send_message(uid,f'🎁 Администрация {action} вам {abs(amount)} KOSH COINS 💠.')
+        except Exception: pass
+        await m.answer('Баланс KOSH COINS изменён.')
 
     @dp.message(Command('givecard'))
     async def givecard(m):
