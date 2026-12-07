@@ -541,7 +541,7 @@ async def profile_text(u):
     player_name=html.escape(str(u.first_name or u.id))
     return (f'👤 Профиль · {player_name}\n'
             f'🆔 ID игрока: <code>{u.id}</code>  ← нажмите и удерживайте, чтобы скопировать\n'
-            f'🪙 {u.coins} монет · 💎 {u.gems} алмазов\n'
+            f'🪙 {u.coins} монет · 💎 {u.gems} алмазов · 💠 {u.kosh_coins} KOSH COINS\n'
             f'🏆 {league_for_rating(u.rating)} · ⭐ {u.rating} рейтинга\n'
             f'📊 Матчи: {u.games} · Победы/поражения: {u.wins}/{u.losses}\n'
             f'📈 Лучший рейтинг сезона: {u.lifetime_rating}')
@@ -803,7 +803,7 @@ async def main():
         async with Session() as s:
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
-            await m.answer(f'🪙 Монеты: {u.coins}\n💎 Алмазы: {u.gems}')
+            await m.answer(f'🪙 Монеты: {u.coins}\n💎 Алмазы: {u.gems}\n💠 KOSH COINS: {u.kosh_coins}')
 
     async def render_player_profile(target, user, session):
         stats=await achievement_stats(session,user)
