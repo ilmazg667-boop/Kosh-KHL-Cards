@@ -855,6 +855,7 @@ async def main():
         if kind not in DONATION_LABELS:
             await c.answer('Неизвестная валюта.',show_alert=True); return
         donation_amount_steps[c.from_user.id]=kind
+        donation_pending_orders.pop(c.from_user.id,None)
         kb=InlineKeyboardBuilder()
         kb.button(text='❌ Отмена',callback_data='donate:amount:cancel')
         await c.message.answer(
@@ -902,7 +903,7 @@ async def main():
 
     @dp.callback_query(F.data=='donate:sbp:confirm')
     async def confirm_sbp_donation_order(c:CallbackQuery):
-        pending=donation_pending_orders.get(c.from_user.id)
+        pending=donation_pending_orders.pop(c.from_user.id,None)
         if not pending:
             await c.answer('Заказ не найден. Начните оформление заново.',show_alert=True); return
         kind=pending['kind']; amount=pending['amount']; price=pending['price_kopecks']
@@ -939,7 +940,6 @@ async def main():
         except Exception:
             import logging
             logging.getLogger('kosh.bot').exception('Failed to notify superadmin about donation order %s',order.id)
-        donation_pending_orders.pop(c.from_user.id,None)
         if delivered:
             await c.message.answer(
                 f'✅ <b>Заявка #{order.id} отправлена!</b>\n'
