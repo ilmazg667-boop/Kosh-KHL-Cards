@@ -681,6 +681,7 @@ async def main():
 
     support_steps={}
     donation_amount_steps={}
+    donation_promo_steps={}
     donation_pending_orders={}
     team_name_steps=set()
     @dp.callback_query(F.data=='teamrename:start')
@@ -887,19 +888,72 @@ async def main():
         price=donation_price_kopecks(kind,amount)
         amount_display=f'{amount:,}'.replace(',',' ')
         donation_amount_steps.pop(m.from_user.id,None)
-        donation_pending_orders[m.from_user.id]={'kind':kind,'amount':amount,'price_kopecks':price}
+        donation_pending_orders[m.from_user.id]={'kind':kind,'amount':amount,'price_kopecks':price,'promo_code':''}
+        donation_promo_steps[m.from_user.id]=True
+        kb=InlineKeyboardBuilder()
+        kb.button(text='⏭ Без промокода',callback_data='donate:promo:skip')
+        kb.button(text='❌ Отмена',callback_data='donate:amount:cancel')
+        kb.adjust(1)
+        await m.answer('🎟 Если у вас есть промокод, отправьте его сейчас одним сообщением. Если промокода нет — нажмите «Без промокода».',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data=='donate:promo:skip')
+    async def donation_promo_skip(c:CallbackQuery):
+        if not donation_promo_steps.pop(c.from_user.id,None):
+            await c.answer('Шаг оформления не найден.',show_alert=True); return
+        await send_donation_order_preview(c.message,c.from_user.id)
+        await c.answer()
+
+    async def send_donation_order_preview(message,user_id):
+        pending=donation_pending_orders.get(user_id)
+        if not pending:
+            await message.answer('Заказ не найден. Начните оформление заново.'); return
+        kind=pending['kind']; amount=pending['amount']; price=pending['price_kopecks']
+        promo_code=pending.get('promo_code','')
+        promo_line=''
+        if promo_code:
+            async with Session() as s:
+                promo=await s.scalar(select(PromoCode).where(PromoCode.code==promo_code))
+                if promo and promo.active and (not promo.max_uses or promo.uses_count<promo.max_uses):
+                    promo_line=(f'\\n🎁 Промокод: <b>{html.escape(promo.code)}</b>'
+                        f'\\nБонус после оплаты: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP'
+                        + (' · Premium' if promo.reward_premium else '')
+                        + (f' · карточек: {len(promo.reward_card_ids or [])}' if promo.reward_card_ids else ''))
+                else:
+                    pending['promo_code']=''
+                    promo_line='\\nПромокод недействителен или лимит активаций исчерпан — он удалён из заказа.'
+        amount_display=f'{amount:,}'.replace(',',' ')
         kb=InlineKeyboardBuilder()
         kb.button(text='✅ Подтвердить заявку',callback_data='donate:sbp:confirm')
         kb.button(text='✏️ Изменить количество',callback_data=f'donate:currency:{kind}')
         kb.button(text='❌ Отмена',callback_data='donate:amount:cancel')
         kb.adjust(1)
-        await m.answer(
-            f'🧾 <b>ПРОВЕРЬТЕ ЗАКАЗ</b>\n'
-            f'Валюта: <b>{DONATION_LABELS[kind]}</b>\n'
-            f'Количество: <b>{amount_display}</b>\n'
-            f'К оплате через СБП: <b>{format_rubles(price)}</b>\n\n'
-            f'Подтвердить отправку заявки главному администратору?',
+        await message.answer(
+            f'🧾 <b>ПРОВЕРЬТЕ ЗАКАЗ</b>\\n'
+            f'Валюта: <b>{DONATION_LABELS[kind]}</b>\\n'
+            f'Количество: <b>{amount_display}</b>\\n'
+            f'К оплате через СБП: <b>{format_rubles(price)}</b>'
+            f'{promo_line}\\n\\nПодтвердить отправку заявки главному администратору?',
             reply_markup=kb.as_markup(),parse_mode='HTML')
+
+    @dp.message(lambda m: m.from_user.id in donation_promo_steps)
+    async def donation_promo_input(m:Message):
+        code=(m.text or '').strip().upper()
+        if not code or len(code)>40:
+            await m.answer('Введите корректный промокод (до 40 символов) или нажмите «Без промокода».'); return
+        async with Session() as s:
+            promo=await s.scalar(select(PromoCode).where(PromoCode.code==code))
+            if not promo or not promo.active or (promo.max_uses and promo.uses_count>=promo.max_uses):
+                await m.answer('❌ Промокод не найден, отключён или лимит активаций исчерпан. Попробуйте другой или нажмите «Без промокода».'); return
+            used=await s.scalar(select(PromoRedemption.id).where(PromoRedemption.promo_code==code,PromoRedemption.user_id==m.from_user.id))
+            if used:
+                await m.answer('Вы уже использовали этот промокод. Введите другой или нажмите «Без промокода».'); return
+        pending=donation_pending_orders.get(m.from_user.id)
+        if not pending:
+            donation_promo_steps.pop(m.from_user.id,None)
+            await m.answer('Заказ устарел. Начните оформление заново.'); return
+        pending['promo_code']=code
+        donation_promo_steps.pop(m.from_user.id,None)
+        await send_donation_order_preview(m,m.from_user.id)
 
     @dp.callback_query(F.data=='donate:sbp:confirm')
     async def confirm_sbp_donation_order(c:CallbackQuery):
@@ -907,6 +961,7 @@ async def main():
         if not pending:
             await c.answer('Заказ не найден. Начните оформление заново.',show_alert=True); return
         kind=pending['kind']; amount=pending['amount']; price=pending['price_kopecks']
+        promo_code=pending.get('promo_code','')
         amount_display=f'{amount:,}'.replace(',',' ')
         user_label=html.escape(c.from_user.full_name or 'Без имени')
         username=(f'@{c.from_user.username}' if c.from_user.username else 'не указан')
@@ -915,8 +970,20 @@ async def main():
             nickname=(user.team_name if user and user.team_name and user.team_name!='Моя команда'
                       else (user.first_name if user and user.first_name else c.from_user.first_name or 'Не указан'))
             nickname=html.escape(nickname)
-            body=(f'Валюта: {DONATION_LABELS[kind]}\nКоличество: {amount}\nСумма: {format_rubles(price)}\nОплата: СБП\n'
-                  f'Ник: {nickname}\nUsername: {username}\nTelegram ID: {c.from_user.id}')
+            promo=None
+            if promo_code:
+                promo=await s.scalar(select(PromoCode).where(PromoCode.code==promo_code).with_for_update())
+                used=await s.scalar(select(PromoRedemption.id).where(PromoRedemption.promo_code==promo_code,PromoRedemption.user_id==c.from_user.id))
+                if not promo or not promo.active or (promo.max_uses and promo.uses_count>=promo.max_uses) or used:
+                    await c.answer('Промокод уже недоступен. Вернитесь и оформите заказ без него.',show_alert=True); return
+                promo.uses_count+=1
+                if promo.max_uses and promo.uses_count>=promo.max_uses:
+                    promo.active=False; promo.closed_at=now()
+                s.add(PromoRedemption(promo_code=promo_code,user_id=c.from_user.id,coins_awarded=promo.reward_coins,
+                    gems_awarded=promo.reward_gems,xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium))
+            bonus=(f'\\nПромокод: {promo_code}\\nБонус к выдаче после оплаты: {promo.reward_coins} игровых монет, {promo.reward_gems} алмазов, {promo.reward_xp} XP, Premium: {"да" if promo.reward_premium else "нет"}, карточек: {len(promo.reward_card_ids or [])}' if promo else '')
+            body=(f'Валюта: {DONATION_LABELS[kind]}\\nКоличество: {amount}\\nСумма: {format_rubles(price)}\\nОплата: СБП{bonus}\\n'
+                  f'Ник: {nickname}\\nUsername: {username}\\nTelegram ID: {c.from_user.id}')
             order=SupportMessage(user_id=c.from_user.id,category='donation_order',body=body,anonymous=False)
             s.add(order)
             await s.commit()
@@ -931,6 +998,7 @@ async def main():
             f'🔗 Username: {html.escape(username)}\n'
             f'🆔 Telegram ID: <code>{c.from_user.id}</code>\n'
             f'Имя профиля Telegram: {user_label}\n'
+            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\\n🎁 Бонус после оплаты: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · карточек: {len(promo.reward_card_ids or [])}\\n' if promo else '')+
             f'Связаться: <a href="tg://user?id={c.from_user.id}">открыть профиль игрока</a>'
         )
         delivered=False
@@ -945,7 +1013,7 @@ async def main():
                 f'✅ <b>Заявка #{order.id} отправлена!</b>\n'
                 f'Вы заказали: {amount_display} {DONATION_LABELS[kind]}.\n'
                 f'Сумма к оплате: <b>{format_rubles(price)}</b>.\n'
-                f'Главный администратор получил заявку и свяжется с вами для оплаты через СБП.',
+                f'Главный администратор получил заявку и свяжется с вами для оплаты через СБП.'+(f'\\nПромокод {html.escape(promo_code)} учтён. Бонус будет выдан после оплаты.' if promo else ''),
                 parse_mode='HTML',reply_markup=donation_replenish_keyboard())
             await c.answer('Заявка отправлена!')
         else:
@@ -6674,8 +6742,7 @@ async def main():
                     setattr(target,field,getattr(target,field)+amount)
                     await audit(s,m.from_user.id,kind,state['uid'],str(amount)); await s.commit()
                 admin_steps.pop(m.from_user.id,None)
-                currency='монет' if kind=='givecoins' else 'алмазов'
-                emoji='🪙' if kind=='givecoins' else '💎'
+                currency,emoji=({'givecoins':('игровых монет','🪙'),'givegems':('алмазов','💎'),'givekoshcoins':('KOSH COINS','💠')})[kind]
                 action='начислила' if amount>0 else 'списала'
                 try:
                     await m.bot.send_message(state['uid'],f'🎁 Администрация {action} вам {abs(amount)} {currency} {emoji}.')
