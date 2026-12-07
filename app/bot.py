@@ -931,15 +931,22 @@ async def main():
                 user=await s.scalar(select(User).where(User.id==user_id).with_for_update())
                 if not user:
                     raise RuntimeError(f'Successful Telegram Stars payment has no user: {user_id}')
-                s.add(TelegramStarPayment(
-                    telegram_payment_charge_id=charge_id,user_id=user_id,
-                    payload=payment.invoice_payload,currency=payment.currency,
-                    total_amount=payment.total_amount,kosh_coins_awarded=item['coins']))
-                user.kosh_coins+=item['coins']
-                s.add(EconomyLedger(user_id=user_id,currency='kosh_coins',amount=item['coins'],
-                                    reason='telegram_stars_purchase',reference_id=reference_id))
-                await s.commit()
-                balance=user.kosh_coins
+                # Recheck after taking the player lock: simultaneous duplicate updates
+                # for the same Telegram charge must never credit the balance twice.
+                existing=await s.get(TelegramStarPayment,charge_id)
+                if existing:
+                    duplicate=True
+                    balance=None
+                else:
+                    s.add(TelegramStarPayment(
+                        telegram_payment_charge_id=charge_id,user_id=user_id,
+                        payload=payment.invoice_payload,currency=payment.currency,
+                        total_amount=payment.total_amount,kosh_coins_awarded=item['coins']))
+                    user.kosh_coins+=item['coins']
+                    s.add(EconomyLedger(user_id=user_id,currency='kosh_coins',amount=item['coins'],
+                                        reason='telegram_stars_purchase',reference_id=reference_id))
+                    await s.commit()
+                    balance=user.kosh_coins
         if duplicate:
             await m.answer('✅ Этот платёж уже был обработан ранее. Повторного начисления не было.')
             return
@@ -1115,7 +1122,7 @@ async def main():
     @dp.callback_query(F.data == 'donate:info')
     async def donation_info(c:CallbackQuery):
         await c.message.answer(
-            'ℹ️ <b>О ДОНАТЕ</b>\nВ игре используются три отдельные валюты: монеты, алмазы и KOSH COINS. KOSH COINS — премиальная валюта. Планируемые способы оплаты: Telegram Stars и ЮKassa / СБП.',
+            'ℹ️ <b>О ДОНАТЕ</b>\nМонеты и алмазы можно получать в игре и скидочных наборах. KOSH COINS — премиальная валюта, которую можно пополнить через Telegram Stars. Скидочные наборы покупаются за KOSH COINS.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
         await c.answer()
 
