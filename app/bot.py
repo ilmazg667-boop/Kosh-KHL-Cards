@@ -916,7 +916,8 @@ async def main():
                 promo=await s.scalar(select(PromoCode).where(PromoCode.code==promo_code))
                 if promo and promo.active and (not promo.max_uses or promo.uses_count<promo.max_uses):
                     promo_line=(f'\n🎁 Промокод: <b>{html.escape(promo.code)}</b>'
-                        f'\nБонус после оплаты: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP'
+                        f'\nБонусы после оплаты: {promo.reward_kosh_coins} KOSH COINS · {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP'
+                        + (f' · +{promo.topup_bonus_percent}% к пополнению ({(amount*promo.topup_bonus_percent)//100} {DONATION_LABELS[kind]})' if promo.topup_bonus_percent else '')
                         + (' · Premium' if promo.reward_premium else '')
                         + (f' · карточек: {len(promo.reward_card_ids or [])}' if promo.reward_card_ids else ''))
                 else:
@@ -6850,6 +6851,8 @@ async def main():
                 return
             if not promo or not promo.active or (promo.max_uses and promo.uses_count>=promo.max_uses):
                 await m.answer('❌ Промокод не найден, отключён или лимит активаций исчерпан.'); return
+            if promo.topup_bonus_percent:
+                await m.answer('Этот промокод предназначен для пополнения. Введите его на шаге оформления заявки через СБП, чтобы получить процентный бонус.'); return
             used=await s.scalar(select(PromoRedemption.id).where(PromoRedemption.promo_code==code,PromoRedemption.user_id==u.id))
             if used:
                 await m.answer('Вы уже активировали этот промокод.'); return
