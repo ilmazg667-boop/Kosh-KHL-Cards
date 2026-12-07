@@ -16,6 +16,7 @@ class User(Base):
     team_name: Mapped[str] = mapped_column(String(40), default='Моя команда')
     coins: Mapped[int] = mapped_column(Integer, default=5000)
     gems: Mapped[int] = mapped_column(Integer, default=20)
+    kosh_coins: Mapped[int] = mapped_column(Integer, default=0)
     rating: Mapped[int] = mapped_column(Integer, default=0)  # current season rating
     lifetime_rating: Mapped[int] = mapped_column(Integer, default=0)
     wins: Mapped[int] = mapped_column(Integer, default=0)
@@ -26,7 +27,7 @@ class User(Base):
     ban_reason: Mapped[str] = mapped_column(String(500), default='')
     ban_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    __table_args__ = (CheckConstraint('coins >= 0'), CheckConstraint('gems >= 0'))
+    __table_args__ = (CheckConstraint('coins >= 0'), CheckConstraint('gems >= 0'), CheckConstraint('kosh_coins >= 0'))
 
 class Card(Base):
     __tablename__ = 'cards'
