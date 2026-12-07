@@ -14,9 +14,9 @@ from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, KhlCup, KhlCupEntry, KhlCupMatch, BattlePassProgress,
-    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress, AdminQuest, AdminQuestProgress)
+    QuestProgress, Season, AuditLog, EconomyLedger, PromoCode, PromoRedemption, SupportMessage, GuessPhotoPlayer, GuessPhotoSession, GuessPhotoGroupSession, EventProgress, AdminQuest, AdminQuestProgress, PackConfig)
 from .seed import seed_cards
-from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr
+from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr, rarity_pick
 from .worker import run_worker, prepare_match, process_match, update_admin_quest_match
 from .team_art import render_team_art_image
 from io import BytesIO
@@ -858,46 +858,165 @@ async def main():
         label='Telegram Stars' if method=='stars' else 'ЮKassa / СБП'
         await c.answer(f'{label}: приём платежей ещё не подключён.',show_alert=True)
 
+    # Персональный магазин скидок: два периода в сутки, три предложения на период.
+    # Список и уже показанные за день предложения хранятся отдельно для каждого игрока.
+    def discount_offer_catalog():
+        offers = [
+            {'key':'coin_s','kind':'regular','title':'🪙 Маленький монетный набор','size':'Маленький','old':16,'price':10,'coins':15000,'gems':0,'packs':[]},
+            {'key':'coin_m','kind':'regular','title':'🪙 Средний монетный набор','size':'Средний','old':45,'price':30,'coins':60000,'gems':0,'packs':[]},
+            {'key':'coin_l','kind':'regular','title':'🪙 Большой монетный набор','size':'Большой','old':110,'price':75,'coins':200000,'gems':0,'packs':[]},
+            {'key':'coin_g','kind':'regular','title':'🪙 Гигантский монетный набор','size':'Гигантский','old':210,'price':150,'coins':500000,'gems':0,'packs':[]},
+            {'key':'gem_s','kind':'regular','title':'💎 Маленький кристальный набор','size':'Маленький','old':16,'price':10,'coins':0,'gems':150,'packs':[]},
+            {'key':'gem_m','kind':'regular','title':'💎 Средний кристальный набор','size':'Средний','old':45,'price':30,'coins':0,'gems':600,'packs':[]},
+            {'key':'gem_l','kind':'regular','title':'💎 Большой кристальный набор','size':'Большой','old':110,'price':75,'coins':0,'gems':2000,'packs':[]},
+            {'key':'gem_g','kind':'regular','title':'💎 Гигантский кристальный набор','size':'Гигантский','old':210,'price':150,'coins':0,'gems':5000,'packs':[]},
+            {'key':'pack_s','kind':'regular','title':'📦 Маленький набор паков','size':'Маленький','old':20,'price':12,'coins':0,'gems':0,'packs':['Обычный','Обычный','Премиум']},
+            {'key':'pack_m','kind':'regular','title':'📦 Средний набор паков','size':'Средний','old':55,'price':35,'coins':0,'gems':0,'packs':['Премиум','Премиум','Премиум']},
+            {'key':'pack_l','kind':'regular','title':'📦 Большой набор паков','size':'Большой','old':130,'price':90,'coins':0,'gems':0,'packs':['Элитный','Элитный','Мифический']},
+            {'key':'pack_g','kind':'regular','title':'📦 Гигантский набор паков','size':'Гигантский','old':260,'price':190,'coins':0,'gems':0,'packs':['Хроматический','Хроматический','Хроматический','Легендарный']},
+            {'key':'mix_s','kind':'regular','title':'🎁 Маленький сборник','size':'Маленький','old':24,'price':15,'coins':10000,'gems':100,'packs':['Обычный']},
+            {'key':'mix_m','kind':'regular','title':'🎁 Средний сборник','size':'Средний','old':70,'price':45,'coins':40000,'gems':400,'packs':['Премиум','Премиум']},
+            {'key':'mix_l','kind':'regular','title':'🎁 Большой сборник','size':'Большой','old':160,'price':110,'coins':100000,'gems':1000,'packs':['Элитный','Элитный']},
+            {'key':'mix_g','kind':'regular','title':'🎁 Гигантский сборник','size':'Гигантский','old':340,'price':240,'coins':250000,'gems':2500,'packs':['Хроматический','Хроматический','Хроматический','Легендарный']},
+            {'key':'secret_a','kind':'secret','title':'🎁 Секретный сундук коллекционера','size':'Секретный','old':100,'price':65,'coins':30000,'gems':500,'packs':['Элитный','Мифический']},
+            {'key':'secret_b','kind':'secret','title':'🎁 Секретный кристальный тайник','size':'Секретный','old':85,'price':55,'coins':15000,'gems':1200,'packs':['Премиум']},
+            {'key':'secret_c','kind':'secret','title':'🎁 Секретный запас чемпиона','size':'Секретный','old':180,'price':120,'coins':100000,'gems':700,'packs':['Элитный','Элитный','Легендарный']},
+            {'key':'secret_d','kind':'secret','title':'🎁 Секретный набор легенды','size':'Секретный','old':300,'price':200,'coins':50000,'gems':2000,'packs':['Хроматический','Легендарный']},
+            {'key':'super_a','kind':'super','title':'🔥 Суперскидка: мешок монет','size':'Суперскидка дня','old':90,'price':45,'coins':150000,'gems':0,'packs':['Премиум']},
+            {'key':'super_b','kind':'super','title':'🔥 Суперскидка: кристальный сундук','size':'Суперскидка дня','old':120,'price':60,'coins':0,'gems':1800,'packs':['Элитный']},
+            {'key':'super_c','kind':'super','title':'🔥 Суперскидка: карточный арсенал','size':'Суперскидка дня','old':180,'price':90,'coins':25000,'gems':300,'packs':['Элитный','Мифический','Легендарный']},
+            {'key':'super_d','kind':'super','title':'🔥 Суперскидка: сокровища KOSH','size':'Суперскидка дня','old':360,'price':180,'coins':200000,'gems':2000,'packs':['Хроматический','Хроматический','Легендарный']}
+        ]
+        return {item['key']:item for item in offers}
+
+    async def get_discount_shop(session, user_id):
+        today=datetime.now(MOSCOW).date().isoformat()
+        slot=0 if datetime.now(MOSCOW).hour<12 else 1
+        period=f'{today}:{slot}'
+        setting=await session.get(AppSetting,f'discount_shop:{user_id}')
+        state={}
+        if setting and setting.setting_value:
+            try: state=json.loads(setting.setting_value)
+            except Exception: state={}
+        seen=list(state.get('seen',[])) if state.get('date')==today else []
+        if state.get('period')!=period or not state.get('offers'):
+            catalog=discount_offer_catalog()
+            def pick(kind):
+                available=[key for key,item in catalog.items() if item['kind']==kind and key not in seen]
+                if not available:
+                    available=[key for key,item in catalog.items() if item['kind']==kind]
+                key=random.choice(available)
+                seen.append(key)
+                return key
+            selected=[pick('super'),pick('secret'),pick('regular')]
+            random.shuffle(selected)
+            state={'date':today,'period':period,'seen':seen,'offers':selected,'purchased':[]}
+            payload=json.dumps(state,ensure_ascii=False)
+            if setting:
+                setting.setting_value=payload
+            else:
+                session.add(AppSetting(setting_key=f'discount_shop:{user_id}',setting_value=payload))
+            await session.commit()
+        return state,discount_offer_catalog()
+
+    def discount_offer_description(item):
+        parts=[]
+        if item['coins']: parts.append(f"🪙 {item['coins']:,} монет".replace(',',' '))
+        if item['gems']: parts.append(f"💎 {item['gems']:,} алмазов".replace(',',' '))
+        if item['packs']: parts.append('📦 '+', '.join(item['packs']))
+        return '\\n'.join(parts) or 'Набор'
+
     @dp.callback_query(F.data == 'donate:offers')
     async def donation_offers(c:CallbackQuery):
+        async with Session() as s:
+            state,catalog=await get_discount_shop(s,c.from_user.id)
+            user=await s.get(User,c.from_user.id)
+            balance=int(user.kosh_coins or 0) if user else 0
         kb=InlineKeyboardBuilder()
-        for key,label in [
-            ('starter','🎁 Стартовый набор'),
-            ('crystal','💎 Кристальный набор'),
-            ('collector','🃏 Набор коллекционера'),
-            ('champion','🏆 Набор чемпиона'),
-            ('legend','👑 Легендарный набор')
-        ]:
-            kb.button(text=label,callback_data=f'donate:offer:{key}')
+        for key in state['offers']:
+            item=catalog[key]
+            label=f"{item['title']} · {item['price']} KOSH"
+            kb.button(text=label[:60],callback_data=f"dshop:view:{key}")
+        kb.button(text='🔄 Обновить предложения',callback_data='donate:offers')
         kb.button(text='⬅️ Назад',callback_data='donate:main')
         kb.adjust(1)
         await c.message.answer(
-            '🔥 <b>СПЕЦИАЛЬНЫЕ ПРЕДЛОЖЕНИЯ</b>\nНаборы объединяют игровые паки, алмазы и монеты. Ассортимент будет обновляться; ниже — категории наборов.',
+            f"🔥 <b>ПЕРСОНАЛЬНЫЕ СКИДКИ</b>\\nУ вас 3 предложения на ближайшие 12 часов. Следующее обновление — в {'12:00' if datetime.now(MOSCOW).hour<12 else '00:00'} МСК.\\n\\n💠 Ваш баланс: <b>{balance} KOSH COINS</b>\\nСостав и скидки индивидуальны для каждого игрока. Секретный набор и суперскидка входят в тройку.",
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
-    @dp.callback_query(F.data.startswith('donate:offer:'))
-    async def donation_offer_detail(c:CallbackQuery):
+    @dp.callback_query(F.data.startswith('dshop:view:'))
+    async def discount_offer_view(c:CallbackQuery):
         key=c.data.rsplit(':',1)[1]
-        offers={
-            'starter':('🎁 <b>СТАРТОВЫЙ НАБОР</b>','Алмазы + монеты + набор базовых и премиальных паков. Для быстрого старта коллекции.'),
-            'crystal':('💎 <b>КРИСТАЛЬНЫЙ НАБОР</b>','Алмазы + монеты + паки, которые можно открывать за алмазы.'),
-            'collector':('🃏 <b>НАБОР КОЛЛЕКЦИОНЕРА</b>','Алмазы + монеты + премиальные и элитные паки для расширения коллекции.'),
-            'champion':('🏆 <b>НАБОР ЧЕМПИОНА</b>','Алмазы + монеты + элитные и легендарные паки.'),
-            'legend':('👑 <b>ЛЕГЕНДАРНЫЙ НАБОР</b>','Алмазы + монеты + легендарные и хроматические паки.')
-        }
-        item=offers.get(key)
-        if not item:
-            await c.answer('Набор не найден.',show_alert=True); return
-        title,description=item
+        async with Session() as s:
+            state,catalog=await get_discount_shop(s,c.from_user.id)
+            item=catalog.get(key)
+            available=key in state.get('offers',[]) and key not in state.get('purchased',[])
+        if not item or not available:
+            await c.answer('Это предложение уже недоступно. Откройте актуальные скидки.',show_alert=True); return
         kb=InlineKeyboardBuilder()
-        kb.button(text='🔥 Другие предложения',callback_data='donate:offers')
-        kb.button(text='⬅️ В донат-центр',callback_data='donate:main')
+        kb.button(text=f"🛒 Купить за {item['price']} KOSH",callback_data=f'dshop:buy:{key}')
+        kb.button(text='⬅️ К предложениям',callback_data='donate:offers')
         kb.adjust(1)
         await c.message.answer(
-            f'{title}\n{description}\n\nСостав в точных количествах и цена будут показаны после утверждения тарифов и подключения оплаты. Покупка пока недоступна.',
+            f"<b>{item['title']}</b>\\n{discount_offer_description(item)}\\n\\nСтарая цена: <s>{item['old']} KOSH</s>\\n🔥 Цена со скидкой: <b>{item['price']} KOSH COINS</b>",
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
+
+    @dp.callback_query(F.data.startswith('dshop:buy:'))
+    async def discount_offer_buy(c:CallbackQuery):
+        key=c.data.rsplit(':',1)[1]
+        catalog=discount_offer_catalog()
+        item=catalog.get(key)
+        if not item:
+            await c.answer('Набор не найден.',show_alert=True); return
+        awarded=[]
+        try:
+            async with Session() as s:
+                user=await s.scalar(select(User).where(User.id==c.from_user.id).with_for_update())
+                if not user:
+                    raise ValueError('Профиль игрока не найден.')
+                state,unused=await get_discount_shop(s,c.from_user.id)
+                if key not in state.get('offers',[]) or key in state.get('purchased',[]):
+                    raise ValueError('Это предложение уже куплено или больше не действует.')
+                if int(user.kosh_coins or 0)<item['price']:
+                    raise ValueError(f"Недостаточно KOSH COINS. Нужно {item['price']}, у вас {user.kosh_coins}.")
+                # Prepare all pack cards before charging, so an unavailable rarity never costs currency.
+                pack_cards=[]
+                for pack_name in item['packs']:
+                    cfg=await s.get(PackConfig,pack_name)
+                    odds=PACKS[pack_name]['odds'] if pack_name=='Обычный' or not cfg else cfg.odds
+                    rarity=rarity_pick(adjust_pack_odds(pack_name,odds))
+                    card=await s.scalar(select(Card).where(
+                        Card.active.is_(True),Card.source!='demo',Card.rarity==rarity
+                    ).order_by(func.random()).limit(1))
+                    if not card:
+                        raise ValueError(f"Для пака «{pack_name}» пока нет карточек выпавшей редкости. Покупка не списана, попробуйте позже.")
+                    pack_cards.append((pack_name,card))
+                user.kosh_coins-=item['price']
+                user.coins+=item['coins']
+                user.gems+=item['gems']
+                for pack_name,card in pack_cards:
+                    s.add(OwnedCard(user_id=user.id,card_id=card.id,slot=''))
+                    awarded.append(f"{pack_name}: {card.player_name} ({card.rarity})")
+                s.add(EconomyLedger(user_id=user.id,currency='kosh',amount=-item['price'],reason='discount_offer',reference_id=0))
+                if item['coins']:
+                    s.add(EconomyLedger(user_id=user.id,currency='coins',amount=item['coins'],reason='discount_offer',reference_id=0))
+                if item['gems']:
+                    s.add(EconomyLedger(user_id=user.id,currency='gems',amount=item['gems'],reason='discount_offer',reference_id=0))
+                state.setdefault('purchased',[]).append(key)
+                setting=await s.get(AppSetting,f'discount_shop:{c.from_user.id}')
+                if setting: setting.setting_value=json.dumps(state,ensure_ascii=False)
+                await s.commit()
+                balance=user.kosh_coins
+        except ValueError as exc:
+            await c.answer(str(exc)[:190],show_alert=True); return
+        summary=discount_offer_description(item)
+        pack_summary='\\n'.join(awarded) if awarded else ''
+        await c.message.answer(
+            f"✅ <b>Набор куплен!</b>\\n{summary}\\n💠 Списано: {item['price']} KOSH COINS\\n💠 Остаток: {balance} KOSH COINS"+(f"\\n\\nПолученные карточки:\\n{pack_summary}" if pack_summary else ''),
+            parse_mode='HTML')
+        await c.answer('Покупка успешна!')
 
     @dp.callback_query(F.data == 'donate:info')
     async def donation_info(c:CallbackQuery):
