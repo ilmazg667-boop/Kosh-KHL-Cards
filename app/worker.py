@@ -1430,7 +1430,7 @@ async def process_khl_cup_schedule(bot):
                 else:
                     cup.playoff_size=8 if len(entries)<=16 else 16
                     await _build_khl_cup_league_schedule(s,cup,[e.user_id for e in entries])
-                    notifications.extend((e.user_id,'🔒 Регистрация закрыта. Первый матч сезона — в понедельник в 09:00 МСК.') for e in entries)
+                    notifications.extend((e.user_id,'🔒 Регистрация закрыта. Первый матч сезона — в понедельник в 12:10 МСК.') for e in entries)
         # Find this week's Cup, keyed by Monday.
         iso=current.date().isocalendar()
         week_key=f'{iso.year}-W{iso.week:02d}'
@@ -1470,7 +1470,7 @@ async def process_khl_cup_schedule(bot):
             schedule_update_marker=await s.get(AppSetting,schedule_update_key)
             if not schedule_update_marker and cup.status in ('closed','running'):
                 all_slots=(await s.scalars(select(KhlCupMatch).where(
-                    KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',
+                    KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',KhlCupMatch.status=='scheduled',
                     KhlCupMatch.scheduled_at.is_not(None)
                 ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
                 if all_slots:
@@ -1482,7 +1482,7 @@ async def process_khl_cup_schedule(bot):
                         if slot_time.tzinfo is None: slot_time=slot_time.replace(tzinfo=MOSCOW)
                         else: slot_time=slot_time.astimezone(MOSCOW)
                         schedule_lines.append(f'{slot_time:%d.%m %H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>')
-                    full_schedule='\\n'.join(schedule_lines)
+                    full_schedule='\n'.join(schedule_lines)
                     all_entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
                     notifications.extend((entry.user_id,full_schedule) for entry in all_entries)
                     s.add(AppSetting(setting_key=schedule_update_key,setting_value='sent'))
