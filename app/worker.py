@@ -1443,6 +1443,22 @@ async def process_khl_cup_schedule(bot):
         iso=current.date().isocalendar()
         week_key=f'{iso.year}-W{iso.week:02d}'
         cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==week_key).with_for_update())
+        global _LAST_KHL_CUP_DIAG
+        diag_minute=current.strftime('%Y-%m-%d %H:%M')
+        if globals().get('_LAST_KHL_CUP_DIAG')!=diag_minute:
+            globals()['_LAST_KHL_CUP_DIAG']=diag_minute
+            if cup:
+                diag_counts={}
+                for status,count in (await s.execute(
+                    select(KhlCupMatch.status,func.count(KhlCupMatch.id))
+                    .where(KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league')
+                    .group_by(KhlCupMatch.status)
+                )).all():
+                    diag_counts[status]=count
+                logger.info('KHL Cup scheduler state: local=%s week_key=%s cup_id=%s cup_status=%s slot_statuses=%s',
+                            current.isoformat(),week_key,cup.id,cup.status,diag_counts)
+            else:
+                logger.warning('KHL Cup scheduler: no cup found for local=%s week_key=%s',current.isoformat(),week_key)
         if cup and current.weekday()==6 and clock>=(8,0) and cup.status=='running':
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
                 KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
@@ -1565,6 +1581,9 @@ async def process_khl_cup_schedule(bot):
                 if due:
                     logger.info('KHL Cup catch-up: cup=%s overdue_matches_to_queue=%s status=%s current=%s',
                                 cup.id,len(due),cup.status,current.isoformat())
+                elif scheduled_rows and globals().get('_LAST_KHL_CUP_DIAG')==diag_minute:
+                    logger.info('KHL Cup scheduler: no due slots; cup=%s current=%s scheduled_rows=%s',
+                                cup.id,current.isoformat(),len(scheduled_rows))
                 for row in due:
                     home=await s.get(User,row.home_user_id)
                     away=await s.get(User,row.away_user_id) if row.away_user_id else None
