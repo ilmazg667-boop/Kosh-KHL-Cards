@@ -1505,7 +1505,7 @@ async def process_khl_cup_schedule(bot):
                         home_nick=await cup_player_nick(s,slot_row.home_user_id)
                         away_nick=await cup_player_nick(s,slot_row.away_user_id)
                         schedule_lines.append(f'{slot_time:%d.%m %H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>')
-                    full_schedule='\\n'.join(schedule_lines)
+                    full_schedule='\n'.join(schedule_lines)
                     all_entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
                     notifications.extend((entry.user_id,full_schedule) for entry in all_entries)
                     s.add(AppSetting(setting_key=schedule_update_key,setting_value='sent'))
