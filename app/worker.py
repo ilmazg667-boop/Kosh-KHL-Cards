@@ -1576,6 +1576,29 @@ async def process_khl_cup_schedule(bot):
                         slot_time=slot_time.replace(tzinfo=MOSCOW)
                     else:
                         slot_time=slot_time.astimezone(MOSCOW)
+                    # Send one personal reminder in the ten-minute window before kickoff.
+                    if candidate.status=='scheduled' and not candidate.match_id:
+                        minutes_left=(slot_time-current).total_seconds()/60
+                        reminder_key=f'khl_cup_10m_reminder:{candidate.id}'
+                        reminder_marker=await s.get(AppSetting,reminder_key)
+                        if 0 < minutes_left <= 10 and not reminder_marker:
+                            opponent=await cup_player_nick(
+                                s,candidate.away_user_id if candidate.home_user_id else candidate.home_user_id
+                            )
+                            reminder_text=(
+                                '⏰ <b>До матча 10 минут!</b>\n'
+                                'Соберите свой наилучший состав, для победы!\n'
+                                f'🏒 Начало в {slot_time:%H:%M} МСК'
+                            )
+                            for uid in (candidate.home_user_id,candidate.away_user_id):
+                                if uid:
+                                    notifications.append((uid,reminder_text))
+                            s.add(AppSetting(setting_key=reminder_key,setting_value='sent'))
+                    
+                    if slot_time.tzinfo is None:
+                        slot_time=slot_time.replace(tzinfo=MOSCOW)
+                    else:
+                        slot_time=slot_time.astimezone(MOSCOW)
                     if slot_time<=current and (candidate.status=='scheduled' or not candidate.match_id):
                         due.append(candidate)
                 if due:
