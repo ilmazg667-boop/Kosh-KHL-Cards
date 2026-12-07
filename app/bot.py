@@ -796,6 +796,8 @@ async def main():
     async def help_cmd(m):
         await m.answer('Команды игрока:\n/equip ID POS — поставить карточку в состав\n/pve — матчи против AI\n/pvp — обычный PvP поиск\n/ranked — рейтинговый поиск\n/challenge ID [ставка] — вызов игрока\n/cancelchallenge — отменить исходящий вызов\n/sell ID PRICE — выставить на рынок\n/buy ID — купить лот\n/trades — обмены карточками через кнопки\n/auction_submit ID — передать карточку администрации\n/bid AUCTION_ID AMOUNT — ставка\n/tournament — ежедневный турнир\n/clan create НАЗВАНИЕ | /clan join ID | /clan invite USER_ID | /clan role USER_ID admin|member | /clan transfer USER_ID | /clan kick USER_ID | /clan leave | /clanbattle — недельная клановая битва\n/bp — Battle Pass с 10 страницами уровней\n/match — статус и текущая трансляция\n/leaderboard — рейтинг игроков\n/promo КОД — активировать промокод.')
 
+    @dp.message(Command('balance'))
+    @dp.message(lambda m: m.text and m.text.strip().casefold()=='баланс')
     @dp.message(F.text=='🪙 Баланс')
     async def balance(m):
         async with Session() as s:
