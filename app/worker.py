@@ -868,13 +868,13 @@ async def process_match(match_id,bot):
             home_name=m.home_name or 'Команда 1'
             if m.mode in ('cup','cup_bot'):
                 home_user=await s.get(User,m.home_user_id)
-        home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
-        home_name=f'{home_nick} (@{home_user.username.lstrip("@")})' if home_user and home_user.username else home_nick
+                home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
+                home_name=f'{home_nick} (@{home_user.username.lstrip("@")})' if home_user and home_user.username else home_nick
             away_name=m.away_name or 'Команда 2'
             if m.mode in ('cup','cup_bot'):
                 away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
-        away_nick=(away_user.team_name or away_user.first_name or ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}')) if away_user else 'Команда бота'
-        away_name=f'{away_nick} (@{away_user.username.lstrip("@")})' if away_user and away_user.username else away_nick
+                away_nick=(away_user.team_name or away_user.first_name or ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}')) if away_user else 'Команда бота'
+                away_name=f'{away_nick} (@{away_user.username.lstrip("@")})' if away_user and away_user.username else away_nick
             # Calculate the live scoreboard from all events already reached.
             prior_events=available[:previous_index]
             live_home=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='home')
@@ -1554,12 +1554,13 @@ async def process_khl_cup_schedule(bot):
                 for row in due:
                     home=await s.get(User,row.home_user_id)
                     away=await s.get(User,row.away_user_id) if row.away_user_id else None
+                    home_nick=(home.team_name or home.first_name or 'Игрок') if home else 'Игрок'
+                    away_nick=(away.team_name or away.first_name or 'Команда бота') if away else 'Команда бота'
+                    home_name=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
+                    away_name=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
                     match=Match(mode='cup_bot' if not row.away_user_id else 'cup',status='queued',
                         home_user_id=row.home_user_id,away_user_id=row.away_user_id,
-                        home_nick=(home.team_name or home.first_name or 'Игрок') if home else 'Игрок'
-                        home_name=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
-                        away_nick=(away.team_name or away.first_name or 'Команда бота') if away else 'Команда бота'
-                        away_name=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
+                        home_name=home_name,away_name=away_name,
                         home_power=70,away_power=70,league='КХЛ')
                     s.add(match); await s.flush()
                     row.match_id=match.id; row.status='queued'
