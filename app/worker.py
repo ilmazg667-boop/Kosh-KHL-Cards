@@ -186,8 +186,10 @@ async def prepare_match(match_id,bot=None):
         away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
         away_display=(getattr(away_user,'team_name',None) or m.away_name or 'Команда соперника')
         if m.mode in ('cup','cup_bot'):
-            home_display=('@'+home_user.username.lstrip('@')) if home_user and home_user.username else (' '.join(x for x in (home_user.first_name,home_user.last_name) if x) if home_user else f'Игрок {m.home_user_id}')
-            away_display=('@'+away_user.username.lstrip('@')) if away_user and away_user.username else (' '.join(x for x in (away_user.first_name,away_user.last_name) if x) if away_user else 'Команда бота')
+            home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
+            away_nick=(away_user.team_name or away_user.first_name or 'Команда бота') if away_user else 'Команда бота'
+            home_display=f"{home_nick} (@{home_user.username.lstrip('@')})" if home_user and home_user.username else home_nick
+            away_display=f"{away_nick} (@{away_user.username.lstrip('@')})" if away_user and away_user.username else away_nick
 
         lineups=[
             (home,home_chem,m.home_power,home_display,'🔴 ПЕРВАЯ КОМАНДА'),
@@ -1336,8 +1338,8 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
     for index,(home_id,away_id) in enumerate(pairings,1):
         home=await session.get(User,home_id)
         away=await session.get(User,away_id)
-        home_name=('@'+home.username.lstrip('@')) if home and home.username else (' '.join(x for x in (home.first_name,home.last_name) if x) if home else f'Игрок {home_id}')
-        away_name=('@'+away.username.lstrip('@')) if away and away.username else (' '.join(x for x in (away.first_name,away.last_name) if x) if away else f'Игрок {away_id}')
+        home_name=(f"{(home.team_name or home.first_name or f'Игрок {home_id}')} (@{home.username.lstrip('@')})" if home and home.username else ((home.team_name or home.first_name or f'Игрок {home_id}') if home else f'Игрок {home_id}'))
+        away_name=(f"{(away.team_name or away.first_name or f'Игрок {away_id}')} (@{away.username.lstrip('@')})" if away and away.username else ((away.team_name or away.first_name or f'Игрок {away_id}') if away else f'Игрок {away_id}'))
         match=None
         if start_now:
             match=Match(mode='cup',status='queued',home_user_id=home_id,away_user_id=away_id,
@@ -1405,12 +1407,11 @@ async def process_khl_cup_schedule(bot):
         player=await session.get(User,user_id)
         if not player:
             return f'Игрок {user_id}'
-        if player.username:
-            return '@'+player.username.lstrip('@')
-        full_name=' '.join(x for x in (player.first_name,player.last_name) if x).strip()
-        if full_name:
-            return full_name
-        return player.team_name if player.team_name and player.team_name!='Моя команда' else f'Игрок {user_id}'
+        nick=(player.team_name or '').strip()
+        if not nick or nick=='Моя команда':
+            nick=(player.first_name or '').strip() or f'Игрок {user_id}'
+        username=('@'+player.username.lstrip('@')) if player.username else ''
+        return f'{nick} ({username})' if username else nick
     async with Session() as s:
         if current.weekday()==6 and clock>=(19,0):
             next_monday=current.date()+timedelta(days=1)
@@ -1469,23 +1470,38 @@ async def process_khl_cup_schedule(bot):
                 cup.status='running'
                 if not cup.started_at: cup.started_at=current
             # One-time full-week schedule update: notify every entrant with the new Moscow start times.
-            schedule_update_key=f'khl_cup_schedule_1210_1710:{cup.id}'
+            schedule_update_key=f'khl_cup_schedule_1210_1710_v2:{cup.id}'
             schedule_update_marker=await s.get(AppSetting,schedule_update_key)
-            if not schedule_update_marker and cup.status in ('closed','running'):
+            if not schedule_update_marker:
                 all_slots=(await s.scalars(select(KhlCupMatch).where(
-                    KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',KhlCupMatch.status=='scheduled',
+                    KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',
                     KhlCupMatch.scheduled_at.is_not(None)
                 ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
                 if all_slots:
-                    schedule_lines=['🏒 <b>ОБНОВЛЁННОЕ РАСПИСАНИЕ КУБКА КХЛ</b>','⏰ Время указано по Москве.']
+                    schedule_lines=['🏒 <b>РАСПИСАНИЕ МАТЧЕЙ КУБКА КХЛ</b>','⏰ Время указано по Москве.','','📌 <b>Сегодняшние матчи:</b>']
+                    today_rows=[]
                     for slot_row in all_slots:
-                        home_nick=await cup_player_nick(s,slot_row.home_user_id)
-                        away_nick=await cup_player_nick(s,slot_row.away_user_id)
                         slot_time=slot_row.scheduled_at
                         if slot_time.tzinfo is None: slot_time=slot_time.replace(tzinfo=MOSCOW)
                         else: slot_time=slot_time.astimezone(MOSCOW)
+                        if slot_time.date()==current.date(): today_rows.append((slot_row,slot_time))
+                    if today_rows:
+                        for slot_row,slot_time in today_rows:
+                            home_nick=await cup_player_nick(s,slot_row.home_user_id)
+                            away_nick=await cup_player_nick(s,slot_row.away_user_id)
+                            schedule_lines.append(f'{slot_time:%H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>')
+                    else:
+                        schedule_lines.append('На сегодня матчей по расписанию нет.')
+                    schedule_lines.extend(['','📅 <b>Остальные матчи регулярного этапа:</b>'])
+                    for slot_row in all_slots:
+                        slot_time=slot_row.scheduled_at
+                        if slot_time.tzinfo is None: slot_time=slot_time.replace(tzinfo=MOSCOW)
+                        else: slot_time=slot_time.astimezone(MOSCOW)
+                        if slot_time.date()<=current.date(): continue
+                        home_nick=await cup_player_nick(s,slot_row.home_user_id)
+                        away_nick=await cup_player_nick(s,slot_row.away_user_id)
                         schedule_lines.append(f'{slot_time:%d.%m %H:%M} — <b>{html.escape(home_nick)}</b> vs <b>{html.escape(away_nick)}</b>')
-                    full_schedule='\n'.join(schedule_lines)
+                    full_schedule='\\n'.join(schedule_lines)
                     all_entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id))).all()
                     notifications.extend((entry.user_id,full_schedule) for entry in all_entries)
                     s.add(AppSetting(setting_key=schedule_update_key,setting_value='sent'))
