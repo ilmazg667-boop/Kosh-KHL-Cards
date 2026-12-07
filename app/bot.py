@@ -958,8 +958,9 @@ async def main():
         kb.button(text=f"🛒 Купить за {item['price']} KOSH",callback_data=f'dshop:buy:{key}')
         kb.button(text='⬅️ К предложениям',callback_data='donate:offers')
         kb.adjust(1)
+        description=('🎁 Состав секретный: внутри гарантированно есть игровые награды. Откроется после покупки.' if item['kind']=='secret' else discount_offer_description(item))
         await c.message.answer(
-            f"<b>{item['title']}</b>\n{discount_offer_description(item)}\n\nСтарая цена: <s>{item['old']} KOSH</s>\n🔥 Цена со скидкой: <b>{item['price']} KOSH COINS</b>",
+            f"<b>{item['title']}</b>\n{description}\n\nСтарая цена: <s>{item['old']} KOSH</s>\n🔥 Цена со скидкой: <b>{item['price']} KOSH COINS</b>",
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
@@ -998,8 +999,8 @@ async def main():
                 user.gems+=item['gems']
                 for pack_name,card in pack_cards:
                     s.add(OwnedCard(user_id=user.id,card_id=card.id,slot=''))
-                    awarded.append(f"{pack_name}: {card.player_name} ({card.rarity})")
-                s.add(EconomyLedger(user_id=user.id,currency='kosh',amount=-item['price'],reason='discount_offer',reference_id=0))
+                    awarded.append(f"{pack_name}: {html.escape(card.player_name)} ({card.rarity})")
+                s.add(EconomyLedger(user_id=user.id,currency='kosh_coins',amount=-item['price'],reason='discount_offer',reference_id=0))
                 if item['coins']:
                     s.add(EconomyLedger(user_id=user.id,currency='coins',amount=item['coins'],reason='discount_offer',reference_id=0))
                 if item['gems']:
