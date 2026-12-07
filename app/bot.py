@@ -819,7 +819,7 @@ async def main():
         # Also called by the main player-menu dispatcher through its message proxy.
         target=c.message.answer if hasattr(c,'message') else c.answer
         await target(
-            '💳 <b>ДОНАТ-ЦЕНТР KOSH</b>\\nВыберите, что хотите сделать: пополнить одну из валют или посмотреть специальные наборы.',
+            '💳 <b>ДОНАТ-ЦЕНТР KOSH</b>\nВыберите, что хотите сделать: пополнить одну из валют или посмотреть специальные наборы.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
         if hasattr(c,'message'):
             await c.answer()
@@ -827,7 +827,7 @@ async def main():
     @dp.callback_query(F.data == 'donate:replenish')
     async def donation_replenish(c:CallbackQuery):
         await c.message.answer(
-            '💎 <b>ПОПОЛНЕНИЕ БАЛАНСА</b>\\nВыберите валюту для пополнения. Обычные монеты, алмазы и премиальная валюта KOSH COINS отображаются отдельно.',
+            '💎 <b>ПОПОЛНЕНИЕ БАЛАНСА</b>\nВыберите валюту для пополнения. Обычные монеты, алмазы и премиальная валюта KOSH COINS отображаются отдельно.',
             reply_markup=donation_replenish_keyboard(),parse_mode='HTML')
         await c.answer()
 
@@ -848,7 +848,7 @@ async def main():
         kb.button(text='⬅️ К валютам',callback_data='donate:replenish')
         kb.adjust(1)
         await c.message.answer(
-            f'<b>{title}</b>\\n{description}\\n\\nПлатёжные варианты: Telegram Stars или ЮKassa / СБП. Каталог сумм и оформление оплаты появятся после подключения платёжных уведомлений.',
+            f'<b>{title}</b>\n{description}\n\nПлатёжные варианты: Telegram Stars или ЮKassa / СБП. Каталог сумм и оформление оплаты появятся после подключения платёжных уведомлений.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
@@ -872,7 +872,7 @@ async def main():
         kb.button(text='⬅️ Назад',callback_data='donate:main')
         kb.adjust(1)
         await c.message.answer(
-            '🔥 <b>СПЕЦИАЛЬНЫЕ ПРЕДЛОЖЕНИЯ</b>\\nНаборы объединяют игровые паки, алмазы и монеты. Ассортимент будет обновляться; ниже — категории наборов.',
+            '🔥 <b>СПЕЦИАЛЬНЫЕ ПРЕДЛОЖЕНИЯ</b>\nНаборы объединяют игровые паки, алмазы и монеты. Ассортимент будет обновляться; ниже — категории наборов.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
@@ -895,14 +895,14 @@ async def main():
         kb.button(text='⬅️ В донат-центр',callback_data='donate:main')
         kb.adjust(1)
         await c.message.answer(
-            f'{title}\\n{description}\\n\\nСостав в точных количествах и цена будут показаны после утверждения тарифов и подключения оплаты. Покупка пока недоступна.',
+            f'{title}\n{description}\n\nСостав в точных количествах и цена будут показаны после утверждения тарифов и подключения оплаты. Покупка пока недоступна.',
             reply_markup=kb.as_markup(),parse_mode='HTML')
         await c.answer()
 
     @dp.callback_query(F.data == 'donate:info')
     async def donation_info(c:CallbackQuery):
         await c.message.answer(
-            'ℹ️ <b>О ДОНАТЕ</b>\\nВ игре используются три отдельные валюты: монеты, алмазы и KOSH COINS. KOSH COINS — премиальная валюта. Планируемые способы оплаты: Telegram Stars и ЮKassa / СБП.',
+            'ℹ️ <b>О ДОНАТЕ</b>\nВ игре используются три отдельные валюты: монеты, алмазы и KOSH COINS. KOSH COINS — премиальная валюта. Планируемые способы оплаты: Telegram Stars и ЮKassa / СБП.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
         await c.answer()
 
