@@ -2858,7 +2858,7 @@ async def main():
                         lines.append(f'{place}. {html.escape(name)} — {entry.points} очк. · {entry.games} матч. · {entry.wins} побед')
                 if cup.champion_id:
                     champion=await s.get(User,cup.champion_id)
-                    lines.append(f'\\n🥇 Чемпион недели: <b>{html.escape(("@"+champion.username.lstrip("@")) if champion and champion.username else (" ".join(x for x in (champion.first_name,champion.last_name) if x) if champion else str(cup.champion_id)))}</b>')
+                    lines.append(f'\n🥇 Чемпион недели: <b>{html.escape(("@"+champion.username.lstrip("@")) if champion and champion.username else (" ".join(x for x in (champion.first_name,champion.last_name) if x) if champion else str(cup.champion_id)))}</b>')
             else:
                 lines.append('🔒 Регистрация закрыта.')
                 lines.append('📅 Расписание матчей будет опубликовано в 08:00 МСК.')
