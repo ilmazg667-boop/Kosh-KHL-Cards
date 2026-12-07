@@ -1350,7 +1350,7 @@ async def _build_khl_cup_league_schedule(session,cup,participants):
     pair_counts={}
     created=[]
     for day in range(6):
-        for slot,hour in enumerate((12,18)):
+        for slot,hour in enumerate((9,15)):
             shuffled=participants[:]
             random.shuffle(shuffled)
             pairs=[]
@@ -1439,6 +1439,19 @@ async def process_khl_cup_schedule(bot):
                 cup.status='completed'; cup.finished_at=current
                 notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
         if cup and cup.status in ('closed','running','playoffs'):
+            # Align this week's legacy slots with the published 09:00 / 15:00 schedule.
+            # Only untouched scheduled rows are shifted; started/completed games stay intact.
+            if current.weekday()<6 and cup.status in ('closed','running'):
+                legacy_slots=(await s.scalars(select(KhlCupMatch).where(
+                    KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',
+                    KhlCupMatch.status=='scheduled',KhlCupMatch.scheduled_at.is_not(None)
+                ).with_for_update())).all()
+                for legacy in legacy_slots:
+                    slot_time=legacy.scheduled_at
+                    if slot_time.hour==12:
+                        legacy.scheduled_at=slot_time.replace(hour=9)
+                    elif slot_time.hour==18:
+                        legacy.scheduled_at=slot_time.replace(hour=15)
             if current.weekday()<6 and cup.status=='closed':
                 cup.status='running'; cup.started_at=current
             if (current.weekday()<6 or current.weekday()==6 and cup.status=='playoffs') and clock>=(8,0):
