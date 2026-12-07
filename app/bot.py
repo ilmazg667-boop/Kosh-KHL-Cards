@@ -6876,7 +6876,7 @@ async def main():
             s.add(PromoRedemption(promo_code=code,user_id=u.id,coins_awarded=promo.reward_coins,gems_awarded=promo.reward_gems,kosh_coins_awarded=promo.reward_kosh_coins,
                 xp_awarded=promo.reward_xp,premium_awarded=promo.reward_premium))
             await s.commit()
-        await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
+        await m.answer(f'🎉 Промокод {code} активирован!\nПолучено: {promo.reward_kosh_coins} KOSH COINS · {promo.reward_coins} 🪙 · {promo.reward_gems} 💎 · {promo.reward_xp} XP · Premium: {"да" if promo.reward_premium else "нет"}'+('\n🃏 Карточки: '+'; '.join(awarded_cards) if awarded_cards else ''))
 
     @dp.message(Command('givecoins'))
     async def givecoins(m):
