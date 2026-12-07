@@ -777,7 +777,11 @@ def format_result(m,home_user,away_user,for_home=True):
     own_goals=m.home_goals if for_home else m.away_goals
     opp_goals=m.away_goals if for_home else m.home_goals
     home_name=m.home_name or (home_user.first_name if home_user else None) or f'Игрок {m.home_user_id}'
+    if m.mode in ('cup','cup_bot'):
+        home_name=('@'+home_user.username.lstrip('@')) if home_user and home_user.username else (' '.join(x for x in (home_user.first_name,home_user.last_name) if x) if home_user else f'Игрок {m.home_user_id}')
     away_name=m.away_name or (away_user.first_name if away_user else None) or ('KHL Bot' if not m.away_user_id else f'Игрок {m.away_user_id}')
+    if m.mode in ('cup','cup_bot'):
+        away_name=('@'+away_user.username.lstrip('@')) if away_user and away_user.username else (' '.join(x for x in (away_user.first_name,away_user.last_name) if x) if away_user else ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}'))
     title=f"🏒 Матч #{m.id} завершён\n<b>{html.escape(str(home_name))}</b> <b>{m.home_score}:{m.away_score}</b> <b>{html.escape(str(away_name))}</b>"
     if m.mode in ('ranked','pvp','pve'):
         change=m.rating_change or 0
@@ -855,7 +859,13 @@ async def process_match(match_id,bot):
             await s.commit()
             chat_ids=[m.home_user_id]+([m.away_user_id] if m.away_user_id else [])
             home_name=m.home_name or 'Команда 1'
+            if m.mode in ('cup','cup_bot'):
+                home_user=await s.get(User,m.home_user_id)
+                home_name=('@'+home_user.username.lstrip('@')) if home_user and home_user.username else (' '.join(x for x in (home_user.first_name,home_user.last_name) if x) if home_user else f'Игрок {m.home_user_id}')
             away_name=m.away_name or 'Команда 2'
+            if m.mode in ('cup','cup_bot'):
+                away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
+                away_name=('@'+away_user.username.lstrip('@')) if away_user and away_user.username else (' '.join(x for x in (away_user.first_name,away_user.last_name) if x) if away_user else ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}'))
             # Calculate the live scoreboard from all events already reached.
             prior_events=available[:previous_index]
             live_home=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='home')
@@ -1439,9 +1449,9 @@ async def process_khl_cup_schedule(bot):
                 cup.status='completed'; cup.finished_at=current
                 notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
         if cup and cup.status in ('registration','closed','running','playoffs','completed'):
-            # Align this week's legacy slots with the published 09:00 / 15:00 schedule.
+            # Align untouched league slots with the updated 12:10 / 17:10 Moscow schedule.
             # Only untouched scheduled rows are shifted; started/completed games stay intact.
-            if current.weekday()<6 and cup.status in ('closed','running'):
+            if current.weekday()<6 and cup.status in ('registration','closed','running'):
                 legacy_slots=(await s.scalars(select(KhlCupMatch).where(
                     KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league',
                     KhlCupMatch.status=='scheduled',KhlCupMatch.scheduled_at.is_not(None)
