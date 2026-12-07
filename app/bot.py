@@ -4677,6 +4677,21 @@ async def main():
 
         elif action[1]=='club_battle_history':
             sub=action[2] if len(action)>2 else 'list'
+            def club_battle_date_label(value):
+                try:
+                    dt=datetime.fromisoformat(str(value))
+                    if dt.tzinfo is None: dt=dt.replace(tzinfo=MOSCOW)
+                    return dt.astimezone(MOSCOW).strftime('%d.%m.%Y %H:%M МСК')
+                except Exception:
+                    return '—'
+            def club_battle_week_label(value):
+                try:
+                    year,week=str(value).split('-W')
+                    monday=datetime.fromisocalendar(int(year),int(week),1)
+                    sunday=monday+timedelta(days=7)
+                    return f'{monday.strftime("%d.%m.%Y")} — {sunday.strftime("%d.%m.%Y")}'
+                except Exception:
+                    return str(value)
             if sub=='list':
                 async with Session() as s:
                     await ensure_club_battle(s)
@@ -4698,8 +4713,9 @@ async def main():
                     key=str(item.get('week_key',''))
                     count=len([x for x in item.get('participants',{}).values() if x.get('club')])
                     status='🟢 идёт' if item.get('status')=='active' else '🏁 завершена'
-                    lines.append(f'\n{key} · {count} участников · {status}')
-                    kb.button(text=f'{key} · {count} уч. · {"🟢" if item.get("status")=="active" else "🏁"}',callback_data=f'adm:club_battle_history:detail:{key}')
+                    week_label=club_battle_week_label(key)
+                    lines.append(f'\n{week_label} · {count} участников · {status}')
+                    kb.button(text=f'{week_label} · {count} уч. · {"🟢" if item.get("status")=="active" else "🏁"}',callback_data=f'adm:club_battle_history:detail:{key}')
                 if not records: lines.append('\nИстория пока пуста. Событие создаётся автоматически при первом входе игрока в «Битву клубов».')
                 kb.button(text='⬅️ В админ-меню',callback_data='adm:home')
                 kb.adjust(1)
@@ -4717,19 +4733,19 @@ async def main():
                         await c.answer('Битва клубов не найдена.',show_alert=True); return
                     ids=[int(uid) for uid,p in data.get('participants',{}).items() if p.get('club')]
                     users=(await s.scalars(select(User).where(User.id.in_(ids)))).all() if ids else []
-                    names={u.id:(u.team_name if u.team_name and u.team_name!='Моя команда' else (u.first_name or u.username or str(u.id))) for u in users}
+                    names={u.id:((u.team_name if u.team_name and u.team_name!='Моя команда' else (u.first_name or str(u.id))) + (f' (@{u.username.lstrip("@")})' if u.username else '')) for u in users}
                 ranked=sorted(data.get('clubs',{}).items(),key=lambda item:(-int(item[1].get('points',0)),item[0]))
-                lines=['🌍 <b>БИТВА КЛУБОВ · '+html.escape(key)+'</b>',
+                lines=['🌍 <b>БИТВА КЛУБОВ · '+html.escape(club_battle_week_label(key))+'</b>',
                     f'Статус: {"🟢 идёт" if data.get("status")=="active" else "🏁 завершена"}',
-                    f'Начало: {html.escape(str(data.get("started_at","—")))}',
-                    f'Завершение: {html.escape(str(data.get("ended_at") or data.get("ends_at","—")))}',
+                    f'Начало: {club_battle_date_label(data.get("started_at"))}',
+                    f'Завершение: {club_battle_date_label(data.get("ended_at") or data.get("ends_at"))}',
                     f'Игроков распределено: <b>{len(ids)}</b>',
                     f'Матчей учтено: <b>{len(data.get("matches",[]))}</b>',
                     '', '<b>ЛИДЕРЫ КЛУБОВ</b>']
                 for place,(club,record) in enumerate(ranked[:10],1):
                     lines.append(f'{place}. {html.escape(club)} — {record.get("points",0)} очк. · {len(record.get("members",[]))}/5')
                 kb=InlineKeyboardBuilder()
-                for view,label in [('clubs','🏒 Клубы и составы'),('matches','📅 Матчи и результаты'),('players','⭐ Личный вклад')]:
+                for view,label in [('clubs','🏒 Команды и составы'),('matches','📅 Матчи и результаты'),('players','⭐ Личный вклад')]:
                     kb.button(text=label,callback_data=f'adm:club_battle_history:view:{key}:{view}')
                 kb.button(text='⬅️ К истории',callback_data='adm:club_battle_history:list')
                 kb.adjust(1)
@@ -4748,21 +4764,27 @@ async def main():
                         await c.answer('Битва клубов не найдена.',show_alert=True); return
                     ids=[int(uid) for uid,p in data.get('participants',{}).items() if p.get('club')]
                     users=(await s.scalars(select(User).where(User.id.in_(ids)))).all() if ids else []
-                    names={u.id:(u.team_name if u.team_name and u.team_name!='Моя команда' else (u.first_name or u.username or str(u.id))) for u in users}
+                    names={u.id:((u.team_name if u.team_name and u.team_name!='Моя команда' else (u.first_name or str(u.id))) + (f' (@{u.username.lstrip("@")})' if u.username else '')) for u in users}
                 lines=[f'🌍 <b>БИТВА КЛУБОВ · {html.escape(key)}</b>']
                 if view=='clubs':
                     for club,record in sorted(data.get('clubs',{}).items()):
-                        members=record.get('members',[])
+                        members=record.get('members') or [uid for uid,p in data.get('participants',{}).items() if p.get('club')==club]
                         captain=_club_battle_captain(data,club)
-                        lines.append(f'\n<b>{html.escape(club)}</b> · {record.get("points",0)} очк. · {len(members)}/5')
-                        lines.append(f'Лига: {"КХЛ" if record.get("league")=="KHL" else "НХЛ"} · капитан: {html.escape(names.get(int(captain),str(captain or "не выбран")))}')
+                        try: captain_id=int(captain) if captain is not None else None
+                        except (TypeError,ValueError): captain_id=None
+                        captain_name=names.get(captain_id,str(captain or 'не выбран')) if captain_id is not None else str(captain or 'не выбран')
+                        lines.append(f'\n<b>{html.escape(str(club))}</b> · {record.get("points",0)} очк. · {len(members)}/5')
+                        lines.append(f'Лига: {"КХЛ" if record.get("league")=="KHL" else "НХЛ"} · капитан: {html.escape(captain_name)}')
                         votes=data.get('captain_votes',{}).get(club,{})
                         if votes:
                             counts={}
                             for voted in votes.values(): counts[str(voted)]=counts.get(str(voted),0)+1
                             vote_text=', '.join(f'{html.escape(names.get(int(candidate),candidate))}: {count}' for candidate,count in sorted(counts.items(),key=lambda item:-item[1]))
                             lines.append('Голоса: '+vote_text)
-                        for uid in members: lines.append(f'• {html.escape(names.get(int(uid),str(uid)))} · ID <code>{uid}</code>')
+                        for uid in members:
+                            try: member_id=int(uid)
+                            except (TypeError,ValueError): member_id=uid
+                            lines.append(f'• {html.escape(names.get(member_id,str(uid)))} · ID <code>{uid}</code>')
                 elif view=='matches':
                     matches=data.get('matches',[])
                     for item in matches[-80:]:
