@@ -1398,76 +1398,6 @@ async def main():
                 return
             await render_player_profile(m,user,s,own_profile=(target_id==m.from_user.id))
 
-    @dp.message(Command('medal_create'))
-    async def admin_medal_create(m:Message):
-        if not admin(m.from_user.id):
-            await m.answer('Эта команда доступна только администраторам.')
-            return
-        raw=(m.text or '').partition(' ')[2]
-        parts=[part.strip() for part in raw.split('|')]
-        if len(parts)!=6:
-            await m.answer(
-                '🏅 Создание и выдача медали игроку\n\n'
-                'Формат:\n<code>/medal_create ID | НАЗВАНИЕ | ЭМОДЗИ | ОПИСАНИЕ | МОНЕТЫ | КРИСТАЛЛЫ</code>\n\n'
-                'Пример:\n<code>/medal_create 123456789 | Первый чемпион | 🏆 | Победитель первого турнира | 5000 | 20</code>',
-                parse_mode='HTML')
-            return
-        try:
-            target_id=int(parts[0])
-            coins=int(parts[4])
-            gems=int(parts[5])
-        except ValueError:
-            await m.answer('ID игрока, количество монет и кристаллов должны быть числами.')
-            return
-        name,emoji,description=parts[1],parts[2],parts[3]
-        if target_id<=0 or not name or len(name)>60 or not emoji or len(emoji)>16 or len(description)>240:
-            await m.answer('Проверьте ID, название (до 60 символов), эмодзи и описание (до 240 символов).')
-            return
-        if coins<0 or gems<0 or coins>1000000000 or gems>1000000:
-            await m.answer('Награда не может быть отрицательной или превышать допустимый лимит.')
-            return
-        async with Session() as s:
-            user=await s.get(User,target_id)
-            if not user:
-                await m.answer('Игрок с таким ID не найден. Он должен хотя бы один раз запустить бота через /start.')
-                return
-            key=f'player_medals:{target_id}'
-            setting=await s.get(AppSetting,key)
-            try:
-                medals=json.loads(setting.setting_value or '[]') if setting else []
-            except (TypeError,ValueError):
-                medals=[]
-            medal_id='MED-'+secrets.token_hex(3).upper()
-            medal={'id':medal_id,'name':name,'emoji':emoji,'description':description,'awarded_by':m.from_user.id,'awarded_at':now().isoformat()}
-            medals.append(medal)
-            if setting is None:
-                s.add(AppSetting(setting_key=key,setting_value=json.dumps(medals,ensure_ascii=False)))
-            else:
-                setting.setting_value=json.dumps(medals,ensure_ascii=False)
-            user.coins+=coins
-            user.gems+=gems
-            if coins:
-                s.add(EconomyLedger(user_id=target_id,currency='coins',amount=coins,reason='Награда за медаль'))
-            if gems:
-                s.add(EconomyLedger(user_id=target_id,currency='gems',amount=gems,reason='Награда за медаль'))
-            await s.commit()
-            player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
-            try:
-                await m.bot.send_message(
-                    target_id,
-                    f'🏅 <b>Вам выдана новая медаль!</b>\n{html.escape(emoji)} <b>{html.escape(name)}</b>\n{html.escape(description)}\n'
-                    +(f'\n🎁 Награда: +{coins:,} 🪙 · +{gems} 💎' if coins or gems else ''),
-                    parse_mode='HTML')
-                notified=True
-            except Exception:
-                notified=False
-        await m.answer(
-            f'✅ Медаль создана и выдана игроку {player_name} (ID <code>{target_id}</code>).\n'
-            f'🏅 {html.escape(emoji)} <b>{html.escape(name)}</b>\n🆔 Код медали: <code>{medal_id}</code>\n'
-            f'🎁 Начислено: +{coins:,} 🪙 · +{gems} 💎\n'
-            +('Уведомление игроку отправлено.' if notified else 'Игроку не удалось отправить уведомление — медаль и награды уже сохранены.'),
-            parse_mode='HTML')
-
     @dp.callback_query(F.data=='profile:customize')
     async def profile_customize(c:CallbackQuery):
         async with Session() as s:
@@ -4687,7 +4617,7 @@ async def main():
             group=action[2] if len(action)>2 else 'home'
             menus={
                 'players':[('👥 Список игроков','adm:players:0'),('🚫 Управление банами','adm:bans')],
-                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Создать и выдать медаль','adm:medal_create'),('🗑 Удалить медаль у игрока','adm:medal_manage'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Создать медаль','adm:medal_create'),('🎖 Наградить медалью','adm:medal_award'),('🗑 Удалить медаль','adm:medal_delete'),('🚫 Удалить медаль у одного','adm:medal_manage'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
                 'economy':[('🌍 Установить баланс всем','adm:setall:menu'),('📊 Статистика экономики','adm:stats')],
                 'competitions':[('🏆 Управление турниром','adm:tournaments'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию','adm:club_battle:close'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests')],
                 'content':[('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('🔨 Аукционы','adm:auctions')],
@@ -5821,62 +5751,162 @@ async def main():
             kb=InlineKeyboardBuilder()
             kb.button(text='❌ Отмена',callback_data='adm:medal:cancel')
             kb.adjust(1)
-            await c.message.answer('🏅 <b>СОЗДАНИЕ МЕДАЛИ</b>\n\nШаг 1 из 6. Введите название медали (до 60 символов).',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('🏅 <b>СОЗДАНИЕ МЕДАЛИ</b>\\n\\nШаг 1 из 5. Введите название медали (до 60 символов).',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='medal_award':
+            admin_steps[c.from_user.id]={'kind':'medal_award','step':'target_id','data':{}}
+            kb=InlineKeyboardBuilder(); kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+            await c.message.answer('🎖 <b>НАГРАДИТЬ МЕДАЛЬЮ</b>\\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='medal_manage':
             admin_steps[c.from_user.id]={'kind':'medal_manage','step':'target_id','data':{}}
+            kb=InlineKeyboardBuilder(); kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+            await c.message.answer('🚫 <b>УДАЛИТЬ МЕДАЛЬ У ОДНОГО ИГРОКА</b>\\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='medal_delete':
+            async with Session() as s:
+                setting=await s.get(AppSetting,'medal_catalog')
+                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): catalog=[]
             kb=InlineKeyboardBuilder()
-            kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel')
-            kb.adjust(1)
-            await c.message.answer('🗑 <b>УДАЛЕНИЕ МЕДАЛИ</b>\nВведите Telegram ID игрока, у которого нужно удалить конкретную медаль.',parse_mode='HTML',reply_markup=kb.as_markup())
-        elif action[1]=='medal_manage_cancel':
-            admin_steps.pop(c.from_user.id,None)
-            await c.message.edit_text('Удаление медали отменено.')
+            for medal in catalog:
+                if isinstance(medal,dict) and medal.get('id'):
+                    kb.button(text=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'[:60],callback_data=f'adm:medal_delete_select:{medal["id"]}')
+            kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+            await c.message.answer('🗑 <b>УДАЛЕНИЕ МЕДАЛИ</b>\\nВыберите медаль из общего списка. После подтверждения она будет удалена из каталога и у всех игроков, которым её выдавали.',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='medal_delete_select':
+            medal_id=action[2] if len(action)>2 else ''
+            async with Session() as s:
+                setting=await s.get(AppSetting,'medal_catalog')
+                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): catalog=[]
+                medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
+            if not medal:
+                await c.answer('Медаль не найдена.',show_alert=True); return
+            kb=InlineKeyboardBuilder()
+            kb.button(text='✅ Да, удалить везде',callback_data=f'adm:medal_delete_confirm:{medal_id}')
+            kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+            await c.message.edit_text(f'Подтвердите полное удаление медали\\n\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\nОна исчезнет из каталога и из профилей всех игроков.',parse_mode='HTML',reply_markup=kb.as_markup())
             await c.answer()
             return
-        elif action[1]=='medal_remove':
-            if len(action)<4:
-                await c.answer('Некорректная команда.',show_alert=True); return
-            try:
-                target_id=int(action[2])
-            except ValueError:
-                await c.answer('Некорректный ID игрока.',show_alert=True); return
-            medal_id=action[3]
+        elif action[1]=='medal_delete_confirm':
+            medal_id=action[2] if len(action)>2 else ''
+            async with Session() as s:
+                setting=await s.get(AppSetting,'medal_catalog')
+                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): catalog=[]
+                medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
+                if not medal:
+                    await c.answer('Медаль уже удалена.',show_alert=True); return
+                setting.setting_value=json.dumps([x for x in catalog if not (isinstance(x,dict) and str(x.get('id'))==medal_id)],ensure_ascii=False)
+                rows=(await s.scalars(select(AppSetting).where(AppSetting.setting_key.like('player_medals:%')))).all()
+                removed_count=0
+                for row in rows:
+                    try: medals=json.loads(row.setting_value or '[]')
+                    except (TypeError,ValueError): medals=[]
+                    if not isinstance(medals,list): continue
+                    filtered=[x for x in medals if not (isinstance(x,dict) and str(x.get('id'))==medal_id)]
+                    removed_count+=len(medals)-len(filtered)
+                    if len(filtered)!=len(medals): row.setting_value=json.dumps(filtered,ensure_ascii=False)
+                await audit(s,c.from_user.id,'medal_catalog_delete',0,f'{medal_id}:{medal.get("name","")}:removed={removed_count}')
+                await s.commit()
+            await c.message.edit_text(f'✅ Медаль <b>{html.escape(str(medal.get("emoji") or "🏅"))} {html.escape(str(medal.get("name") or "Медаль"))}</b> удалена из каталога и профилей игроков.\\nУдалено экземпляров: {removed_count}.',parse_mode='HTML')
+            await c.answer('Медаль удалена.')
+            return
+        elif action[1]=='medal_award_select':
+            target_id=int(action[2]); medal_id=action[3]
             async with Session() as s:
                 user=await s.get(User,target_id)
-                setting=await s.get(AppSetting,f'player_medals:{target_id}')
-                if not user or not setting:
-                    await c.answer('Медали игрока не найдены.',show_alert=True); return
-                try:
-                    medals=json.loads(setting.setting_value or '[]')
-                    if not isinstance(medals,list): medals=[]
-                except (TypeError,ValueError):
-                    medals=[]
+                setting=await s.get(AppSetting,'medal_catalog')
+                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): catalog=[]
+                medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
+            if not user or not medal:
+                await c.answer('Игрок или медаль не найдены.',show_alert=True); return
+            kb=InlineKeyboardBuilder()
+            kb.button(text='✅ Подтвердить выдачу',callback_data=f'adm:medal_award_confirm:{target_id}:{medal_id}')
+            kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+            rewards=[]
+            if int(medal.get('coins') or 0)>0: rewards.append(f'+{int(medal["coins"]):,} 🪙')
+            if int(medal.get('gems') or 0)>0: rewards.append(f'+{int(medal["gems"])} 💎')
+            reward_text='\\nНаграда: '+' · '.join(rewards) if rewards else ''
+            player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+            await c.message.edit_text(f'Подтвердите выдачу медали игроку <b>{player_name}</b> · ID <code>{target_id}</code>\\n\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\n{html.escape(str(medal.get("description") or ""))}{reward_text}',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.answer()
+            return
+        elif action[1]=='medal_award_confirm':
+            target_id=int(action[2]); medal_id=action[3]
+            async with Session() as s:
+                user=await s.get(User,target_id)
+                setting=await s.get(AppSetting,'medal_catalog')
+                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): catalog=[]
+                medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
+                if not user or not medal:
+                    await c.answer('Игрок или медаль не найдены.',show_alert=True); return
+                coins=max(0,int(medal.get('coins') or 0)); gems=max(0,int(medal.get('gems') or 0))
+                key=f'player_medals:{target_id}'; player_setting=await s.get(AppSetting,key)
+                try: medals=json.loads(player_setting.setting_value or '[]') if player_setting else []
+                except (TypeError,ValueError): medals=[]
+                if not isinstance(medals,list): medals=[]
+                if any(isinstance(x,dict) and str(x.get('id'))==medal_id for x in medals):
+                    await c.answer('У игрока уже есть эта медаль.',show_alert=True); return
+                awarded={k:v for k,v in medal.items() if k in ('id','name','emoji','description')}
+                awarded.update({'awarded_by':c.from_user.id,'awarded_at':now().isoformat()})
+                medals.append(awarded)
+                if player_setting is None: s.add(AppSetting(setting_key=key,setting_value=json.dumps(medals,ensure_ascii=False)))
+                else: player_setting.setting_value=json.dumps(medals,ensure_ascii=False)
+                user.coins+=coins; user.gems+=gems
+                if coins: s.add(EconomyLedger(user_id=target_id,currency='coins',amount=coins,reason='Награда за медаль'))
+                if gems: s.add(EconomyLedger(user_id=target_id,currency='gems',amount=gems,reason='Награда за медаль'))
+                await audit(s,c.from_user.id,'medal_award',target_id,f'{medal_id}:{medal.get("name","")}:coins={coins}:gems={gems}')
+                player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+                await s.commit()
+            reward_lines=[]
+            if coins: reward_lines.append(f'+{coins:,} 🪙')
+            if gems: reward_lines.append(f'+{gems} 💎')
+            reward_text='\\n\\n🎁 Награда: '+' · '.join(reward_lines) if reward_lines else ''
+            try:
+                await c.bot.send_message(target_id,f'🏅 <b>Вас наградили медалью!</b>\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\n{html.escape(str(medal.get("description") or ""))}{reward_text}',parse_mode='HTML')
+                notified=True
+            except Exception: notified=False
+            await c.message.edit_text(f'✅ Медаль выдана игроку {player_name} · ID <code>{target_id}</code>.{reward_text if reward_lines else ""}\\n'+('Уведомление отправлено.' if notified else 'Не удалось отправить уведомление.'),parse_mode='HTML')
+            await c.answer('Медаль выдана.')
+            return
+        elif action[1]=='medal_remove':
+            if len(action)<4: await c.answer('Некорректная команда.',show_alert=True); return
+            target_id=int(action[2]); medal_id=action[3]
+            async with Session() as s:
+                user=await s.get(User,target_id); setting=await s.get(AppSetting,f'player_medals:{target_id}')
+                try: medals=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): medals=[]
+                medal=next((x for x in medals if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
+            if not user or not medal: await c.answer('Медаль не найдена.',show_alert=True); return
+            kb=InlineKeyboardBuilder()
+            kb.button(text='✅ Подтвердить удаление',callback_data=f'adm:medal_remove_confirm:{target_id}:{medal_id}')
+            kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+            await c.message.edit_text(f'Удалить медаль только у этого игрока?\\n\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\nID игрока: <code>{target_id}</code>',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.answer()
+            return
+        elif action[1]=='medal_remove_confirm':
+            target_id=int(action[2]); medal_id=action[3]
+            async with Session() as s:
+                user=await s.get(User,target_id); setting=await s.get(AppSetting,f'player_medals:{target_id}')
+                try: medals=json.loads(setting.setting_value or '[]') if setting else []
+                except (TypeError,ValueError): medals=[]
                 removed=next((x for x in medals if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
-                if removed is None:
-                    await c.answer('Эта медаль уже удалена или не найдена.',show_alert=True); return
+                if not user or not removed: await c.answer('Медаль уже отсутствует.',show_alert=True); return
                 medals=[x for x in medals if not (isinstance(x,dict) and str(x.get('id'))==medal_id)]
                 setting.setting_value=json.dumps(medals,ensure_ascii=False)
                 await audit(s,c.from_user.id,'medal_remove',target_id,f'{medal_id}:{removed.get("name","")}')
                 player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
                 await s.commit()
-            kb=InlineKeyboardBuilder()
-            for medal in medals:
-                if isinstance(medal,dict):
-                    mid=str(medal.get('id') or '')
-                    label=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'
-                    kb.button(text=label[:60],callback_data=f'adm:medal_remove:{target_id}:{mid}')
-            kb.button(text='⬅️ К списку игроков',callback_data='adm:medal_manage')
-            kb.adjust(1)
-            await c.message.edit_text(
-                f'✅ Удалена медаль у игрока {player_name} · ID <code>{target_id}</code>\n'
-                f'🏅 {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>\n'
-                f'Осталось медалей: {len(medals)}.\n\nБаланс и ранее выданные награды не изменены.',
-                parse_mode='HTML',reply_markup=kb.as_markup())
-            try:
-                await c.bot.send_message(target_id,f'ℹ️ У вас удалена медаль: {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>.',parse_mode='HTML')
-            except Exception:
-                pass
+            try: await c.bot.send_message(target_id,f'ℹ️ У вас удалена медаль: {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>.',parse_mode='HTML')
+            except Exception: pass
+            await c.message.edit_text(f'✅ Медаль удалена у игрока {player_name} · ID <code>{target_id}</code>. Баланс и ранее выданные награды не изменены.',parse_mode='HTML')
             await c.answer('Медаль удалена.')
+            return
+        elif action[1]=='medal_manage_cancel':
+            admin_steps.pop(c.from_user.id,None)
+            await c.message.edit_text('Действие с медалями отменено.')
+            await c.answer()
             return
         elif action[1]=='medal':
             sub=action[2] if len(action)>2 else ''
@@ -5890,58 +5920,31 @@ async def main():
                 return
             if sub=='confirm':
                 data=state.get('data',{})
-                try:
-                    target_id=int(data.get('target_id',0))
-                    coins=int(data.get('coins',0))
-                    gems=int(data.get('gems',0))
+                try: coins=int(data.get('coins',0)); gems=int(data.get('gems',0))
                 except (TypeError,ValueError):
                     await c.answer('Данные мастера повреждены. Начните заново.',show_alert=True); return
                 async with Session() as s:
-                    user=await s.get(User,target_id)
-                    if not user:
-                        await c.answer('Игрок больше не найден. Начните создание заново.',show_alert=True); return
-                    key=f'player_medals:{target_id}'
-                    setting=await s.get(AppSetting,key)
-                    try:
-                        medals=json.loads(setting.setting_value or '[]') if setting else []
-                        if not isinstance(medals,list): medals=[]
-                    except (TypeError,ValueError):
-                        medals=[]
+                    setting=await s.get(AppSetting,'medal_catalog')
+                    try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                    except (TypeError,ValueError): catalog=[]
+                    if not isinstance(catalog,list): catalog=[]
                     medal_id='MED-'+secrets.token_hex(3).upper()
-                    medal={'id':medal_id,'name':data['name'],'emoji':data['emoji'],'description':data['description'],'awarded_by':c.from_user.id,'awarded_at':now().isoformat()}
-                    medals.append(medal)
-                    if setting is None:
-                        s.add(AppSetting(setting_key=key,setting_value=json.dumps(medals,ensure_ascii=False)))
-                    else:
-                        setting.setting_value=json.dumps(medals,ensure_ascii=False)
-                    user.coins+=coins
-                    user.gems+=gems
-                    if coins:
-                        s.add(EconomyLedger(user_id=target_id,currency='coins',amount=coins,reason='Награда за медаль'))
-                    if gems:
-                        s.add(EconomyLedger(user_id=target_id,currency='gems',amount=gems,reason='Награда за медаль'))
-                    await audit(s,c.from_user.id,'medal_award',target_id,f'{medal_id}:{data["name"]}:coins={coins}:gems={gems}')
-                    player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+                    medal={'id':medal_id,'name':data['name'],'emoji':data['emoji'],'description':data['description'],'coins':coins,'gems':gems,'created_by':c.from_user.id,'created_at':now().isoformat()}
+                    catalog.append(medal)
+                    if setting is None: s.add(AppSetting(setting_key='medal_catalog',setting_value=json.dumps(catalog,ensure_ascii=False)))
+                    else: setting.setting_value=json.dumps(catalog,ensure_ascii=False)
+                    await audit(s,c.from_user.id,'medal_create',0,f'{medal_id}:{data["name"]}:coins={coins}:gems={gems}')
                     await s.commit()
                 admin_steps.pop(c.from_user.id,None)
-                try:
-                    await c.bot.send_message(target_id,
-                        f'🏅 <b>Вам выдана новая медаль!</b>\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\n{html.escape(data["description"])}'
-                        +(f'\n\n🎁 Награда: +{coins:,} 🪙 · +{gems} 💎' if coins or gems else ''),
-                        parse_mode='HTML')
-                    notified=True
-                except Exception:
-                    notified=False
-                await c.message.edit_text(
-                    f'✅ <b>Медаль выдана!</b>\nИгрок: {player_name} · ID <code>{target_id}</code>\n'
-                    f'{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\nКод: <code>{medal_id}</code>\n'
-                    f'Награда: +{coins:,} 🪙 · +{gems} 💎\n'
-                    +('Уведомление игроку отправлено.' if notified else 'Не удалось отправить уведомление игроку.'),
-                    parse_mode='HTML')
-                await c.answer('Медаль выдана!')
+                reward_lines=[]
+                if coins: reward_lines.append(f'{coins:,} 🪙')
+                if gems: reward_lines.append(f'{gems} 💎')
+                reward_text='Награды: '+' · '.join(reward_lines) if reward_lines else 'Без дополнительных наград.'
+                await c.message.edit_text(f'✅ Медаль создана и добавлена в общий список!\\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\\n{html.escape(data["description"])}\\n{reward_text}\\nКод: <code>{medal_id}</code>',parse_mode='HTML')
+                await c.answer('Медаль создана.')
                 return
             await c.answer('Неизвестное действие.',show_alert=True)
-        elif action[1]=='promo_create':
+                elif action[1]=='promo_create':
             admin_steps[c.from_user.id]={'kind':'promo','step':'code','data':{}}
             await c.message.answer('🎟 Шаг 1 из 9. Введите промокод латинскими буквами, цифрами или _ (до 40 символов).')
         elif action[1]=='promo_stats':
@@ -6866,109 +6869,81 @@ async def main():
                     await m.answer('✅ Ответ отправлен игроку.',reply_markup=admin_keyboard())
                 admin_steps.pop(m.from_user.id,None)
                 return
-            if kind=='medal_manage':
+            if kind in ('medal_award','medal_manage'):
                 value=(m.text or '').strip()
                 if value.startswith('/'):
-                    await m.answer('Введите Telegram ID игрока или нажмите «Отмена».')
-                    return
-                try:
-                    target_id=int(value)
+                    await m.answer('Введите Telegram ID игрока или нажмите «Отмена».'); return
+                try: target_id=int(value)
                 except ValueError:
-                    await m.answer('ID должен быть числом. Введите Telegram ID ещё раз.')
-                    return
+                    await m.answer('ID должен быть числом. Введите Telegram ID ещё раз.'); return
                 async with Session() as s:
                     user=await s.get(User,target_id)
-                    setting=await s.get(AppSetting,f'player_medals:{target_id}')
-                    try:
-                        medals=json.loads(setting.setting_value or '[]') if setting else []
-                        if not isinstance(medals,list): medals=[]
-                    except (TypeError,ValueError):
-                        medals=[]
-                    player_name=html.escape(str(user.team_name if user and user.team_name and user.team_name!='Моя команда' else (user.first_name if user else target_id)))
-                if not user:
-                    await m.answer('Игрок не найден. Проверьте ID и попробуйте ещё раз.')
-                    return
-                if not medals:
-                    await m.answer(f'У игрока {player_name} · ID <code>{target_id}</code> нет выданных медалей. Введите другой ID или нажмите /canceladmin.',parse_mode='HTML')
-                    return
+                    if not user:
+                        await m.answer('Игрок не найден. Проверьте ID и попробуйте ещё раз.'); return
+                    player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+                    if kind=='medal_award':
+                        setting=await s.get(AppSetting,'medal_catalog')
+                        try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+                        except (TypeError,ValueError): catalog=[]
+                        player_setting=await s.get(AppSetting,f'player_medals:{target_id}')
+                        try: owned=json.loads(player_setting.setting_value or '[]') if player_setting else []
+                        except (TypeError,ValueError): owned=[]
+                        owned_ids={str(x.get('id')) for x in owned if isinstance(x,dict)}
+                        available=[x for x in catalog if isinstance(x,dict) and x.get('id') and str(x.get('id')) not in owned_ids]
+                    else:
+                        player_setting=await s.get(AppSetting,f'player_medals:{target_id}')
+                        try: available=json.loads(player_setting.setting_value or '[]') if player_setting else []
+                        except (TypeError,ValueError): available=[]
+                        if not isinstance(available,list): available=[]
+                if not available:
+                    await m.answer((f'У игрока {player_name} уже есть все медали из каталога.' if kind=='medal_award' else f'У игрока {player_name} нет выданных медалей.')+' Введите другой ID или нажмите /canceladmin.',parse_mode='HTML'); return
                 admin_steps.pop(m.from_user.id,None)
                 kb=InlineKeyboardBuilder()
-                for medal in medals:
-                    if isinstance(medal,dict):
-                        mid=str(medal.get('id') or '')
-                        if not mid: continue
-                        label=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'
-                        kb.button(text=label[:60],callback_data=f'adm:medal_remove:{target_id}:{mid}')
-                kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel')
-                kb.adjust(1)
-                await m.answer(
-                    f'🗑 <b>МЕДАЛИ ИГРОКА</b>\nИгрок: {player_name}\nID: <code>{target_id}</code>\n\n'
-                    'Нажмите на ту медаль, которую нужно удалить. Остальные медали останутся.',
-                    parse_mode='HTML',reply_markup=kb.as_markup())
+                for medal in available:
+                    if not isinstance(medal,dict): continue
+                    mid=str(medal.get('id') or '')
+                    if not mid: continue
+                    label=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'
+                    if kind=='medal_award': callback=f'adm:medal_award_select:{target_id}:{mid}'
+                    else: callback=f'adm:medal_remove:{target_id}:{mid}'
+                    kb.button(text=label[:60],callback_data=callback)
+                kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
+                title='ДОСТУПНЫЕ МЕДАЛИ' if kind=='medal_award' else 'МЕДАЛИ ИГРОКА'
+                prompt='Выберите медаль, которой наградить игрока.' if kind=='medal_award' else 'Выберите медаль, которую нужно удалить у этого игрока.'
+                await m.answer(f'🏅 <b>{title}</b>\\nИгрок: {player_name}\\nID: <code>{target_id}</code>\\n\\n{prompt}',parse_mode='HTML',reply_markup=kb.as_markup())
                 return
             if kind=='medal':
                 data=state.setdefault('data',{})
                 value=(m.text or '').strip()
                 if value.startswith('/'):
-                    await m.answer('Отправьте значение текущего шага или нажмите «Отмена».')
-                    return
+                    await m.answer('Отправьте значение текущего шага или нажмите «Отмена».'); return
                 if step=='name':
-                    if not value or len(value)>60:
-                        await m.answer('Название должно содержать от 1 до 60 символов. Введите ещё раз.'); return
-                    data['name']=value; state['step']='emoji'
-                    await m.answer('Шаг 2 из 6. Отправьте эмодзи медали, например 🏆 или 🥇.')
+                    if not value or len(value)>60: await m.answer('Название должно содержать от 1 до 60 символов.'); return
+                    data['name']=value; state['step']='emoji'; await m.answer('Шаг 2 из 5. Отправьте эмодзи медали.')
                 elif step=='emoji':
-                    if not value or len(value)>16:
-                        await m.answer('Отправьте один эмодзи или короткую комбинацию эмодзи.'); return
-                    data['emoji']=value; state['step']='description'
-                    await m.answer('Шаг 3 из 6. Введите описание медали (до 240 символов).')
+                    if not value or len(value)>16: await m.answer('Отправьте один эмодзи или короткую комбинацию эмодзи.'); return
+                    data['emoji']=value; state['step']='description'; await m.answer('Шаг 3 из 5. Введите описание медали (до 240 символов).')
                 elif step=='description':
-                    if not value or len(value)>240:
-                        await m.answer('Описание должно содержать от 1 до 240 символов.'); return
-                    data['description']=value; state['step']='target_id'
-                    await m.answer('Шаг 4 из 6. Введите Telegram ID игрока, которому выдать медаль.')
-                elif step=='target_id':
-                    try: target_id=int(value)
-                    except ValueError:
-                        await m.answer('Введите числовой Telegram ID.'); return
-                    async with Session() as s:
-                        target=await s.get(User,target_id)
-                        if not target:
-                            await m.answer('Игрок не найден. Он должен хотя бы раз запустить бота через /start. Введите другой ID.'); return
-                        data['target_name']=target.team_name if target.team_name and target.team_name!='Моя команда' else target.first_name or str(target_id)
-                    data['target_id']=target_id; state['step']='coins'
-                    await m.answer('Шаг 5 из 6. Сколько игровых монет 🪙 подарить вместе с медалью? Введите 0, если без награды.')
+                    if not value or len(value)>240: await m.answer('Описание должно содержать от 1 до 240 символов.'); return
+                    data['description']=value; state['step']='coins'; await m.answer('Шаг 4 из 5. Сколько игровых монет 🪙 выдавать вместе с медалью? Введите 0, если без награды.')
                 elif step=='coins':
                     try: amount=int(value)
-                    except ValueError:
-                        await m.answer('Введите целое число монет.'); return
-                    if amount<0 or amount>1000000000:
-                        await m.answer('Количество монет должно быть от 0 до 1 000 000 000.'); return
-                    data['coins']=amount; state['step']='gems'
-                    await m.answer('Шаг 6 из 6. Сколько кристаллов 💎 подарить? Введите 0, если без награды.')
+                    except ValueError: await m.answer('Введите целое число монет.'); return
+                    if amount<0 or amount>1000000000: await m.answer('Количество монет должно быть от 0 до 1 000 000 000.'); return
+                    data['coins']=amount; state['step']='gems'; await m.answer('Шаг 5 из 5. Сколько кристаллов 💎 выдавать? Введите 0, если без награды.')
                 elif step=='gems':
                     try: amount=int(value)
-                    except ValueError:
-                        await m.answer('Введите целое число кристаллов.'); return
-                    if amount<0 or amount>1000000:
-                        await m.answer('Количество кристаллов должно быть от 0 до 1 000 000.'); return
+                    except ValueError: await m.answer('Введите целое число кристаллов.'); return
+                    if amount<0 or amount>1000000: await m.answer('Количество кристаллов должно быть от 0 до 1 000 000.'); return
                     data['gems']=amount; state['step']='confirm'
-                    kb=InlineKeyboardBuilder()
-                    kb.button(text='✅ Создать и выдать медаль',callback_data='adm:medal:confirm')
-                    kb.button(text='❌ Отмена',callback_data='adm:medal:cancel')
-                    kb.adjust(1)
-                    summary=(
-                        '🔎 <b>ПРОВЕРЬТЕ ДАННЫЕ МЕДАЛИ</b>\n\n'
-                        f'🏅 {html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\n'
-                        f'📝 {html.escape(data["description"])}\n'
-                        f'👤 Получатель: <b>{html.escape(str(data["target_name"]))}</b>\n'
-                        f'🆔 ID: <code>{data["target_id"]}</code>\n'
-                        f'🎁 Награда: +{data["coins"]:,} 🪙 · +{data["gems"]} 💎\n\n'
-                        'Подтвердить создание и выдачу?'
-                    )
-                    await m.answer(summary,parse_mode='HTML',reply_markup=kb.as_markup())
+                    kb=InlineKeyboardBuilder(); kb.button(text='✅ Создать медаль',callback_data='adm:medal:confirm'); kb.button(text='❌ Отмена',callback_data='adm:medal:cancel'); kb.adjust(1)
+                    reward_lines=[]
+                    if data['coins']: reward_lines.append(f'+{data["coins"]:,} 🪙')
+                    if data['gems']: reward_lines.append(f'+{data["gems"]} 💎')
+                    reward_text=' · '.join(reward_lines) if reward_lines else 'Наград за медаль нет'
+                    await m.answer(f'🔎 <b>ПРОВЕРЬТЕ МЕДАЛЬ</b>\\n\\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\\n{html.escape(data["description"])}\\nНаграда: {reward_text}\\n\\nСоздать медаль?',parse_mode='HTML',reply_markup=kb.as_markup())
                 return
-            if kind=='promo':
+                        if kind=='promo':
                 data=state.setdefault('data',{})
                 if step=='code':
                     code=m.text.strip().upper()
