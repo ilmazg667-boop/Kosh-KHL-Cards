@@ -6895,9 +6895,7 @@ async def main():
                         await m.answer('Игрок не найден. Проверьте ID и попробуйте ещё раз.'); return
                     player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
                     if kind=='medal_award':
-                        setting=await s.get(AppSetting,'medal_catalog')
-                        try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                        except (TypeError,ValueError): catalog=[]
+                        catalog=await load_medal_catalog(s)
                         player_setting=await s.get(AppSetting,f'player_medals:{target_id}')
                         try: owned=json.loads(player_setting.setting_value or '[]') if player_setting else []
                         except (TypeError,ValueError): owned=[]
