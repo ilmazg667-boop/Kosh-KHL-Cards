@@ -1592,7 +1592,7 @@ async def process_khl_cup_schedule(bot):
                                         f'{slot_time:%H:%M} — <b>{html.escape(home_name)}</b> vs <b>{html.escape(away_name)}</b>'
                                     )
                                 lines.append('')
-                        notifications.append((entry.user_id,'\\n'.join(lines).strip()))
+                        notifications.append((entry.user_id,'\n'.join(lines).strip()))
                     cup.schedule_notified_days=notified+[today]
             if current.weekday()<6 or cup.status=='playoffs':
                 # Fetch every still-scheduled game and compare normalized Moscow timestamps.
