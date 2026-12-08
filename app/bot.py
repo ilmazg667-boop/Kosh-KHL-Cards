@@ -4687,7 +4687,7 @@ async def main():
             group=action[2] if len(action)>2 else 'home'
             menus={
                 'players':[('👥 Список игроков','adm:players:0'),('🚫 Управление банами','adm:bans')],
-                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Создать и выдать медаль','adm:medal_create'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Создать и выдать медаль','adm:medal_create'),('🗑 Удалить медаль у игрока','adm:medal_manage'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
                 'economy':[('🌍 Установить баланс всем','adm:setall:menu'),('📊 Статистика экономики','adm:stats')],
                 'competitions':[('🏆 Управление турниром','adm:tournaments'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию','adm:club_battle:close'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests')],
                 'content':[('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('🔨 Аукционы','adm:auctions')],
@@ -5822,6 +5822,62 @@ async def main():
             kb.button(text='❌ Отмена',callback_data='adm:medal:cancel')
             kb.adjust(1)
             await c.message.answer('🏅 <b>СОЗДАНИЕ МЕДАЛИ</b>\n\nШаг 1 из 6. Введите название медали (до 60 символов).',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='medal_manage':
+            admin_steps[c.from_user.id]={'kind':'medal_manage','step':'target_id','data':{}}
+            kb=InlineKeyboardBuilder()
+            kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel')
+            kb.adjust(1)
+            await c.message.answer('🗑 <b>УДАЛЕНИЕ МЕДАЛИ</b>\nВведите Telegram ID игрока, у которого нужно удалить конкретную медаль.',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='medal_manage_cancel':
+            admin_steps.pop(c.from_user.id,None)
+            await c.message.edit_text('Удаление медали отменено.')
+            await c.answer()
+            return
+        elif action[1]=='medal_remove':
+            if len(action)<4:
+                await c.answer('Некорректная команда.',show_alert=True); return
+            try:
+                target_id=int(action[2])
+            except ValueError:
+                await c.answer('Некорректный ID игрока.',show_alert=True); return
+            medal_id=action[3]
+            async with Session() as s:
+                user=await s.get(User,target_id)
+                setting=await s.get(AppSetting,f'player_medals:{target_id}')
+                if not user or not setting:
+                    await c.answer('Медали игрока не найдены.',show_alert=True); return
+                try:
+                    medals=json.loads(setting.setting_value or '[]')
+                    if not isinstance(medals,list): medals=[]
+                except (TypeError,ValueError):
+                    medals=[]
+                removed=next((x for x in medals if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
+                if removed is None:
+                    await c.answer('Эта медаль уже удалена или не найдена.',show_alert=True); return
+                medals=[x for x in medals if not (isinstance(x,dict) and str(x.get('id'))==medal_id)]
+                setting.setting_value=json.dumps(medals,ensure_ascii=False)
+                await audit(s,c.from_user.id,'medal_remove',target_id,f'{medal_id}:{removed.get("name","")}')
+                player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+                await s.commit()
+            kb=InlineKeyboardBuilder()
+            for medal in medals:
+                if isinstance(medal,dict):
+                    mid=str(medal.get('id') or '')
+                    label=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'
+                    kb.button(text=label[:60],callback_data=f'adm:medal_remove:{target_id}:{mid}')
+            kb.button(text='⬅️ К списку игроков',callback_data='adm:medal_manage')
+            kb.adjust(1)
+            await c.message.edit_text(
+                f'✅ Удалена медаль у игрока {player_name} · ID <code>{target_id}</code>\n'
+                f'🏅 {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>\n'
+                f'Осталось медалей: {len(medals)}.\n\nБаланс и ранее выданные награды не изменены.',
+                parse_mode='HTML',reply_markup=kb.as_markup() if medals else None)
+            try:
+                await c.bot.send_message(target_id,f'ℹ️ У вас удалена медаль: {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>.',parse_mode='HTML')
+            except Exception:
+                pass
+            await c.answer('Медаль удалена.')
+            return
         elif action[1]=='medal':
             sub=action[2] if len(action)>2 else ''
             state=admin_steps.get(c.from_user.id,{})
@@ -6809,6 +6865,46 @@ async def main():
                             await s.commit()
                     await m.answer('✅ Ответ отправлен игроку.',reply_markup=admin_keyboard())
                 admin_steps.pop(m.from_user.id,None)
+                return
+            if kind=='medal_manage':
+                value=(m.text or '').strip()
+                if value.startswith('/'):
+                    await m.answer('Введите Telegram ID игрока или нажмите «Отмена».')
+                    return
+                try:
+                    target_id=int(value)
+                except ValueError:
+                    await m.answer('ID должен быть числом. Введите Telegram ID ещё раз.')
+                    return
+                async with Session() as s:
+                    user=await s.get(User,target_id)
+                    setting=await s.get(AppSetting,f'player_medals:{target_id}')
+                    try:
+                        medals=json.loads(setting.setting_value or '[]') if setting else []
+                        if not isinstance(medals,list): medals=[]
+                    except (TypeError,ValueError):
+                        medals=[]
+                    player_name=html.escape(str(user.team_name if user and user.team_name and user.team_name!='Моя команда' else (user.first_name if user else target_id)))
+                if not user:
+                    await m.answer('Игрок не найден. Проверьте ID и попробуйте ещё раз.')
+                    return
+                if not medals:
+                    await m.answer(f'У игрока {player_name} · ID <code>{target_id}</code> нет выданных медалей. Введите другой ID или нажмите /canceladmin.',parse_mode='HTML')
+                    return
+                admin_steps.pop(m.from_user.id,None)
+                kb=InlineKeyboardBuilder()
+                for medal in medals:
+                    if isinstance(medal,dict):
+                        mid=str(medal.get('id') or '')
+                        if not mid: continue
+                        label=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'
+                        kb.button(text=label[:60],callback_data=f'adm:medal_remove:{target_id}:{mid}')
+                kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel')
+                kb.adjust(1)
+                await m.answer(
+                    f'🗑 <b>МЕДАЛИ ИГРОКА</b>\nИгрок: {player_name}\nID: <code>{target_id}</code>\n\n'
+                    'Нажмите на ту медаль, которую нужно удалить. Остальные медали останутся.',
+                    parse_mode='HTML',reply_markup=kb.as_markup())
                 return
             if kind=='medal':
                 data=state.setdefault('data',{})
