@@ -3263,10 +3263,179 @@ async def main():
             await s.commit()
         await club_battle_home(c,'Ваш голос учтён!')
 
+    async def allstar_state(s):
+        row=await s.get(AppSetting,'allstar_current')
+        if not row:
+            row=AppSetting(setting_key='allstar_current',setting_value=json.dumps({'status':'closed','nominations':{},'votes':{}},ensure_ascii=False)); s.add(row); await s.flush()
+        try: return row,json.loads(row.setting_value or '{}')
+        except Exception: return row,{'status':'closed','nominations':{},'votes':{}}
+
+    async def allstar_show(target,uid):
+        async with Session() as s:
+            row,d=await allstar_state(s); status=d.get('status')
+            kb=InlineKeyboardBuilder()
+            if status=='nomination':
+                kb.button(text='🃏 Выдвинуть 4 карточки',callback_data='allstar:nominate:0')
+                body='🟢 Открыт выпуск кандидатов. Выберите двух лучших по OVR автоматически и ещё двух по личному выбору.'
+            elif status=='voting':
+                used=d.get('votes',{}).get(str(uid),[])
+                kb.button(text='🗳 Голосовать',callback_data='allstar:candidates:0')
+                body=f'🗳 Голосование открыто на 24 часа. Ваши голоса: {len(used)}/3.'
+            elif status=='voting_closed':
+                body='🔒 Голосование закрыто. Организатор утверждает ещё 12 участников по статистике.'
+            elif status in ('selected','teams','playoffs','completed'):
+                body='🏒 Состав Матча всех звёзд и результаты будут опубликованы здесь.'
+            else: body='Следующий выпуск кандидатов откроется в рамках ежемесячного события.'
+            kb.button(text='🔄 Обновить',callback_data='allstar:home'); kb.button(text='⬅️ Соревнования',callback_data='player:competitions'); kb.adjust(1)
+            await target.answer('⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\n'+body,parse_mode='HTML',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data=='allstar:home')
+    async def allstar_home_cb(c): await allstar_show(c.message,c.from_user.id); await c.answer()
+    @dp.message(F.text=='⭐ Матч всех звёзд')
+    async def allstar_home_msg(m): await allstar_show(m,m.from_user.id)
+
+    @dp.callback_query(F.data.startswith('allstar:nominate:'))
+    async def allstar_nominate(c):
+        page=max(0,int(c.data.rsplit(':',1)[1]))
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='nomination': await c.answer('Выдвижение закрыто.',show_alert=True); return
+            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
+            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'popular':[]})
+            chosen=set(int(x) for x in rec.get('popular',[])); top={oc.id for oc,card in rows[:2]}
+            kb=InlineKeyboardBuilder()
+            for oc,card in rows[page*8:page*8+8]:
+                if oc.id in top: continue
+                kb.button(text=('✅ ' if oc.id in chosen else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:pick:{oc.id}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
+            if (page+1)*8<len(rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
+            kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
+            await c.message.answer(f'⭐ <b>ВЫДВИЖЕНИЕ</b>\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+    @dp.callback_query(F.data.startswith('allstar:pick:'))
+    async def allstar_pick(c):
+        _,_,cid,page=c.data.split(':'); cid=int(cid); page=int(page)
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            oc=await s.get(OwnedCard,cid)
+            if d.get('status')!='nomination' or not oc or oc.user_id!=c.from_user.id: await c.answer('Карточка недоступна.',show_alert=True); return
+            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'popular':[]})
+            chosen=set(int(x) for x in rec.get('popular',[]))
+            if cid in chosen: chosen.remove(cid)
+            elif len(chosen)<2: chosen.add(cid)
+            else: await c.answer('Можно выбрать только две карточки.',show_alert=True); return
+            rec['popular']=sorted(chosen); row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        await c.answer('Выбор обновлён.'); await allstar_nominate(c,page)
+
+    @dp.callback_query(F.data=='allstar:submit')
+    async def allstar_submit(c):
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='nomination': await c.answer('Выдвижение закрыто.',show_alert=True); return
+            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
+            rec=d.setdefault('nominations',{}).get(str(c.from_user.id),{'popular':[]})
+            pop=list(dict.fromkeys(int(x) for x in rec.get('popular',[])))
+            if len(rows)<4 or len(pop)!=2: await c.answer('Нужно минимум 4 карточки и ровно 2 личных выбора.',show_alert=True); return
+            top=[oc.id for oc,card in rows if oc.id not in pop][:2]
+            rec['cards']=top+pop; rec['submitted_at']=now().isoformat()
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        await c.message.answer('✅ Выдвижение принято: 4 карточки отправлены в список кандидатов.'); await c.answer('Готово!')
+
+    @dp.callback_query(F.data.startswith('allstar:candidates:'))
+    async def allstar_candidates(c):
+        page=max(0,int(c.data.rsplit(':',1)[1]))
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='voting': await c.answer('Голосование закрыто.',show_alert=True); return
+            owners={int(cid):int(uid) for uid,rec in d.get('nominations',{}).items() for cid in rec.get('cards',[])}
+            items=[]
+            for cid,uid in owners.items():
+                oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
+                if oc and card: items.append((oc,card,uid))
+            items.sort(key=lambda x:(-x[1].ovr,x[1].player_name)); used=set(int(x) for x in d.get('votes',{}).get(str(c.from_user.id),[]))
+            kb=InlineKeyboardBuilder()
+            for oc,card,uid in items[page*8:page*8+8]:
+                kb.button(text=('🗳 ' if oc.id in used else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:detail:{oc.id}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstar:candidates:{page-1}')
+            if (page+1)*8<len(items): kb.button(text='➡️',callback_data=f'allstar:candidates:{page+1}')
+            kb.adjust(1)
+            await c.message.answer(f'🗳 <b>КАНДИДАТЫ</b> · Ваши голоса {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+    @dp.callback_query(F.data.startswith('allstar:detail:'))
+    async def allstar_detail(c):
+        _,_,cid,page=c.data.split(':'); cid=int(cid); page=int(page)
+        async with Session() as s:
+            row,d=await allstar_state(s); oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
+            if d.get('status')!='voting' or not card: await c.answer('Кандидат недоступен.',show_alert=True); return
+            owner=await s.get(User,oc.user_id); used=d.get('votes',{}).get(str(c.from_user.id),[])
+            count=sum(1 for vals in d.get('votes',{}).values() if cid in [int(x) for x in vals])
+            nick=(owner.team_name or owner.first_name or str(owner.id)) if owner else 'Неизвестен'
+            uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else '—')
+            kb=InlineKeyboardBuilder()
+            if cid not in [int(x) for x in used] and len(used)<3: kb.button(text='🗳 Отдать голос',callback_data=f'allstar:vote:{cid}:{page}')
+            kb.button(text='⬅️ К кандидатам',callback_data=f'allstar:candidates:{page}'); kb.adjust(1)
+            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR\nПозиция: {card.position}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nГолосов: {count}\nВаши голоса: {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+    @dp.callback_query(F.data.startswith('allstar:vote:'))
+    async def allstar_vote(c):
+        _,_,cid,page=c.data.split(':'); cid=int(cid); page=int(page)
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='voting': await c.answer('Голосование закрыто.',show_alert=True); return
+            nominated={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])}
+            used=list(dict.fromkeys(int(x) for x in d.setdefault('votes',{}).get(str(c.from_user.id),[])))
+            if cid not in nominated or cid in used or len(used)>=3: await c.answer('Голос недоступен: проверьте лимит в 3 голоса.',show_alert=True); return
+            used.append(cid); d['votes'][str(c.from_user.id)]=used; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        await c.answer('Голос учтён!'); await allstar_detail(c)
+
+    async def allstar_broadcast(message):
+        async with Session() as s: users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
+        sent=0
+        for uid in users:
+            try: await bot.send_message(uid,message,parse_mode='HTML'); sent+=1
+            except Exception: pass
+        return sent
+
+    @dp.message(Command('allstar_open_nomination'))
+    async def allstar_open_nomination(m):
+        if not admin(m.from_user.id): return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status') in ('nomination','voting'): await m.answer('Матч всех звёзд уже открыт.'); return
+            d={'status':'nomination','nominations':{},'votes':{},'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat()}
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ ВЫПУСК КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвиньте 4 карточки: 2 лучших по OVR автоматически и 2 по личному выбору. Откройте «Соревнования» → «Матч всех звёзд».')
+        await m.answer(f'Выдвижение открыто. Уведомления отправлены: {sent}.')
+    @dp.message(Command('allstar_open_vote'))
+    async def allstar_open_vote(m):
+        if not admin(m.from_user.id): return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='nomination': await m.answer('Сначала откройте выдвижение.'); return
+            d['status']='voting'; d['voting_started_at']=now().isoformat(); d['voting_ends_at']=(now()+timedelta(hours=24)).isoformat()
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+            count=len({int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])})
+        sent=await allstar_broadcast(f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока есть 3 голоса. Голосование продлится 24 часа. Откройте «Соревнования» → «Матч всех звёзд».')
+        await m.answer(f'Голосование открыто на 24 часа. Уведомления отправлены: {sent}.')
+    @dp.message(Command('allstar_status'))
+    async def allstar_status(m):
+        if not admin(m.from_user.id): return
+        async with Session() as s:
+            row,d=await allstar_state(s); n=len(d.get('nominations',{})); votes=d.get('votes',{})
+            totals={}
+            for vals in votes.values():
+                for cid in vals: totals[int(cid)]=totals.get(int(cid),0)+1
+            lines=[f'Статус: {d.get("status")}','Выдвинули игроков: '+str(n),'Кандидатов: '+str(len({int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])})),'Проголосовало: '+str(len(votes))]
+            for cid,count in sorted(totals.items(),key=lambda x:(-x[1],x[0]))[:24]:
+                oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
+                if card: lines.append(f'{card.player_name} — {count}')
+        await m.answer('⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\n'+'\n'.join(lines),parse_mode='HTML')
+
     async def competitions(m):
         kb=InlineKeyboardBuilder()
         kb.button(text='🏆 Кубок КХЛ',callback_data='player:cup')
         kb.button(text='🌍 Битва клубов',callback_data='clubbattle:home')
+        kb.button(text='⭐ Матч всех звёзд',callback_data='allstar:home')
         kb.button(text='⬅️ Главное меню',callback_data='player:home')
         kb.adjust(1)
         await m.answer('🏆 <b>СОРЕВНОВАНИЯ</b>\nВыберите соревнование:',parse_mode='HTML',reply_markup=kb.as_markup())
