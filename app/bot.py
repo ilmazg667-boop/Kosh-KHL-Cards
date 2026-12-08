@@ -1229,12 +1229,17 @@ async def main():
             except ValueError as e: await m.answer(str(e)); return
             await m.answer(f'🪙 Монеты: {u.coins}\n💎 Алмазы: {u.gems}\n💠 KOSH COINS: {u.kosh_coins}')
 
-    async def render_player_profile(target, user, session):
+    async def render_player_profile(target, user, session, own_profile=True):
         stats=await achievement_stats(session,user)
         custom_name=await session.get(AppSetting,f'profile_name:{user.id}')
         display_name=str(custom_name.setting_value or '').strip() if custom_name else ''
         stats_setting=await session.get(AppSetting,f'profile_show_stats:{user.id}')
         achievements_setting=await session.get(AppSetting,f'profile_show_achievements:{user.id}')
+        medals_setting=await session.get(AppSetting,f'player_medals:{user.id}')
+        try:
+            medals=json.loads(medals_setting.setting_value or '[]') if medals_setting else []
+        except (TypeError,ValueError):
+            medals=[]
         claimed_rows=(await session.scalars(select(QuestProgress).where(
             QuestProgress.user_id==user.id,
             QuestProgress.period_key=='all',
@@ -1243,9 +1248,12 @@ async def main():
         ))).all()
         claimed_count=len(claimed_rows)
         total_achievements=len(ACHIEVEMENTS)
+        shown_name=display_name or str(user.first_name or user.id)
+        if user.username:
+            shown_name+=f' (@{user.username})'
         lines=[
             '👤 <b>ПРОФИЛЬ ИГРОКА</b>',
-            f'🏒 Имя: <b>{html.escape(display_name or str(user.first_name or user.id))}</b>',
+            f'🏒 Имя: <b>{html.escape(shown_name)}</b>',
             f'🆔 ID игрока: <code>{user.id}</code>',
             f'🏆 Лига: <b>{html.escape(str(league_for_rating(user.rating)))}</b>',
             f'⭐ Рейтинг: <b>{int(user.rating or 0)}</b>',
@@ -1253,19 +1261,33 @@ async def main():
             f'🏅 Победы: <b>{int(user.wins or 0)}</b>',
             f'📈 Процент побед: <b>{(int(user.wins or 0)*100//int(user.games or 1)) if int(user.games or 0)>0 else 0}%</b>',
         ]
+        lines.append('\n🏅 <b>МЕДАЛИ</b>')
+        if medals:
+            for medal in medals[-20:]:
+                if not isinstance(medal,dict):
+                    continue
+                emoji=html.escape(str(medal.get('emoji') or '🏅'))
+                medal_name=html.escape(str(medal.get('name') or 'Медаль'))
+                description=html.escape(str(medal.get('description') or ''))
+                lines.append(f'{emoji} <b>{medal_name}</b>'+(f' — {description}' if description else ''))
+        else:
+            lines.append('Пока нет полученных медалей.')
         if not achievements_setting or achievements_setting.setting_value!='0':
-            lines.append(f'🎖 Достижения получены: <b>{claimed_count}/{total_achievements}</b>')
+            lines.append(f'\n🎖 Достижения получены: <b>{claimed_count}/{total_achievements}</b>')
         if not stats_setting or stats_setting.setting_value!='0':
             lines.extend([
                 f'🃏 Карточки в коллекции: <b>{stats.get("cards",0)}</b>',
                 f'🥅 Заброшено голов: <b>{stats.get("goals",0)}</b>',
                 f'🤝 Лучшая сыгранность: <b>{stats.get("chemistry",0)}</b>',
             ])
-        kb=InlineKeyboardBuilder()
-        kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
-        kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
-        kb.adjust(1)
-        await target.answer('\n'.join(lines),reply_markup=kb.as_markup(),parse_mode='HTML')
+        if own_profile:
+            kb=InlineKeyboardBuilder()
+            kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
+            kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
+            kb.adjust(1)
+            await target.answer('\n'.join(lines),reply_markup=kb.as_markup(),parse_mode='HTML')
+        else:
+            await target.answer('\n'.join(lines),parse_mode='HTML')
 
     async def profile_edit_pending(message:Message):
         async with Session() as session:
@@ -1352,6 +1374,99 @@ async def main():
             try: u=await active_user(s,m.from_user)
             except ValueError as e: await m.answer(str(e)); return
             await render_player_profile(m,u,s)
+
+    @dp.message(Command('profile','prof'))
+    @dp.message(lambda m: m.reply_to_message and (m.text or '').strip().casefold() in ('проф','профиль'))
+    async def public_profile(m:Message):
+        target_id=None
+        if m.reply_to_message and m.reply_to_message.from_user:
+            target_id=m.reply_to_message.from_user.id
+        else:
+            parts=(m.text or '').split(maxsplit=1)
+            if len(parts)>1:
+                try: target_id=int(parts[1].strip())
+                except ValueError:
+                    await m.answer('Укажите Telegram ID игрока или ответьте командой /prof на его сообщение.')
+                    return
+        if not target_id:
+            await m.answer('Чтобы посмотреть профиль, ответьте на сообщение игрока командой /prof или /проф. Также можно написать /profile ID.')
+            return
+        async with Session() as s:
+            user=await s.get(User,target_id)
+            if not user:
+                await m.answer('Игрок ещё не зарегистрирован в Kosh KHL Cards.')
+                return
+            await render_player_profile(m,user,s,own_profile=(target_id==m.from_user.id))
+
+    @dp.message(Command('medal_create'))
+    async def admin_medal_create(m:Message):
+        if not admin(m.from_user.id):
+            await m.answer('Эта команда доступна только администраторам.')
+            return
+        raw=(m.text or '').partition(' ')[2]
+        parts=[part.strip() for part in raw.split('|')]
+        if len(parts)!=6:
+            await m.answer(
+                '🏅 Создание и выдача медали игроку\n\n'
+                'Формат:\n<code>/medal_create ID | НАЗВАНИЕ | ЭМОДЗИ | ОПИСАНИЕ | МОНЕТЫ | КРИСТАЛЛЫ</code>\n\n'
+                'Пример:\n<code>/medal_create 123456789 | Первый чемпион | 🏆 | Победитель первого турнира | 5000 | 20</code>',
+                parse_mode='HTML')
+            return
+        try:
+            target_id=int(parts[0])
+            coins=int(parts[4])
+            gems=int(parts[5])
+        except ValueError:
+            await m.answer('ID игрока, количество монет и кристаллов должны быть числами.')
+            return
+        name,emoji,description=parts[1],parts[2],parts[3]
+        if target_id<=0 or not name or len(name)>60 or not emoji or len(emoji)>16 or len(description)>240:
+            await m.answer('Проверьте ID, название (до 60 символов), эмодзи и описание (до 240 символов).')
+            return
+        if coins<0 or gems<0 or coins>1000000000 or gems>1000000:
+            await m.answer('Награда не может быть отрицательной или превышать допустимый лимит.')
+            return
+        async with Session() as s:
+            user=await s.get(User,target_id)
+            if not user:
+                await m.answer('Игрок с таким ID не найден. Он должен хотя бы один раз запустить бота через /start.')
+                return
+            key=f'player_medals:{target_id}'
+            setting=await s.get(AppSetting,key)
+            try:
+                medals=json.loads(setting.setting_value or '[]') if setting else []
+            except (TypeError,ValueError):
+                medals=[]
+            medal_id='MED-'+secrets.token_hex(3).upper()
+            medal={'id':medal_id,'name':name,'emoji':emoji,'description':description,'awarded_by':m.from_user.id,'awarded_at':now().isoformat()}
+            medals.append(medal)
+            if setting is None:
+                s.add(AppSetting(setting_key=key,setting_value=json.dumps(medals,ensure_ascii=False)))
+            else:
+                setting.setting_value=json.dumps(medals,ensure_ascii=False)
+            user.coins+=coins
+            user.gems+=gems
+            if coins:
+                s.add(EconomyLedger(user_id=target_id,currency='coins',amount=coins,reason='Награда за медаль'))
+            if gems:
+                s.add(EconomyLedger(user_id=target_id,currency='gems',amount=gems,reason='Награда за медаль'))
+            await s.commit()
+            player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+            try:
+                await m.bot.send_message(
+                    target_id,
+                    f'🏅 <b>Вам выдана новая медаль!</b>\n{html.escape(emoji)} <b>{html.escape(name)}</b>\n{html.escape(description)}\n'
+                    +(f'\n🎁 Награда: +{coins:,} 🪙 · +{gems} 💎' if coins or gems else ''),
+                    parse_mode='HTML')
+                notified=True
+            except Exception:
+                notified=False
+        await m.answer(
+            f'✅ Медаль создана и выдана игроку {player_name} (ID <code>{target_id}</code>).\n'
+            f'🏅 {html.escape(emoji)} <b>{html.escape(name)}</b>\n🆔 Код медали: <code>{medal_id}</code>\n'
+            f'🎁 Начислено: +{coins:,} 🪙 · +{gems} 💎\n'
+            +('Уведомление игроку отправлено.' if notified else 'Игроку не удалось отправить уведомление — медаль и награды уже сохранены.'),
+            parse_mode='HTML')
 
     @dp.callback_query(F.data=='profile:customize')
     async def profile_customize(c:CallbackQuery):
