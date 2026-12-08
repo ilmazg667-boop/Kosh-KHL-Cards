@@ -4687,7 +4687,7 @@ async def main():
             group=action[2] if len(action)>2 else 'home'
             menus={
                 'players':[('👥 Список игроков','adm:players:0'),('🚫 Управление банами','adm:bans')],
-                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Создать и выдать медаль','adm:medal_create'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
                 'economy':[('🌍 Установить баланс всем','adm:setall:menu'),('📊 Статистика экономики','adm:stats')],
                 'competitions':[('🏆 Управление турниром','adm:tournaments'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию','adm:club_battle:close'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests')],
                 'content':[('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('🔨 Аукционы','adm:auctions')],
@@ -5816,6 +5816,75 @@ async def main():
             kb.button(text='📈 Статистика промокодов',callback_data='adm:promo_stats')
             kb.button(text='⬅️ Назад',callback_data='adm:home'); kb.adjust(1)
             await c.message.answer('🎟 УПРАВЛЕНИЕ ПРОМОКОДАМИ\nСоздавайте коды с KOSH COINS, монетами, алмазами, XP, Premium, карточками и процентным бонусом к пополнению. Лимит 0 — без ограничений.',reply_markup=kb.as_markup())
+        elif action[1]=='medal_create':
+            admin_steps[c.from_user.id]={'kind':'medal','step':'name','data':{}}
+            kb=InlineKeyboardBuilder()
+            kb.button(text='❌ Отмена',callback_data='adm:medal:cancel')
+            kb.adjust(1)
+            await c.message.answer('🏅 <b>СОЗДАНИЕ МЕДАЛИ</b>\n\nШаг 1 из 6. Введите название медали (до 60 символов).',parse_mode='HTML',reply_markup=kb.as_markup())
+        elif action[1]=='medal':
+            sub=action[2] if len(action)>2 else ''
+            state=admin_steps.get(c.from_user.id,{})
+            if state.get('kind')!='medal':
+                await c.answer('Мастер создания медали не активен.',show_alert=True); return
+            if sub=='cancel':
+                admin_steps.pop(c.from_user.id,None)
+                await c.message.edit_text('Создание медали отменено.')
+                await c.answer()
+                return
+            if sub=='confirm':
+                data=state.get('data',{})
+                try:
+                    target_id=int(data.get('target_id',0))
+                    coins=int(data.get('coins',0))
+                    gems=int(data.get('gems',0))
+                except (TypeError,ValueError):
+                    await c.answer('Данные мастера повреждены. Начните заново.',show_alert=True); return
+                async with Session() as s:
+                    user=await s.get(User,target_id)
+                    if not user:
+                        await c.answer('Игрок больше не найден. Начните создание заново.',show_alert=True); return
+                    key=f'player_medals:{target_id}'
+                    setting=await s.get(AppSetting,key)
+                    try:
+                        medals=json.loads(setting.setting_value or '[]') if setting else []
+                        if not isinstance(medals,list): medals=[]
+                    except (TypeError,ValueError):
+                        medals=[]
+                    medal_id='MED-'+secrets.token_hex(3).upper()
+                    medal={'id':medal_id,'name':data['name'],'emoji':data['emoji'],'description':data['description'],'awarded_by':c.from_user.id,'awarded_at':now().isoformat()}
+                    medals.append(medal)
+                    if setting is None:
+                        s.add(AppSetting(setting_key=key,setting_value=json.dumps(medals,ensure_ascii=False)))
+                    else:
+                        setting.setting_value=json.dumps(medals,ensure_ascii=False)
+                    user.coins+=coins
+                    user.gems+=gems
+                    if coins:
+                        s.add(EconomyLedger(user_id=target_id,currency='coins',amount=coins,reason='Награда за медаль'))
+                    if gems:
+                        s.add(EconomyLedger(user_id=target_id,currency='gems',amount=gems,reason='Награда за медаль'))
+                    await audit(s,c.from_user.id,'medal_award',target_id,f'{medal_id}:{data["name"]}:coins={coins}:gems={gems}')
+                    player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
+                    await s.commit()
+                admin_steps.pop(c.from_user.id,None)
+                try:
+                    await c.bot.send_message(target_id,
+                        f'🏅 <b>Вам выдана новая медаль!</b>\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\n{html.escape(data["description"])}'
+                        +(f'\n\n🎁 Награда: +{coins:,} 🪙 · +{gems} 💎' if coins or gems else ''),
+                        parse_mode='HTML')
+                    notified=True
+                except Exception:
+                    notified=False
+                await c.message.edit_text(
+                    f'✅ <b>Медаль выдана!</b>\nИгрок: {player_name} · ID <code>{target_id}</code>\n'
+                    f'{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\nКод: <code>{medal_id}</code>\n'
+                    f'Награда: +{coins:,} 🪙 · +{gems} 💎\n'
+                    +('Уведомление игроку отправлено.' if notified else 'Не удалось отправить уведомление игроку.'),
+                    parse_mode='HTML')
+                await c.answer('Медаль выдана!')
+                return
+            await c.answer('Неизвестное действие.',show_alert=True)
         elif action[1]=='promo_create':
             admin_steps[c.from_user.id]={'kind':'promo','step':'code','data':{}}
             await c.message.answer('🎟 Шаг 1 из 9. Введите промокод латинскими буквами, цифрами или _ (до 40 символов).')
@@ -6740,6 +6809,68 @@ async def main():
                             await s.commit()
                     await m.answer('✅ Ответ отправлен игроку.',reply_markup=admin_keyboard())
                 admin_steps.pop(m.from_user.id,None)
+                return
+            if kind=='medal':
+                data=state.setdefault('data',{})
+                value=(m.text or '').strip()
+                if value.startswith('/'):
+                    await m.answer('Отправьте значение текущего шага или нажмите «Отмена».')
+                    return
+                if step=='name':
+                    if not value or len(value)>60:
+                        await m.answer('Название должно содержать от 1 до 60 символов. Введите ещё раз.'); return
+                    data['name']=value; state['step']='emoji'
+                    await m.answer('Шаг 2 из 6. Отправьте эмодзи медали, например 🏆 или 🥇.')
+                elif step=='emoji':
+                    if not value or len(value)>16:
+                        await m.answer('Отправьте один эмодзи или короткую комбинацию эмодзи.'); return
+                    data['emoji']=value; state['step']='description'
+                    await m.answer('Шаг 3 из 6. Введите описание медали (до 240 символов).')
+                elif step=='description':
+                    if not value or len(value)>240:
+                        await m.answer('Описание должно содержать от 1 до 240 символов.'); return
+                    data['description']=value; state['step']='target_id'
+                    await m.answer('Шаг 4 из 6. Введите Telegram ID игрока, которому выдать медаль.')
+                elif step=='target_id':
+                    try: target_id=int(value)
+                    except ValueError:
+                        await m.answer('Введите числовой Telegram ID.'); return
+                    async with Session() as s:
+                        target=await s.get(User,target_id)
+                        if not target:
+                            await m.answer('Игрок не найден. Он должен хотя бы раз запустить бота через /start. Введите другой ID.'); return
+                        data['target_name']=target.team_name if target.team_name and target.team_name!='Моя команда' else target.first_name or str(target_id)
+                    data['target_id']=target_id; state['step']='coins'
+                    await m.answer('Шаг 5 из 6. Сколько игровых монет 🪙 подарить вместе с медалью? Введите 0, если без награды.')
+                elif step=='coins':
+                    try: amount=int(value)
+                    except ValueError:
+                        await m.answer('Введите целое число монет.'); return
+                    if amount<0 or amount>1000000000:
+                        await m.answer('Количество монет должно быть от 0 до 1 000 000 000.'); return
+                    data['coins']=amount; state['step']='gems'
+                    await m.answer('Шаг 6 из 6. Сколько кристаллов 💎 подарить? Введите 0, если без награды.')
+                elif step=='gems':
+                    try: amount=int(value)
+                    except ValueError:
+                        await m.answer('Введите целое число кристаллов.'); return
+                    if amount<0 or amount>1000000:
+                        await m.answer('Количество кристаллов должно быть от 0 до 1 000 000.'); return
+                    data['gems']=amount; state['step']='confirm'
+                    kb=InlineKeyboardBuilder()
+                    kb.button(text='✅ Создать и выдать медаль',callback_data='adm:medal:confirm')
+                    kb.button(text='❌ Отмена',callback_data='adm:medal:cancel')
+                    kb.adjust(1)
+                    summary=(
+                        '🔎 <b>ПРОВЕРЬТЕ ДАННЫЕ МЕДАЛИ</b>\n\n'
+                        f'🏅 {html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\n'
+                        f'📝 {html.escape(data["description"])}\n'
+                        f'👤 Получатель: <b>{html.escape(str(data["target_name"]))}</b>\n'
+                        f'🆔 ID: <code>{data["target_id"]}</code>\n'
+                        f'🎁 Награда: +{data["coins"]:,} 🪙 · +{data["gems"]} 💎\n\n'
+                        'Подтвердить создание и выдачу?'
+                    )
+                    await m.answer(summary,parse_mode='HTML',reply_markup=kb.as_markup())
                 return
             if kind=='promo':
                 data=state.setdefault('data',{})
