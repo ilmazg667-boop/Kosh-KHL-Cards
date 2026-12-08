@@ -5111,7 +5111,7 @@ async def main():
                 if not state or state.get('kind')!='contest_create' or state.get('step')!='place_prize_type':
                     await c.answer('Состояние создания конкурса потеряно. Запустите создание конкурса заново через админ-панель.',show_alert=True); return
                 prize_type=action[3]
-                if prize_type not in ('card','coins','gems','bp_levels','premium'):
+                if prize_type not in ('card','coins','gems','kosh_coins','bp_levels','premium'):
                     await c.answer('Неизвестный тип приза.',show_alert=True); return
                 state['data']['current_prize_type']=prize_type
                 state['step']='place_prize_value'
@@ -5119,6 +5119,7 @@ async def main():
                 prompts={'card':'Выберите карточку по лиге, команде и игроку.',
                          'coins':'Введите количество монет.',
                          'gems':'Введите количество кристаллов.',
+                         'kosh_coins':'Введите количество KOSH COINS.',
                          'bp_levels':'Введите количество уровней Battle Pass (от 1 до 100).',
 }
                 if prize_type=='premium':
@@ -5130,6 +5131,7 @@ async def main():
                         kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card')
                         kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins')
                         kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                        kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins')
                         kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                         kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
                         kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
@@ -6384,7 +6386,8 @@ async def main():
                 if place<int(data.get('places',1)):
                     data['current_place']=place+1
                     state['step']='place_prize_type'
-                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels'); kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                        kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins'); kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels'); kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
                     await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\n\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
                 else:
                     state['step']='duration'
@@ -6432,7 +6435,8 @@ async def main():
                 if place<int(data.get('places',1)):
                     data['current_place']=place+1
                     state['step']='place_prize_type'
-                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems'); kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels'); kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
+                    kb=InlineKeyboardBuilder(); kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card'); kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins'); kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                        kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins'); kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels'); kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium'); kb.button(text='❌ Отмена',callback_data='adm:contests:cancel'); kb.adjust(1)
                     await c.message.answer(f'✅ Награда за {place} место: {html.escape(prize["label"])}\n\n🏅 <b>НАГРАДА ЗА {place+1} МЕСТО</b>\nВыберите тип награды:',parse_mode='HTML',reply_markup=kb.as_markup())
                 else:
                     state['step']='duration'
@@ -6713,6 +6717,7 @@ async def main():
                     kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card')
                     kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins')
                     kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                        kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins')
                     kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                     kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
                     kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
@@ -6730,12 +6735,12 @@ async def main():
                                 await m.answer('Активная карточка с таким ID не найдена. Введите ID ещё раз.'); return
                             prize['card_id']=card.id
                             prize['label']=f'🃏 {card.player_name} · {card.ovr} OVR'
-                    elif prize_type in ('coins','gems','bp_levels'):
-                        maximum=100000000 if prize_type=='coins' else (1000000 if prize_type=='gems' else 100)
+                    elif prize_type in ('coins','gems','kosh_coins','bp_levels'):
+                        maximum=100000000 if prize_type=='coins' else (1000000 if prize_type=='gems' else (100000000 if prize_type=='kosh_coins' else 100))
                         if value<1 or value>maximum:
                             await m.answer(f'Введите число от 1 до {maximum:,}.'); return
                         prize['amount']=value
-                        prize['label']=f'{value:,} '+('🪙 монет' if prize_type=='coins' else ('💎 кристаллов' if prize_type=='gems' else '⭐ уровней Battle Pass'))
+                        prize['label']=f'{value:,} '+('🪙 монет' if prize_type=='coins' else ('💎 кристаллов' if prize_type=='gems' else ('💠 KOSH COINS' if prize_type=='kosh_coins' else '⭐ уровней Battle Pass')))
                     else:
                         await m.answer('Выберите тип награды кнопкой.'); return
                     data['prizes'].append(prize)
@@ -6746,6 +6751,7 @@ async def main():
                         kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card')
                         kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins')
                         kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
+                        kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins')
                         kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                         kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
                         kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
