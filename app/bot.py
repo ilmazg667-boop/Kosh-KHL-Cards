@@ -4641,14 +4641,15 @@ async def main():
             group=action[2] if len(action)>2 else 'home'
             menus={
                 'players':[('👥 Список игроков','adm:players:0'),('🚫 Управление банами','adm:bans')],
-                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Создать медаль','adm:medal_create'),('🎖 Наградить медалью','adm:medal_award'),('🗑 Удалить медаль','adm:medal_delete'),('🚫 Удалить медаль у одного','adm:medal_manage'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'rewards':[('🪙 Выдать монеты','adm:wiz:givecoins'),('💎 Выдать кристаллы','adm:wiz:givegems'),('💠 Выдать KOSH COINS','adm:wiz:givekoshcoins'),('🏅 Медали','adm:group:medals'),('🃏 Выдать карточку','adm:wiz:givecard'),('🎟 Premium Pass','adm:wiz:givepremium'),('⭐ Уровни Pass','adm:wiz:givebpxp')],
+                'medals':[('🏅 Создать медаль','adm:medal_create'),('🎖 Наградить медалью','adm:medal_award'),('🗑 Удалить медаль','adm:medal_delete'),('🚫 Удалить медаль у одного','adm:medal_manage')],
                 'economy':[('🌍 Установить баланс всем','adm:setall:menu'),('📊 Статистика экономики','adm:stats')],
                 'competitions':[('🏆 Управление турниром','adm:tournaments'),('🟢 Открыть регистрацию Битвы клубов','adm:club_battle:open'),('🔒 Закрыть регистрацию','adm:club_battle:close'),('🚀 Начать битву','adm:club_battle:start'),('📋 Админ-задания','adm:adminquests'),('🎉 Конкурсы','adm:contests')],
                 'content':[('🛠 Карточки и паки','adm:cards'),('🎟 Промокоды','adm:promos'),('🔨 Аукционы','adm:auctions')],
                 'history':[('🏒 История матчей','adm:match_history'),('🔁 История обменов','adm:trade_history'),('📚 История Кубка КХЛ','adm:cup_history:list'),('🌍 История Битв клубов','adm:club_battle_history:list'),('📊 Общая статистика','adm:stats')],
                 'settings':[('🌍 Установить баланс всем','adm:setall:menu'),('📖 Все команды','adm:help')]
             }
-            labels={'players':'👥 ИГРОКИ','rewards':'🎁 ВЫДАЧА НАГРАД','economy':'💰 ЭКОНОМИКА','competitions':'🏆 СОРЕВНОВАНИЯ','content':'🛠 КОНТЕНТ И ПАКИ','history':'📚 ИСТОРИЯ И СТАТИСТИКА','settings':'⚙️ НАСТРОЙКИ'}
+            labels={'players':'👥 ИГРОКИ','rewards':'🎁 ВЫДАЧА НАГРАД','economy':'💰 ЭКОНОМИКА','competitions':'🏆 СОРЕВНОВАНИЯ','content':'🛠 КОНТЕНТ И ПАКИ','history':'📚 ИСТОРИЯ И СТАТИСТИКА','settings':'⚙️ НАСТРОЙКИ','medals':'🏅 МЕДАЛИ'}
             if group not in menus:
                 await c.answer('Раздел не найден.',show_alert=True); return
             kb=InlineKeyboardBuilder()
