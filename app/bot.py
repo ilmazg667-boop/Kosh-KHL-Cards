@@ -4608,6 +4608,30 @@ async def main():
             return
         await m.answer('🛡 ПАНЕЛЬ АДМИНИСТРАТОРА\nВыберите действие. Кнопки запускают пошаговый ввод.',reply_markup=admin_keyboard())
 
+    async def load_medal_catalog(session):
+        setting=await session.get(AppSetting,'medal_catalog')
+        try: catalog=json.loads(setting.setting_value or '[]') if setting else []
+        except (TypeError,ValueError): catalog=[]
+        if not isinstance(catalog,list): catalog=[]
+        known={str(x.get('id')) for x in catalog if isinstance(x,dict) and x.get('id')}
+        rows=(await session.scalars(select(AppSetting).where(AppSetting.setting_key.like('player_medals:%')))).all()
+        changed=False
+        for row in rows:
+            try: owned=json.loads(row.setting_value or '[]')
+            except (TypeError,ValueError): continue
+            if not isinstance(owned,list): continue
+            for medal in owned:
+                if not isinstance(medal,dict) or not medal.get('id'): continue
+                medal_id=str(medal['id'])
+                if medal_id in known: continue
+                migrated={k:v for k,v in medal.items() if k in ('id','name','emoji','description','awarded_by','awarded_at')}
+                migrated.update({'coins':0,'gems':0,'created_by':medal.get('awarded_by',0),'created_at':medal.get('awarded_at','')})
+                catalog.append(migrated); known.add(medal_id); changed=True
+        if changed:
+            if setting is None: session.add(AppSetting(setting_key='medal_catalog',setting_value=json.dumps(catalog,ensure_ascii=False)))
+            else: setting.setting_value=json.dumps(catalog,ensure_ascii=False)
+        return catalog
+
     @dp.callback_query(F.data.startswith('adm:'))
     async def admin_menu_callback(c:CallbackQuery):
         if not admin(c.from_user.id):
@@ -5762,9 +5786,7 @@ async def main():
             await c.message.answer('🚫 <b>УДАЛИТЬ МЕДАЛЬ У ОДНОГО ИГРОКА</b>\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='medal_delete':
             async with Session() as s:
-                setting=await s.get(AppSetting,'medal_catalog')
-                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                except (TypeError,ValueError): catalog=[]
+                catalog=await load_medal_catalog(s)
             kb=InlineKeyboardBuilder()
             for medal in catalog:
                 if isinstance(medal,dict) and medal.get('id'):
@@ -5774,9 +5796,7 @@ async def main():
         elif action[1]=='medal_delete_select':
             medal_id=action[2] if len(action)>2 else ''
             async with Session() as s:
-                setting=await s.get(AppSetting,'medal_catalog')
-                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                except (TypeError,ValueError): catalog=[]
+                catalog=await load_medal_catalog(s)
                 medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
             if not medal:
                 await c.answer('Медаль не найдена.',show_alert=True); return
@@ -5789,9 +5809,7 @@ async def main():
         elif action[1]=='medal_delete_confirm':
             medal_id=action[2] if len(action)>2 else ''
             async with Session() as s:
-                setting=await s.get(AppSetting,'medal_catalog')
-                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                except (TypeError,ValueError): catalog=[]
+                catalog=await load_medal_catalog(s)
                 medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
                 if not medal:
                     await c.answer('Медаль уже удалена.',show_alert=True); return
@@ -5814,9 +5832,7 @@ async def main():
             target_id=int(action[2]); medal_id=action[3]
             async with Session() as s:
                 user=await s.get(User,target_id)
-                setting=await s.get(AppSetting,'medal_catalog')
-                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                except (TypeError,ValueError): catalog=[]
+                catalog=await load_medal_catalog(s)
                 medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
             if not user or not medal:
                 await c.answer('Игрок или медаль не найдены.',show_alert=True); return
@@ -5835,9 +5851,7 @@ async def main():
             target_id=int(action[2]); medal_id=action[3]
             async with Session() as s:
                 user=await s.get(User,target_id)
-                setting=await s.get(AppSetting,'medal_catalog')
-                try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                except (TypeError,ValueError): catalog=[]
+                catalog=await load_medal_catalog(s)
                 medal=next((x for x in catalog if isinstance(x,dict) and str(x.get('id'))==medal_id),None)
                 if not user or not medal:
                     await c.answer('Игрок или медаль не найдены.',show_alert=True); return
@@ -5924,9 +5938,7 @@ async def main():
                 except (TypeError,ValueError):
                     await c.answer('Данные мастера повреждены. Начните заново.',show_alert=True); return
                 async with Session() as s:
-                    setting=await s.get(AppSetting,'medal_catalog')
-                    try: catalog=json.loads(setting.setting_value or '[]') if setting else []
-                    except (TypeError,ValueError): catalog=[]
+                    catalog=await load_medal_catalog(s)
                     if not isinstance(catalog,list): catalog=[]
                     medal_id='MED-'+secrets.token_hex(3).upper()
                     medal={'id':medal_id,'name':data['name'],'emoji':data['emoji'],'description':data['description'],'coins':coins,'gems':gems,'created_by':c.from_user.id,'created_at':now().isoformat()}
