@@ -5939,6 +5939,7 @@ async def main():
                     await c.answer('Данные мастера повреждены. Начните заново.',show_alert=True); return
                 async with Session() as s:
                     catalog=await load_medal_catalog(s)
+                    setting=await s.get(AppSetting,'medal_catalog')
                     if not isinstance(catalog,list): catalog=[]
                     medal_id='MED-'+secrets.token_hex(3).upper()
                     medal={'id':medal_id,'name':data['name'],'emoji':data['emoji'],'description':data['description'],'coins':coins,'gems':gems,'created_by':c.from_user.id,'created_at':now().isoformat()}
