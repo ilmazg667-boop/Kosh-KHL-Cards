@@ -6715,7 +6715,7 @@ async def main():
                     kb.button(text='🃏 Карточка',callback_data='adm:contests:placeprize:card')
                     kb.button(text='🪙 Монеты',callback_data='adm:contests:placeprize:coins')
                     kb.button(text='💎 Кристаллы',callback_data='adm:contests:placeprize:gems')
-                        kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins')
+                    kb.button(text='💠 KOSH COINS',callback_data='adm:contests:placeprize:kosh_coins')
                     kb.button(text='⭐ Уровни Battle Pass',callback_data='adm:contests:placeprize:bp_levels')
                     kb.button(text='🎟 Premium Pass',callback_data='adm:contests:placeprize:premium')
                     kb.button(text='❌ Отмена',callback_data='adm:contests:cancel')
