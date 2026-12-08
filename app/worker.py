@@ -9,6 +9,7 @@ from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
 from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, EventProgress, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
+from .allstar import process_allstar
 from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
@@ -1913,6 +1914,7 @@ async def run_worker():
                             reason='Минимальная цена не достигнута' if winner_id and bid<minimum else 'Покупатель не найден или лот недоступен'
                             await send(bot,owner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nКарточка: {card_name}\nПричина: {reason if winner_id else "Не поступило ни одной ставки"}\nКарточка возвращена в вашу коллекцию.\n💰 Ваш баланс: {owner_balance} 🪙')
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
+                await process_allstar(bot)
                 await process_khl_cup_schedule(bot)
                 await process_club_battle(bot)
                 await process_ban_loot_giveaway(bot)
