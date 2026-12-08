@@ -1253,6 +1253,11 @@ async def process_contests(bot):
                     user.coins+=int(prize.get('amount') or 0)
                 elif reward_type=='gems':
                     user.gems+=int(prize.get('amount') or 0)
+                elif reward_type=='kosh_coins':
+                    amount=int(prize.get('amount') or 0)
+                    user.kosh_coins=int(user.kosh_coins or 0)+amount
+                    if amount:
+                        s.add(EconomyLedger(user_id=uid,currency='kosh_coins',amount=amount,reason='contest_prize',reference_id=int(data.get('contest_id') or 0)))
                 elif reward_type=='card':
                     card=await s.get(Card,int(prize.get('card_id') or 0))
                     if card and card.active:
