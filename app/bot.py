@@ -5751,15 +5751,15 @@ async def main():
             kb=InlineKeyboardBuilder()
             kb.button(text='❌ Отмена',callback_data='adm:medal:cancel')
             kb.adjust(1)
-            await c.message.answer('🏅 <b>СОЗДАНИЕ МЕДАЛИ</b>\\n\\nШаг 1 из 5. Введите название медали (до 60 символов).',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('🏅 <b>СОЗДАНИЕ МЕДАЛИ</b>\n\nШаг 1 из 5. Введите название медали (до 60 символов).',parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='medal_award':
             admin_steps[c.from_user.id]={'kind':'medal_award','step':'target_id','data':{}}
             kb=InlineKeyboardBuilder(); kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
-            await c.message.answer('🎖 <b>НАГРАДИТЬ МЕДАЛЬЮ</b>\\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('🎖 <b>НАГРАДИТЬ МЕДАЛЬЮ</b>\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='medal_manage':
             admin_steps[c.from_user.id]={'kind':'medal_manage','step':'target_id','data':{}}
             kb=InlineKeyboardBuilder(); kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
-            await c.message.answer('🚫 <b>УДАЛИТЬ МЕДАЛЬ У ОДНОГО ИГРОКА</b>\\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('🚫 <b>УДАЛИТЬ МЕДАЛЬ У ОДНОГО ИГРОКА</b>\nВведите Telegram ID игрока.',parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='medal_delete':
             async with Session() as s:
                 setting=await s.get(AppSetting,'medal_catalog')
@@ -5770,7 +5770,7 @@ async def main():
                 if isinstance(medal,dict) and medal.get('id'):
                     kb.button(text=f'{medal.get("emoji","🏅")} {medal.get("name","Медаль")}'[:60],callback_data=f'adm:medal_delete_select:{medal["id"]}')
             kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
-            await c.message.answer('🗑 <b>УДАЛЕНИЕ МЕДАЛИ</b>\\nВыберите медаль из общего списка. После подтверждения она будет удалена из каталога и у всех игроков, которым её выдавали.',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('🗑 <b>УДАЛЕНИЕ МЕДАЛИ</b>\nВыберите медаль из общего списка. После подтверждения она будет удалена из каталога и у всех игроков, которым её выдавали.',parse_mode='HTML',reply_markup=kb.as_markup())
         elif action[1]=='medal_delete_select':
             medal_id=action[2] if len(action)>2 else ''
             async with Session() as s:
@@ -5783,7 +5783,7 @@ async def main():
             kb=InlineKeyboardBuilder()
             kb.button(text='✅ Да, удалить везде',callback_data=f'adm:medal_delete_confirm:{medal_id}')
             kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
-            await c.message.edit_text(f'Подтвердите полное удаление медали\\n\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\nОна исчезнет из каталога и из профилей всех игроков.',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.edit_text(f'Подтвердите полное удаление медали\n\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\nОна исчезнет из каталога и из профилей всех игроков.',parse_mode='HTML',reply_markup=kb.as_markup())
             await c.answer()
             return
         elif action[1]=='medal_delete_confirm':
@@ -5807,7 +5807,7 @@ async def main():
                     if len(filtered)!=len(medals): row.setting_value=json.dumps(filtered,ensure_ascii=False)
                 await audit(s,c.from_user.id,'medal_catalog_delete',0,f'{medal_id}:{medal.get("name","")}:removed={removed_count}')
                 await s.commit()
-            await c.message.edit_text(f'✅ Медаль <b>{html.escape(str(medal.get("emoji") or "🏅"))} {html.escape(str(medal.get("name") or "Медаль"))}</b> удалена из каталога и профилей игроков.\\nУдалено экземпляров: {removed_count}.',parse_mode='HTML')
+            await c.message.edit_text(f'✅ Медаль <b>{html.escape(str(medal.get("emoji") or "🏅"))} {html.escape(str(medal.get("name") or "Медаль"))}</b> удалена из каталога и профилей игроков.\nУдалено экземпляров: {removed_count}.',parse_mode='HTML')
             await c.answer('Медаль удалена.')
             return
         elif action[1]=='medal_award_select':
@@ -5826,9 +5826,9 @@ async def main():
             rewards=[]
             if int(medal.get('coins') or 0)>0: rewards.append(f'+{int(medal["coins"]):,} 🪙')
             if int(medal.get('gems') or 0)>0: rewards.append(f'+{int(medal["gems"])} 💎')
-            reward_text='\\nНаграда: '+' · '.join(rewards) if rewards else ''
+            reward_text='\nНаграда: '+' · '.join(rewards) if rewards else ''
             player_name=html.escape(str(user.team_name if user.team_name and user.team_name!='Моя команда' else user.first_name or target_id))
-            await c.message.edit_text(f'Подтвердите выдачу медали игроку <b>{player_name}</b> · ID <code>{target_id}</code>\\n\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\n{html.escape(str(medal.get("description") or ""))}{reward_text}',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.edit_text(f'Подтвердите выдачу медали игроку <b>{player_name}</b> · ID <code>{target_id}</code>\n\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\n{html.escape(str(medal.get("description") or ""))}{reward_text}',parse_mode='HTML',reply_markup=kb.as_markup())
             await c.answer()
             return
         elif action[1]=='medal_award_confirm':
@@ -5862,12 +5862,12 @@ async def main():
             reward_lines=[]
             if coins: reward_lines.append(f'+{coins:,} 🪙')
             if gems: reward_lines.append(f'+{gems} 💎')
-            reward_text='\\n\\n🎁 Награда: '+' · '.join(reward_lines) if reward_lines else ''
+            reward_text='\n\n🎁 Награда: '+' · '.join(reward_lines) if reward_lines else ''
             try:
-                await c.bot.send_message(target_id,f'🏅 <b>Вас наградили медалью!</b>\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\n{html.escape(str(medal.get("description") or ""))}{reward_text}',parse_mode='HTML')
+                await c.bot.send_message(target_id,f'🏅 <b>Вас наградили медалью!</b>\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\n{html.escape(str(medal.get("description") or ""))}{reward_text}',parse_mode='HTML')
                 notified=True
             except Exception: notified=False
-            await c.message.edit_text(f'✅ Медаль выдана игроку {player_name} · ID <code>{target_id}</code>.{reward_text if reward_lines else ""}\\n'+('Уведомление отправлено.' if notified else 'Не удалось отправить уведомление.'),parse_mode='HTML')
+            await c.message.edit_text(f'✅ Медаль выдана игроку {player_name} · ID <code>{target_id}</code>.{reward_text if reward_lines else ""}\n'+('Уведомление отправлено.' if notified else 'Не удалось отправить уведомление.'),parse_mode='HTML')
             await c.answer('Медаль выдана.')
             return
         elif action[1]=='medal_remove':
@@ -5882,7 +5882,7 @@ async def main():
             kb=InlineKeyboardBuilder()
             kb.button(text='✅ Подтвердить удаление',callback_data=f'adm:medal_remove_confirm:{target_id}:{medal_id}')
             kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
-            await c.message.edit_text(f'Удалить медаль только у этого игрока?\\n\\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\\nID игрока: <code>{target_id}</code>',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.edit_text(f'Удалить медаль только у этого игрока?\n\n{html.escape(str(medal.get("emoji") or "🏅"))} <b>{html.escape(str(medal.get("name") or "Медаль"))}</b>\nID игрока: <code>{target_id}</code>',parse_mode='HTML',reply_markup=kb.as_markup())
             await c.answer()
             return
         elif action[1]=='medal_remove_confirm':
@@ -5940,11 +5940,11 @@ async def main():
                 if coins: reward_lines.append(f'{coins:,} 🪙')
                 if gems: reward_lines.append(f'{gems} 💎')
                 reward_text='Награды: '+' · '.join(reward_lines) if reward_lines else 'Без дополнительных наград.'
-                await c.message.edit_text(f'✅ Медаль создана и добавлена в общий список!\\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\\n{html.escape(data["description"])}\\n{reward_text}\\nКод: <code>{medal_id}</code>',parse_mode='HTML')
+                await c.message.edit_text(f'✅ Медаль создана и добавлена в общий список!\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\n{html.escape(data["description"])}\n{reward_text}\nКод: <code>{medal_id}</code>',parse_mode='HTML')
                 await c.answer('Медаль создана.')
                 return
             await c.answer('Неизвестное действие.',show_alert=True)
-                elif action[1]=='promo_create':
+        elif action[1]=='promo_create':
             admin_steps[c.from_user.id]={'kind':'promo','step':'code','data':{}}
             await c.message.answer('🎟 Шаг 1 из 9. Введите промокод латинскими буквами, цифрами или _ (до 40 символов).')
         elif action[1]=='promo_stats':
@@ -6910,7 +6910,7 @@ async def main():
                 kb.button(text='❌ Отмена',callback_data='adm:medal_manage_cancel'); kb.adjust(1)
                 title='ДОСТУПНЫЕ МЕДАЛИ' if kind=='medal_award' else 'МЕДАЛИ ИГРОКА'
                 prompt='Выберите медаль, которой наградить игрока.' if kind=='medal_award' else 'Выберите медаль, которую нужно удалить у этого игрока.'
-                await m.answer(f'🏅 <b>{title}</b>\\nИгрок: {player_name}\\nID: <code>{target_id}</code>\\n\\n{prompt}',parse_mode='HTML',reply_markup=kb.as_markup())
+                await m.answer(f'🏅 <b>{title}</b>\nИгрок: {player_name}\nID: <code>{target_id}</code>\n\n{prompt}',parse_mode='HTML',reply_markup=kb.as_markup())
                 return
             if kind=='medal':
                 data=state.setdefault('data',{})
@@ -6941,9 +6941,9 @@ async def main():
                     if data['coins']: reward_lines.append(f'+{data["coins"]:,} 🪙')
                     if data['gems']: reward_lines.append(f'+{data["gems"]} 💎')
                     reward_text=' · '.join(reward_lines) if reward_lines else 'Наград за медаль нет'
-                    await m.answer(f'🔎 <b>ПРОВЕРЬТЕ МЕДАЛЬ</b>\\n\\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\\n{html.escape(data["description"])}\\nНаграда: {reward_text}\\n\\nСоздать медаль?',parse_mode='HTML',reply_markup=kb.as_markup())
+                    await m.answer(f'🔎 <b>ПРОВЕРЬТЕ МЕДАЛЬ</b>\n\n{html.escape(data["emoji"])} <b>{html.escape(data["name"])}</b>\n{html.escape(data["description"])}\nНаграда: {reward_text}\n\nСоздать медаль?',parse_mode='HTML',reply_markup=kb.as_markup())
                 return
-                        if kind=='promo':
+            if kind=='promo':
                 data=state.setdefault('data',{})
                 if step=='code':
                     code=m.text.strip().upper()
