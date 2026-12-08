@@ -1376,7 +1376,7 @@ async def main():
             await render_player_profile(m,u,s)
 
     @dp.message(Command('profile','prof'))
-    @dp.message(lambda m: m.reply_to_message and (m.text or '').strip().casefold() in ('проф','профиль'))
+    @dp.message(lambda m: m.reply_to_message and (m.text or '').strip().casefold() in ('проф','профиль','/проф','/профиль'))
     async def public_profile(m:Message):
         target_id=None
         if m.reply_to_message and m.reply_to_message.from_user:
