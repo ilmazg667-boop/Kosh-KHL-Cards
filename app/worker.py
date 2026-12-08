@@ -7,7 +7,7 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
+from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, EventProgress, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
@@ -1818,6 +1818,36 @@ async def process_club_battle(bot):
         await send(bot,uid,message,parse_mode='HTML')
 
 
+async def process_advent_reminders(bot):
+    """Remind each player at 20:00 Moscow if today's Advent gift is still unclaimed."""
+    current=now().astimezone(MOSCOW)
+    if current.month!=12 or current.day>31 or current.hour<20:
+        return
+    year_key=str(current.year)
+    day=current.day
+    async with Session() as s:
+        user_ids=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
+        sent=0
+        for uid in user_ids:
+            progress=await s.get(EventProgress,(uid,year_key))
+            if progress and day in (progress.opened_days or []):
+                continue
+            marker_key=f'advent_unclaimed_reminder:{year_key}:{day}:{uid}'
+            if await s.get(AppSetting,marker_key):
+                continue
+            message=(
+                '🎄 <b>Не забудьте про Адвент-календарь!</b>\n'
+                f'Подарок за сегодня, {day} декабря, ещё не забран. '
+                'Зайдите в календарь и выполните задание дня, чтобы получить награду. 🎁'
+            )
+            if await send(bot,uid,message,parse_mode='HTML'):
+                s.add(AppSetting(setting_key=marker_key,setting_value='sent'))
+                sent+=1
+        await s.commit()
+        if sent:
+            logger.info('Advent reminders sent: date=%s recipients=%s',current.date().isoformat(),sent)
+
+
 async def run_worker():
     logger.info('Worker starting; tick=%ss bot_token_configured=%s redis_configured=%s', TICK, bool(BOT_TOKEN), bool(REDIS_URL))
     await init_db()
@@ -1882,6 +1912,7 @@ async def run_worker():
                 await process_club_battle(bot)
                 await process_ban_loot_giveaway(bot)
                 await process_contests(bot)
+                await process_advent_reminders(bot)
                 await matchmaking(bot)
                 async with Session() as s:
                     # Recover matches abandoned in "preparing" after a worker crash.
