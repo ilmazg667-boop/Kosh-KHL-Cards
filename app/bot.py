@@ -3386,7 +3386,7 @@ async def main():
             used=list(dict.fromkeys(int(x) for x in d.setdefault('votes',{}).get(str(c.from_user.id),[])))
             if cid not in nominated or cid in used or len(used)>=3: await c.answer('Голос недоступен: проверьте лимит в 3 голоса.',show_alert=True); return
             used.append(cid); d['votes'][str(c.from_user.id)]=used; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Голос учтён!'); await allstar_detail(c)
+        await c.answer('Голос учтён!'); await allstar_show(c.message,c.from_user.id)
 
     async def allstar_broadcast(message):
         async with Session() as s: users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
