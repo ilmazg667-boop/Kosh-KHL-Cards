@@ -5871,7 +5871,7 @@ async def main():
                 f'✅ Удалена медаль у игрока {player_name} · ID <code>{target_id}</code>\n'
                 f'🏅 {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>\n'
                 f'Осталось медалей: {len(medals)}.\n\nБаланс и ранее выданные награды не изменены.',
-                parse_mode='HTML',reply_markup=kb.as_markup() if medals else None)
+                parse_mode='HTML',reply_markup=kb.as_markup())
             try:
                 await c.bot.send_message(target_id,f'ℹ️ У вас удалена медаль: {html.escape(str(removed.get("emoji") or "🏅"))} <b>{html.escape(str(removed.get("name") or "Медаль"))}</b>.',parse_mode='HTML')
             except Exception:
