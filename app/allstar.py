@@ -71,7 +71,7 @@ async def process_allstar(bot):
         if status=='voting':
             end=_dt(d.get('voting_ends_at'))
             if not end or current<end.astimezone(timezone.utc): return
-            totals={}
+            totals={str(int(cid)):0 for rec in d.get('nominations',{}).values() for cid in rec.get('cards',[])}
             for values in d.get('votes',{}).values():
                 for cid in values: totals[str(int(cid))]=totals.get(str(int(cid)),0)+1
             ranked=sorted(totals.items(),key=lambda x:(-x[1],int(x[0])))
