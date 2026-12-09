@@ -1,6 +1,7 @@
 import json, logging, random
 from datetime import timezone, datetime, timedelta
 from sqlalchemy import select
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from .db import Session
 from .models import AppSetting, User, OwnedCard, Card
 from .services import now
@@ -18,7 +19,7 @@ async def _broadcast(bot,message):
     async with Session() as s:
         users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
     for uid in users:
-        try: await bot.send_message(uid,message,parse_mode='HTML')
+        try: await bot.send_message(uid,message,parse_mode='HTML',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⭐ Открыть Матч всех звёзд',callback_data='allstar:home')]]))
         except Exception: pass
 
 async def _admins(bot,message):
