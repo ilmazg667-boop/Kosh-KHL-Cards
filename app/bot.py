@@ -3481,6 +3481,8 @@ async def main():
             if status=='admin_selection':
                 kb.button(text='📊 Выбрать 12 игроков по статистике',callback_data='allstaradm:stats:0')
                 if len(d.get('statistical_picks',[]))==12: kb.button(text='🏒 Распределить дивизионы',callback_data='allstaradm:teams:0')
+            kb.button(text='📈 Статистика Матчей всех звёзд',callback_data='allstaradm:statistics:0')
+            kb.button(text='📚 История матчей звёзд',callback_data='allstaradm:history:0')
             kb.button(text='🔄 Обновить',callback_data='allstaradm:home')
             kb.button(text='⬅️ Админ-панель',callback_data='adm:home'); kb.adjust(1)
             deadlines={'nomination':d.get('nomination_ends_at'),'voting':d.get('voting_ends_at'),'admin_selection':d.get('admin_deadline')}
@@ -3527,6 +3529,131 @@ async def main():
     async def allstar_admin_home_cb(c):
         if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
         await allstar_admin_home(c.message); await c.answer()
+
+    async def _allstar_history_rows(s):
+        setting=await s.get(AppSetting,'allstar_history')
+        try: history=json.loads(setting.setting_value or '[]') if setting else []
+        except Exception: history=[]
+        _,current=await allstar_state(s)
+        if current.get('opened_at') and current.get('status') in ('completed','admin_selection_expired'):
+            key=current.get('opened_at')
+            if not any(x.get('event_key')==key for x in history):
+                history.append({**current,'event_key':key})
+        return sorted(history,key=lambda x:x.get('opened_at',''),reverse=True)
+
+    @dp.callback_query(F.data.startswith('allstaradm:statistics:'))
+    async def allstar_admin_statistics(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        page=max(0,int(c.data.rsplit(':',1)[1]))
+        async with Session() as s:
+            history=await _allstar_history_rows(s)
+            _,current=await allstar_state(s)
+            events=list(history)
+            if current.get('opened_at') and not any(x.get('event_key')==current.get('opened_at') for x in events):
+                events.insert(0,current)
+            nominations=sum(len(x.get('nominations',{})) for x in events)
+            voters=sum(len(x.get('votes',{})) for x in events)
+            votes=sum(len(v) for x in events for v in x.get('votes',{}).values())
+            candidate_ids={int(cid) for x in events for rec in x.get('nominations',{}).values() for cid in rec.get('cards',[])}
+            completed=[x for x in events if x.get('status')=='completed']
+            games=sum(len(x.get('semifinals',[])) + int(bool(x.get('final'))) + int(bool(x.get('third_place'))) for x in completed)
+            roster_count=sum(sum(len(v) for v in x.get('teams',{}).values()) for x in completed)
+            lines=[
+                '📈 <b>СТАТИСТИКА МАТЧЕЙ ВСЕХ ЗВЁЗД</b>',
+                f'Выпусков сохранено: <b>{len(events)}</b>',
+                f'Завершённых матчей всех звёзд: <b>{len(completed)}</b>',
+                f'Сыграно матчей плей-офф: <b>{games}</b>',
+                f'Игроков выдвигали: <b>{nominations}</b> (суммарно по выпускам)',
+                f'Уникальных карточек выдвинуто: <b>{len(candidate_ids)}</b>',
+                f'Проголосовало: <b>{voters}</b> · голосов отдано: <b>{votes}</b>',
+                f'Карточек в завершённых составах: <b>{roster_count}</b>',
+                '',
+                '<b>КАРТОЧКИ, КОТОРЫЕ ВЫДВИГАЛИ ИГРОКИ</b>'
+            ]
+            entries={}
+            for event in events:
+                for uid,rec in event.get('nominations',{}).items():
+                    for oid in rec.get('cards',[]):
+                        entries.setdefault(int(oid),set()).add(int(uid))
+            items=[]
+            for oid, nominators in entries.items():
+                oc=await s.get(OwnedCard,oid)
+                card=await s.get(Card,oc.card_id) if oc else None
+                if not card: continue
+                owners=[]
+                for uid in sorted(nominators):
+                    u=await s.get(User,uid)
+                    owners.append('@'+u.username.lstrip('@') if u and u.username else (u.team_name if u else f'ID {uid}'))
+                holder=await s.get(User,oc.user_id) if oc else None
+                holder_name='@'+holder.username.lstrip('@') if holder and holder.username else (holder.team_name if holder else '—')
+                items.append((card.player_name,card.ovr,', '.join(owners),holder_name))
+            items.sort(key=lambda x:(x[0].lower(),-x[1]))
+            total_pages=max(1,(len(items)+9)//10)
+            for name,ovr,nominators,holder in items[page*10:page*10+10]:
+                lines.append(f'• <b>{html.escape(name)}</b> · {ovr} OVR — владелец: {html.escape(holder)}; выдвинули: {html.escape(nominators)}')
+            kb=InlineKeyboardBuilder()
+            if page: kb.button(text='⬅️',callback_data=f'allstaradm:statistics:{page-1}')
+            if (page+1)*10<len(items): kb.button(text='➡️',callback_data=f'allstaradm:statistics:{page+1}')
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(2,1)
+            lines.append(f'\nСтраница {page+1}/{total_pages}. Учитываются карточки, которые реально попали в выдвижения.')
+            await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('allstaradm:history:'))
+    async def allstar_admin_history(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            history=await _allstar_history_rows(s)
+            kb=InlineKeyboardBuilder()
+            for idx,event in enumerate(history[:30]):
+                month=event.get('month') or event.get('opened_at','')[:10] or 'Без даты'
+                status='🏁 завершён' if event.get('status')=='completed' else '⌛ не завершён'
+                champion=(event.get('placements') or {})
+                winner=next((name for name,pos in champion.items() if int(pos)==1),'')
+                label=f'{month} · {status}'+(f' · {winner}' if winner else '')
+                kb.button(text=label[:60],callback_data=f'allstaradm:historyview:{idx}')
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
+            await c.message.answer('📚 <b>ИСТОРИЯ МАТЧЕЙ ВСЕХ ЗВЁЗД</b>\nВыберите выпуск для просмотра результатов и составов.',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('allstaradm:historyview:'))
+    async def allstar_admin_history_view(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        idx=int(c.data.rsplit(':',1)[1])
+        async with Session() as s:
+            history=await _allstar_history_rows(s)
+            if idx<0 or idx>=len(history): await c.answer('Выпуск не найден.',show_alert=True); return
+            event=history[idx]
+            lines=[f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД · {html.escape(event.get("month") or event.get("opened_at","")[:10])}</b>',
+                   f'Статус: {html.escape(event.get("status","неизвестен"))}',
+                   f'Участников выдвижения: {len(event.get("nominations",{}))}',
+                   f'Голосов: {sum(len(v) for v in event.get("votes",{}).values())}']
+            for title,key in [('Полуфиналы','semifinals'),('Матч за 3-е место','third_place'),('Финал','final')]:
+                values=event.get(key) or ([] if key=='semifinals' else None)
+                if values:
+                    if isinstance(values,dict): values=[values]
+                    for game in values:
+                        lines.append(f'\n<b>{title}</b>: {html.escape(game.get("home",""))} {game.get("home_score",0)} : {game.get("away_score",0)} {html.escape(game.get("away",""))}')
+                        lines.append(f'Победитель: {html.escape(game.get("winner","—"))}')
+            placements=event.get('placements') or {}
+            if placements:
+                lines.append('\n<b>ИТОГОВЫЕ МЕСТА</b>')
+                for name,pos in sorted(placements.items(),key=lambda x:int(x[1])):
+                    lines.append(f'{pos}. {html.escape(name)}')
+            teams=event.get('teams') or {}
+            if teams:
+                lines.append('\n<b>СОСТАВЫ ДИВИЗИОНОВ</b>')
+                for division,ids in teams.items():
+                    lines.append(f'\n<b>{html.escape(division)}</b>')
+                    for oid in ids:
+                        oc=await s.get(OwnedCard,int(oid)); card=await s.get(Card,oc.card_id) if oc else None
+                        owner=await s.get(User,oc.user_id) if oc else None
+                        if card:
+                            owner_label='@'+owner.username.lstrip('@') if owner and owner.username else (owner.team_name if owner else '—')
+                            lines.append(f'• {html.escape(card.player_name)} ({card.position}, {card.ovr} OVR) — {html.escape(owner_label)}')
+            kb=InlineKeyboardBuilder(); kb.button(text='⬅️ К истории',callback_data='allstaradm:history:0'); kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
+            await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
 
     @dp.callback_query(F.data=='allstaradm:open')
     async def allstar_admin_open(c):
