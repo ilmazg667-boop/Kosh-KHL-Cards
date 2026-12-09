@@ -15,6 +15,26 @@ def _dt(value):
         return result if result.tzinfo else result.replace(tzinfo=timezone.utc)
     except Exception: return None
 
+async def _archive_event(s, d):
+    if d.get('status') not in ('completed','admin_selection_expired'):
+        return
+    row=await s.get(AppSetting,'allstar_history')
+    if row:
+        try: history=json.loads(row.setting_value or '[]')
+        except Exception: history=[]
+    else:
+        history=[]
+        row=AppSetting(setting_key='allstar_history',setting_value='[]')
+        s.add(row)
+    key=d.get('opened_at') or d.get('month') or str(len(history)+1)
+    if any(item.get('event_key')==key for item in history):
+        return
+    snapshot=json.loads(json.dumps(d,ensure_ascii=False))
+    snapshot['event_key']=key
+    history.append(snapshot)
+    history.sort(key=lambda item:item.get('opened_at',''))
+    row.setting_value=json.dumps(history[-50:],ensure_ascii=False)
+
 async def _broadcast(bot,message):
     async with Session() as s:
         users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
@@ -94,7 +114,7 @@ async def process_allstar(bot):
             end=_dt(d.get('admin_deadline'))
             if end and current>=end.astimezone(timezone.utc):
                 d['status']='admin_selection_expired'; d['admin_closed_at']=now().isoformat()
-                row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+                row.setting_value=json.dumps(d,ensure_ascii=False); await _archive_event(s,d); await s.commit()
                 await _admins(bot,'⌛ <b>ВРЕМЯ СОЗДАНИЯ СОСТАВОВ МАТЧА ВСЕХ ЗВЁЗД ИСТЕКЛО.</b> Этап закрыт. Плей-офф не запущен, поскольку составы не были утверждены вовремя.')
                 await _broadcast(bot,'⭐ Этап формирования составов Матча всех звёзд завершён по истечении 24 часов. В этот раз плей-офф не состоится.')
             return
@@ -117,7 +137,7 @@ async def process_allstar(bot):
                     third=await _playoff_game(s,teams,semis[0]['loser'],semis[1]['loser'])
                     d['final']=final; d['third_place']=third; d['status']='completed'; d['playoff_stage']='completed'
                     d['placements']={final['winner']:1,final['loser']:2,third['winner']:3,third['loser']:4}
-                    row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+                    row.setting_value=json.dumps(d,ensure_ascii=False); await _archive_event(s,d); await s.commit()
                     msg=('⭐ <b>МАТЧ ВСЕХ ЗВЁЗД · ИТОГИ ПЛЕЙ-ОФФ</b>\n\n'
                          f"🥉 Матч за 3-е место: {third['home']} {third['home_score']} : {third['away_score']} {third['away']}\n"
                          f"🥇 Финал: {final['home']} {final['home_score']} : {final['away_score']} {final['away']}\n\n"
