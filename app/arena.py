@@ -346,17 +346,17 @@ def register_arena_handlers(dp):
             state = await session.get(AppSetting, key)
             if not state:
                 return
-            arena = await _arena(session, m.from_user.id)
-            if not arena:
-                await session.delete(state)
-                await session.commit()
-                await m.answer("Арена не найдена. Откройте раздел заново.")
-                return
             mode = state.setting_value
             if mode.startswith('admin_') and m.from_user.id not in ADMIN_IDS:
                 await session.delete(state)
                 await session.commit()
                 await m.answer('Недостаточно прав.')
+                return
+            arena = None if mode.startswith('admin_') else await _arena(session, m.from_user.id)
+            if not mode.startswith('admin_') and not arena:
+                await session.delete(state)
+                await session.commit()
+                await m.answer("Арена не найдена. Откройте раздел заново.")
                 return
             if mode == "name":
                 if not 3 <= len(value) <= 40:
@@ -411,7 +411,10 @@ def register_arena_handlers(dp):
             await session.delete(state)
             await session.commit()
         await m.answer(f"✅ {response}")
-        await show(m, m.from_user.id, True)
+        if mode.startswith("admin_"):
+            await m.answer("Настройки применены. Откройте /arena_admin для проверки.")
+        else:
+            await show(m, m.from_user.id, True)
 
     @dp.callback_query(F.data == "arena:leaderboard")
     async def arena_leaderboard(c: CallbackQuery):
