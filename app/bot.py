@@ -3603,7 +3603,7 @@ async def main():
             teams=d.get('teams',{})
             lines=['⭐ <b>СОСТАВЫ МАТЧА ВСЕХ ЗВЁЗД УТВЕРЖДЕНЫ!</b>']
             for name in DIVISIONS:
-                lines.append(f'\\n<b>{name}</b>')
+                lines.append(f'\n<b>{name}</b>')
                 for oid in teams.get(name,[]):
                     oc=await s.get(OwnedCard,int(oid)); card=await s.get(Card,oc.card_id) if oc else None
                     owner=await s.get(User,oc.user_id) if oc else None
@@ -3611,7 +3611,7 @@ async def main():
                         nick=(owner.team_name or owner.first_name or f'Игрок {owner.id}') if owner else 'Игрок'
                         uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else '—')
                         lines.append(f'• {html.escape(card.player_name)} ({html.escape(nick)} · {html.escape(uname)})')
-        sent=await allstar_broadcast('\\n'.join(lines)+'\\n\\n🏒 Начинается плей-офф: два полуфинала, матч за третье место и финал. Конкурсов нет.')
+        sent=await allstar_broadcast('\n'.join(lines)+'\n\n🏒 Начинается плей-офф: два полуфинала, матч за третье место и финал. Конкурсов нет.')
         await c.answer('Составы утверждены.')
         await c.message.answer(f'🏒 Составы готовы. Уведомления отправлены: {sent}. Полуфиналы запущены.')
 
