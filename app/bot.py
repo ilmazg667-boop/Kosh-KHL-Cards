@@ -3263,6 +3263,8 @@ async def main():
             await s.commit()
         await club_battle_home(c,'Ваш голос учтён!')
 
+    DIVISIONS=['Дивизион Кошелева','Дивизион Семёнова','Дивизион Сафонова','Дивизион Зарипова']
+
     async def allstar_state(s):
         row=await s.get(AppSetting,'allstar_current')
         if not row:
@@ -3402,208 +3404,14 @@ async def main():
         async with Session() as s:
             row,d=await allstar_state(s)
             if d.get('status') in ('nomination','voting'): await m.answer('Матч всех звёзд уже открыт.'); return
-            d={'status':'nomination','nominations':{},'votes':{},'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat()}
+            d={'status':'nomination','nominations':{},'votes':{},'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat(),'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat()}
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         sent=await allstar_broadcast('⭐ <b>ОТКРЫТ ВЫПУСК КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвиньте 4 карточки: 2 лучших по OVR автоматически и 2 по личному выбору. Откройте «Соревнования» → «Матч всех звёзд».')
         await m.answer(f'Выдвижение открыто. Уведомления отправлены: {sent}.')
     @dp.message(Command('allstar_open_vote'))
-    async def allstar_open_vote(m):
-        if not admin(m.from_user.id): return
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='nomination': await m.answer('Сначала откройте выдвижение.'); return
-            d['status']='voting'; d['voting_started_at']=now().isoformat(); d['voting_ends_at']=(now()+timedelta(hours=24)).isoformat()
-            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-            count=len({int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])})
-        sent=await allstar_broadcast(f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока есть 3 голоса. Голосование продлится 24 часа. Откройте «Соревнования» → «Матч всех звёзд».')
-        await m.answer(f'Голосование открыто на 24 часа. Уведомления отправлены: {sent}.')
-    async def allstar_admin_guard(c):
-        if not admin(c.from_user.id):
-            await c.answer('⛔ Нет доступа.',show_alert=True); return False
-        return True
-
-    async def allstar_admin_home(target):
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            status=d.get('status','closed')
-            kb=InlineKeyboardBuilder()
-            if status not in ('nomination','voting','admin_selection','playoffs'):
-                kb.button(text='🟢 Открыть набор на 24 часа',callback_data='allstaradm:open')
-            if status=='admin_selection':
-                kb.button(text='📊 Выбрать 12 игроков по статистике',callback_data='allstaradm:stats:0')
-                if len(d.get('statistical_picks',[]))==12:
-                    kb.button(text='🏒 Распределить 4 дивизиона',callback_data='allstaradm:teams:0')
-                deadline=d.get('admin_deadline','')
-                remaining=''
-                try: remaining=f"\nОсталось: {max(0,int((_dt_admin(deadline)-now()).total_seconds()//60))} мин."
-                except Exception: remaining=''
-            else: remaining=''
-            if status=='playoffs': kb.button(text='▶️ Проверить плей-офф',callback_data='allstaradm:home')
-            kb.button(text='🔄 Обновить',callback_data='allstaradm:home')
-            kb.button(text='⬅️ Админ-панель',callback_data='adm:home')
-            kb.adjust(1)
-            ends={'nomination':d.get('nomination_ends_at'),'voting':d.get('voting_ends_at'),'admin_selection':d.get('admin_deadline')}.get(status)
-            await target.answer(f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД · АДМИНИСТРИРОВАНИЕ</b>\nСтатус: <b>{status}</b>'+ (f'\nДедлайн: {ends}' if ends else '')+remaining,parse_mode='HTML',reply_markup=kb.as_markup())
-
-    def _dt_admin(value):
-        try:
-            dt=datetime.fromisoformat(value)
-            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-        except Exception: return now()
-
-    async def allstar_stats_candidates(session,d):
-        nominated={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])}
-        popular={int(x) for x in d.get('popular_winners',[])}
-        ids=nominated-popular
-        cards={}
-        for oid in ids:
-            oc=await session.get(OwnedCard,oid); card=await session.get(Card,oc.card_id) if oc else None
-            if oc and card: cards[oid]=(oc,card)
-        stats={oid:{'matches':0,'goals':0,'assists':0} for oid in cards}
-        matches=(await session.scalars(select(Match).where(Match.status=='completed'))).all()
-        for match in matches:
-            home_ids=set(int(x) for x in (match.home_card_ids or []))
-            away_ids=set(int(x) for x in (match.away_card_ids or []))
-            for oid in ids & (home_ids|away_ids):
-                if oid in stats: stats[oid]['matches']+=1
-            goals=(match.home_goals or [])+(match.away_goals or [])
-            for goal in goals:
-                for oid,(oc,card) in cards.items():
-                    label=f'{card.player_name} · {card.ovr} OVR'
-                    if goal.get('scorer')==label: stats[oid]['goals']+=1
-                    if goal.get('assist')==label or goal.get('assist2')==label: stats[oid]['assists']+=1
-        result=[]
-        for oid,(oc,card) in cards.items():
-            st=stats[oid]; st['points']=st['goals']+st['assists']; st['ppg']=st['points']/st['matches'] if st['matches'] else 0
-            result.append((oid,card,oc,st))
-        result.sort(key=lambda x:(-x[3]['points'],-x[3]['ppg'],-x[3]['goals'],-x[3]['assists'],-x[3]['matches'],-x[1].ovr,x[1].player_name))
-        return result
-
-    @dp.callback_query(F.data=='allstaradm:home')
-    async def allstar_admin_home_cb(c):
-        if not await allstar_admin_guard(c): return
-        await allstar_admin_home(c.message); await c.answer()
-
-    @dp.callback_query(F.data=='allstaradm:open')
-    async def allstar_admin_open(c):
-        if not await allstar_admin_guard(c): return
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status') in ('nomination','voting','admin_selection','playoffs'):
-                await c.answer('Событие уже запущено.',show_alert=True); return
-            d={'status':'nomination','nominations':{},'votes':{},'opened_at':now().isoformat(),
-               'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat(),
-               'month':now().astimezone(MOSCOW).strftime('%Y-%m')}
-            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ НАБОР КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nУ вас 24 часа, чтобы выдвинуть четыре карточки: две лучшие по OVR автоматически и ещё две по личному выбору. Откройте «Соревнования» → «Матч всех звёзд».')
-        await c.answer('Набор открыт на 24 часа.')
-        await c.message.answer(f'🟢 Набор открыт. Уведомления отправлены: {sent}.'); await allstar_admin_home(c.message)
-
-    @dp.callback_query(F.data.startswith('allstaradm:stats:'))
-    async def allstar_admin_stats(c):
-        if not await allstar_admin_guard(c): return
-        page=max(0,int(c.data.rsplit(':',1)[1]))
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='admin_selection': await c.answer('Этап составов закрыт.',show_alert=True); return
-            items=await allstar_stats_candidates(s,d); selected=set(int(x) for x in d.get('statistical_picks',[]))
-            kb=InlineKeyboardBuilder()
-            for oid,card,oc,st in items[page*6:page*6+6]:
-                mark='✅' if oid in selected else '▫️'
-                label=f"{mark} {card.player_name[:16]} · ОЧ {st['points']} · {st['goals']}+{st['assists']}"
-                kb.button(text=label[:60],callback_data=f'allstaradm:statpick:{oid}:{page}')
-            if page: kb.button(text='⬅️',callback_data=f'allstaradm:stats:{page-1}')
-            if (page+1)*6<len(items): kb.button(text='➡️',callback_data=f'allstaradm:stats:{page+1}')
-            kb.button(text='⬅️ К управлению Матчем всех звёзд',callback_data='allstaradm:home'); kb.adjust(1)
-            await c.message.answer(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\nПоказатели: матчи, голы, передачи, очки и очки за игру. Выбрано: <b>{len(selected)}/12</b>.\nНажмите на игрока, чтобы добавить или убрать.',parse_mode='HTML',reply_markup=kb.as_markup())
-        await c.answer()
-
-    @dp.callback_query(F.data.startswith('allstaradm:statpick:'))
-    async def allstar_admin_statpick(c):
-        if not await allstar_admin_guard(c): return
-        _,_,oid,page=c.data.split(':'); oid=int(oid); page=int(page)
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='admin_selection': await c.answer('Этап закрыт.',show_alert=True); return
-            valid={x[0] for x in await allstar_stats_candidates(s,d)}
-            if oid not in valid: await c.answer('Игрок не входит в список кандидатов.',show_alert=True); return
-            chosen=list(dict.fromkeys(int(x) for x in d.get('statistical_picks',[])))
-            if oid in chosen: chosen.remove(oid)
-            elif len(chosen)<12: chosen.append(oid)
-            else: await c.answer('Можно выбрать ровно 12 игроков.',show_alert=True); return
-            d['statistical_picks']=chosen; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Выбор обновлён.'); await allstar_admin_stats(c,page)
-
-    @dp.callback_query(F.data.startswith('allstaradm:teams:'))
-    async def allstar_admin_teams(c):
-        if not await allstar_admin_guard(c): return
-        page=max(0,int(c.data.rsplit(':',1)[1]))
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='admin_selection' or len(d.get('statistical_picks',[]))!=12:
-                await c.answer('Сначала выберите 12 игроков по статистике.',show_alert=True); return
-            ids=list(dict.fromkeys([int(x) for x in d.get('popular_winners',[])]+[int(x) for x in d.get('statistical_picks',[])]))
-            if len(ids)!=24: await c.answer(f'Для четырёх составов нужно 24 разных карточки. Сейчас: {len(ids)}.',show_alert=True); return
-            teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
-            for name in DIVISIONS: teams.setdefault(name,[])
-            kb=InlineKeyboardBuilder()
-            for oid in ids[page*4:page*4+4]:
-                oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
-                if not card: continue
-                current=next((i for i,name in enumerate(DIVISIONS) if oid in teams.get(name,[])),-1)
-                kb.button(text=f'🏒 {card.player_name[:19]} · {DIVISIONS[current][9:] if current>=0 else "не распределён"}',callback_data=f'allstaradm:noop:{oid}')
-                for index,name in enumerate(DIVISIONS):
-                    kb.button(text=f'{index+1} · {name.replace("Дивизион ","")[:12]}',callback_data=f'allstaradm:assign:{oid}:{index}')
-            if page: kb.button(text='⬅️',callback_data=f'allstaradm:teams:{page-1}')
-            if (page+1)*4<len(ids): kb.button(text='➡️',callback_data=f'allstaradm:teams:{page+1}')
-            counts=' · '.join(f'{i+1}: {len(teams.get(name,[]))}/6' for i,name in enumerate(DIVISIONS))
-            kb.button(text='✅ Утвердить составы и начать плей-офф',callback_data='allstaradm:finalize')
-            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
-            await c.message.answer(f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\n{counts}\nДля каждой карточки выберите дивизион. В каждом должно быть ровно 6 игроков.',parse_mode='HTML',reply_markup=kb.as_markup())
-        await c.answer()
-
-    @dp.callback_query(F.data.startswith('allstaradm:assign:'))
-    async def allstar_admin_assign(c):
-        if not await allstar_admin_guard(c): return
-        _,_,oid,index=c.data.split(':'); oid=int(oid); index=int(index)
-        if index<0 or index>=4: await c.answer('Неверный дивизион.',show_alert=True); return
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='admin_selection': await c.answer('Этап закрыт.',show_alert=True); return
-            ids=set(int(x) for x in d.get('popular_winners',[])+d.get('statistical_picks',[]))
-            if oid not in ids: await c.answer('Эта карточка не входит в утверждённые 24.',show_alert=True); return
-            teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
-            for name in DIVISIONS: teams.setdefault(name,[])
-            target=DIVISIONS[index]
-            if oid in teams[target]: teams[target].remove(oid)
-            else:
-                if len(teams[target])>=6: await c.answer('В этом дивизионе уже 6 игроков.',show_alert=True); return
-                for name in DIVISIONS:
-                    if oid in teams[name]: teams[name].remove(oid)
-                teams[target].append(oid)
-            d['teams']=teams; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Распределение сохранено.'); await allstar_admin_teams(c,index//4)
-
-    @dp.callback_query(F.data.startswith('allstaradm:noop:'))
-    async def allstar_admin_noop(c): await c.answer('Выберите один из четырёх дивизионов ниже.')
-
-    @dp.callback_query(F.data=='allstaradm:finalize')
-    async def allstar_admin_finalize(c):
-        if not await allstar_admin_guard(c): return
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='admin_selection': await c.answer('Этап закрыт.',show_alert=True); return
-            teams=d.get('teams',{})
-            counts={name:len(teams.get(name,[])) for name in DIVISIONS}
-            if len(d.get('statistical_picks',[]))!=12 or len(d.get('popular_winners',[]))!=12 or any(counts[x]!=6 for x in DIVISIONS):
-                await c.answer('Нужно выбрать 12 игроков по статистике и распределить все 24 карточки по 6 в каждый дивизион.',show_alert=True); return
-            d['status']='playoffs'; d['playoff_stage']='semifinals'
-            d['semifinal_pairs']=[[DIVISIONS[0],DIVISIONS[1]],[DIVISIONS[2],DIVISIONS[3]]]
-            d['teams_confirmed_at']=now().isoformat()
-            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Составы утверждены!')
-        await c.message.answer('✅ Составы утверждены. Запускаю полуфиналы Матча всех звёзд.')
-        await allstar_admin_home(c.message)
+    async def allstar_open_vote_disabled(m):
+        if admin(m.from_user.id):
+            await m.answer('Голосование открывается автоматически сразу после завершения 24-часового набора кандидатов.')
 
     @dp.message(Command('allstar_status'))
     async def allstar_status(m):
