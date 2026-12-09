@@ -10,6 +10,7 @@ from .db import Session, init_db
 from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, EventProgress, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .allstar import process_allstar
+from .arena import settle_arena_match
 from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
@@ -654,7 +655,19 @@ async def finish_match(match_id,bot):
                                 entry.points=_counter(entry.points)+2
                             elif m.overtime or m.shootout:
                                 entry.points=_counter(entry.points)+1
+            arena_payout = await settle_arena_match(s, m) if not already_settled else None
             await s.commit()
+        if arena_payout:
+            try:
+                attendance = arena_payout['regular_attendance'] + arena_payout['vip_attendance']
+                await send(bot, m.home_user_id,
+                    f"🏟 Доход вашей арены за матч #{m.id}: <b>+{arena_payout['amount']:,}</b> 🪙\n"
+                    f"👥 Зрители: {attendance:,}\n"
+                    f"🎟 Билеты: {arena_payout['regular_revenue'] + arena_payout['vip_revenue']:,} · "
+                    f"🛍 Магазины: {arena_payout['shop_revenue']:,}".replace(',', ' '),
+                    parse_mode='HTML')
+            except Exception:
+                logger.exception('Could not send arena income notice for match %s', m.id)
         if m.mode in ('cup','cup_bot'):
             # Technical lineup results are already marked completed by prepare_match();
             # record their league points here as well, exactly once.
