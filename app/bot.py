@@ -3399,10 +3399,11 @@ async def main():
             stats=(await allstar_owned_stats(s,[(oc,card)]))[cid]
             nick=(owner.team_name or owner.first_name or str(owner.id)) if owner else 'Неизвестен'
             uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else '—')
+            matches_count=stats['matches']; goals_count=stats['goals']; assists_count=stats['assists']; points_count=stats['points']; ppg_value=stats['ppg']
             kb=InlineKeyboardBuilder()
             if cid not in [int(x) for x in used] and len(used)<3: kb.button(text='🗳 Отдать голос',callback_data=f'allstar:vote:{cid}:{page}')
             kb.button(text='⬅️ К кандидатам',callback_data=f'allstar:candidates:{page}'); kb.adjust(1)
-            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR\nПозиция: {card.position}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nМатчи: {stats['matches']} · Голы: {stats['goals']} · Передачи: {stats['assists']} · Очки: {stats['points']} · ОЗИ: {stats['ppg']:.2f}\nГолосов: {count}\nВаши голоса: {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR\nПозиция: {card.position}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nМатчи: {matches_count} · Голы: {goals_count} · Передачи: {assists_count} · Очки: {points_count} · ОЗИ: {ppg_value:.2f}\nГолосов: {count}\nВаши голоса: {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
     @dp.callback_query(F.data.startswith('allstar:vote:'))
     async def allstar_vote(c):
