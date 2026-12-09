@@ -3396,6 +3396,7 @@ async def main():
             if d.get('status')!='voting' or not card: await c.answer('Кандидат недоступен.',show_alert=True); return
             owner=await s.get(User,oc.user_id); used=d.get('votes',{}).get(str(c.from_user.id),[])
             count=sum(1 for vals in d.get('votes',{}).values() if cid in [int(x) for x in vals])
+            stats=(await allstar_owned_stats(s,[(oc,card)]))[cid]
             nick=(owner.team_name or owner.first_name or str(owner.id)) if owner else 'Неизвестен'
             uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else '—')
             kb=InlineKeyboardBuilder()
