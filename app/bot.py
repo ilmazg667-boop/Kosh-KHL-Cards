@@ -3427,6 +3427,176 @@ async def main():
                 if card: lines.append(f'{card.player_name} — {count}')
         await m.answer('⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\n'+'\n'.join(lines),parse_mode='HTML')
 
+    async def allstar_admin_home(target):
+        if not admin(target.from_user.id): return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            status=d.get('status','closed')
+            kb=InlineKeyboardBuilder()
+            if status not in ('nomination','voting','admin_selection','playoffs'):
+                kb.button(text='🟢 Открыть набор на 24 часа',callback_data='allstaradm:open')
+            if status=='admin_selection':
+                kb.button(text='📊 Выбрать 12 игроков по статистике',callback_data='allstaradm:stats:0')
+                if len(d.get('statistical_picks',[]))==12: kb.button(text='🏒 Распределить дивизионы',callback_data='allstaradm:teams:0')
+            kb.button(text='🔄 Обновить',callback_data='allstaradm:home')
+            kb.button(text='⬅️ Админ-панель',callback_data='adm:home'); kb.adjust(1)
+            deadlines={'nomination':d.get('nomination_ends_at'),'voting':d.get('voting_ends_at'),'admin_selection':d.get('admin_deadline')}
+            deadline=deadlines.get(status)
+            left=''
+            if deadline:
+                try: left=f"\nОсталось: {max(0,int((_allstar_dt(deadline)-now()).total_seconds()//60))} мин."
+                except Exception: pass
+            await target.answer(f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\nСтатус: <b>{status}</b>'+ (f'\nДедлайн: {deadline}' if deadline else '')+left,parse_mode='HTML',reply_markup=kb.as_markup())
+
+    def _allstar_dt(value):
+        try:
+            dt=datetime.fromisoformat(value)
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception: return now()
+
+    async def _allstar_stat_list(s,d):
+        nominated={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])}
+        popular={int(x) for x in d.get('popular_winners',[])}
+        ids=nominated-popular; cards={}
+        for oid in ids:
+            oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
+            if oc and card: cards[oid]=(oc,card)
+        stats={oid:{'matches':0,'goals':0,'assists':0} for oid in cards}
+        matches=(await s.scalars(select(Match).where(Match.status=='completed'))).all()
+        for match in matches:
+            roster=set(int(x) for x in (match.home_card_ids or [])+(match.away_card_ids or []))
+            for oid,(oc,card) in cards.items():
+                if card.id in roster: stats[oid]['matches']+=1
+            for goal in (match.home_goals or [])+(match.away_goals or []):
+                for oid,(oc,card) in cards.items():
+                    label=f'{card.player_name} · {card.ovr} OVR'
+                    if goal.get('scorer')==label: stats[oid]['goals']+=1
+                    if goal.get('assist')==label or goal.get('assist2')==label: stats[oid]['assists']+=1
+        result=[]
+        for oid,(oc,card) in cards.items():
+            st=stats[oid]; st['points']=st['goals']+st['assists']; st['ppg']=st['points']/st['matches'] if st['matches'] else 0
+            result.append((oid,card,st))
+        result.sort(key=lambda x:(-x[2]['points'],-x[2]['ppg'],-x[2]['goals'],-x[2]['assists'],-x[2]['matches'],-x[1].ovr,x[1].player_name))
+        return result
+
+    @dp.callback_query(F.data=='allstaradm:home')
+    async def allstar_admin_home_cb(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        await allstar_admin_home(c.message); await c.answer()
+
+    @dp.callback_query(F.data=='allstaradm:open')
+    async def allstar_admin_open(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status') in ('nomination','voting','admin_selection','playoffs'):
+                await c.answer('Событие уже запущено.',show_alert=True); return
+            d={'status':'nomination','nominations':{},'votes':{},'opened_at':now().isoformat(),
+               'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat(),
+               'month':now().astimezone(MOSCOW).strftime('%Y-%m')}
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ НАБОР КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nУ вас 24 часа: выдвиньте четыре карточки — две лучшие по OVR автоматически и ещё две по личному выбору.')
+        await c.answer('Набор открыт на 24 часа.')
+        await c.message.answer(f'🟢 Набор открыт. Уведомления отправлены: {sent}.'); await allstar_admin_home(c.message)
+
+    @dp.callback_query(F.data.startswith('allstaradm:stats:'))
+    async def allstar_admin_stats(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        page=max(0,int(c.data.rsplit(':',1)[1]))
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='admin_selection': await c.answer('Этап составов закрыт.',show_alert=True); return
+            items=await _allstar_stat_list(s,d); chosen=set(int(x) for x in d.get('statistical_picks',[]))
+            kb=InlineKeyboardBuilder()
+            for oid,card,st in items[page*6:page*6+6]:
+                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:15]} · ОЧ {st['points']} · {st['goals']}+{st['assists']}"
+                kb.button(text=label[:60],callback_data=f'allstaradm:statpick:{oid}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstaradm:stats:{page-1}')
+            if (page+1)*6<len(items): kb.button(text='➡️',callback_data=f'allstaradm:stats:{page+1}')
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
+            await c.message.answer(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\nМатчи, голы, передачи, очки и очки за игру. Выбрано: {len(chosen)}/12.',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('allstaradm:statpick:'))
+    async def allstar_admin_statpick(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        _,_,oid,page=c.data.split(':'); oid=int(oid); page=int(page)
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            items=await _allstar_stat_list(s,d)
+            if d.get('status')!='admin_selection' or oid not in {x[0] for x in items}: await c.answer('Кандидат недоступен.',show_alert=True); return
+            chosen=list(dict.fromkeys(int(x) for x in d.get('statistical_picks',[])))
+            if oid in chosen: chosen.remove(oid)
+            elif len(chosen)<12: chosen.append(oid)
+            else: await c.answer('Можно выбрать только 12 игроков.',show_alert=True); return
+            d['statistical_picks']=chosen; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        await c.answer('Сохранено.'); await allstar_admin_stats(c,page)
+
+    @dp.callback_query(F.data.startswith('allstaradm:teams:'))
+    async def allstar_admin_teams(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        page=max(0,int(c.data.rsplit(':',1)[1]))
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='admin_selection' or len(d.get('statistical_picks',[]))!=12:
+                await c.answer('Сначала выберите 12 игроков по статистике.',show_alert=True); return
+            ids=list(dict.fromkeys([int(x) for x in d.get('popular_winners',[])]+[int(x) for x in d.get('statistical_picks',[])]))
+            if len(ids)!=24: await c.answer(f'Нужно 24 разных карточки. Сейчас: {len(ids)}.',show_alert=True); return
+            teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
+            for name in DIVISIONS: teams.setdefault(name,[])
+            kb=InlineKeyboardBuilder()
+            for oid in ids[page*4:page*4+4]:
+                oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
+                if not card: continue
+                current=next((i for i,name in enumerate(DIVISIONS) if oid in teams[name]),-1)
+                kb.button(text=f'🏒 {card.player_name[:18]} · {DIVISIONS[current].replace("Дивизион ","") if current>=0 else "не распределён"}',callback_data=f'allstaradm:noop:{oid}')
+                for idx,name in enumerate(DIVISIONS):
+                    kb.button(text=f'{idx+1} · {name.replace("Дивизион ","")}',callback_data=f'allstaradm:assign:{oid}:{idx}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstaradm:teams:{page-1}')
+            if (page+1)*4<len(ids): kb.button(text='➡️',callback_data=f'allstaradm:teams:{page+1}')
+            counts=' · '.join(f'{i+1}: {len(teams[name])}/6' for i,name in enumerate(DIVISIONS))
+            kb.button(text='✅ Утвердить составы и начать плей-офф',callback_data='allstaradm:finalize')
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
+            await c.message.answer(f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\n{counts}\nВыберите дивизион для каждой карточки (по 6 игроков в каждом).',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith('allstaradm:assign:'))
+    async def allstar_admin_assign(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        _,_,oid,idx,page=c.data.split(':'); oid=int(oid); idx=int(idx); page=int(page)
+        if idx not in range(4): await c.answer('Неверный дивизион.',show_alert=True); return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            ids={int(x) for x in d.get('popular_winners',[])+d.get('statistical_picks',[])}
+            if d.get('status')!='admin_selection' or oid not in ids: await c.answer('Карточка недоступна.',show_alert=True); return
+            teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
+            for name in DIVISIONS: teams.setdefault(name,[])
+            target=DIVISIONS[idx]
+            if oid in teams[target]: teams[target].remove(oid)
+            else:
+                if len(teams[target])>=6: await c.answer('В дивизионе уже 6 игроков.',show_alert=True); return
+                for name in DIVISIONS:
+                    if oid in teams[name]: teams[name].remove(oid)
+                teams[target].append(oid)
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        await c.answer('Состав обновлён.'); await allstar_admin_teams(c,page)
+
+    @dp.callback_query(F.data.startswith('allstaradm:noop:'))
+    async def allstar_admin_noop(c): await c.answer('Выберите один из четырёх дивизионов.')
+
+    @dp.callback_query(F.data=='allstaradm:finalize')
+    async def allstar_admin_finalize(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            row,d=await allstar_state(s); teams=d.get('teams',{})
+            if d.get('status')!='admin_selection' or len(d.get('statistical_picks',[]))!=12 or len(d.get('popular_winners',[]))!=12 or any(len(teams.get(name,[]))!=6 for name in DIVISIONS):
+                await c.answer('Нужно выбрать 12 игроков по статистике и распределить все 24 карточки по 6 в каждый дивизион.',show_alert=True); return
+            d['status']='playoffs'; d['playoff_stage']='semifinals'
+            d['semifinal_pairs']=[[DIVISIONS[0],DIVISIONS[1]],[DIVISIONS[2],DIVISIONS[3]]]
+            d['teams_confirmed_at']=now().isoformat()
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        await c.answer('Составы утверждены.'); await c.message.answer('🏒 Составы готовы. Полуфиналы начнутся автоматически.')
+
     async def competitions(m):
         kb=InlineKeyboardBuilder()
         kb.button(text='🏆 Кубок КХЛ',callback_data='player:cup')
