@@ -1,0 +1,397 @@
+import html
+
+from aiogram import F
+from aiogram.filters import Command
+from aiogram.types import Message, CallbackQuery
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+from sqlalchemy import select
+
+from .db import Session
+from .models import User, Arena, ArenaBuilding, ArenaMatchIncome, AppSetting, EconomyLedger
+
+ARENA_BUILD_COST = 25000
+REGULAR_PRICE_MIN = 5
+VIP_PRICE_MIN = 20
+
+BUILDINGS = {
+    "main": ("Основное здание", "🏢", [0, 0, 25000, 50000, 100000, 200000, 350000, 600000, 900000, 1300000, 1800000]),
+    "stands": ("Трибуны", "🏟", [0, 0, 15000, 30000, 60000, 100000, 180000, 300000, 500000, 800000, 1200000]),
+    "ice": ("Ледовая площадка", "🧊", [0, 0, 10000, 20000, 40000, 70000, 120000, 200000, 320000, 500000, 750000]),
+    "scoreboard": ("Табло и LED", "📺", [0, 15000, 25000, 45000, 80000, 130000, 210000, 330000, 500000, 750000, 1000000]),
+    "lighting": ("Освещение", "💡", [0, 12000, 22000, 40000, 70000, 115000, 180000, 280000, 420000, 620000, 850000]),
+    "locker": ("Раздевалки", "🚪", [0, 10000, 20000, 35000, 60000, 95000, 150000, 230000, 340000, 500000, 700000]),
+    "vip": ("VIP-зоны", "💎", [0, 30000, 55000, 90000, 145000, 220000, 330000, 480000, 680000, 920000, 1200000]),
+    "shops": ("Магазины", "🛍", [0, 20000, 35000, 60000, 95000, 145000, 210000, 300000, 420000, 570000, 750000]),
+    "fan_zone": ("Фан-зона", "🎌", [0, 15000, 28000, 48000, 78000, 120000, 180000, 260000, 360000, 490000, 650000]),
+    "parking": ("Парковка", "🅿️", [0, 15000, 28000, 48000, 78000, 120000, 180000, 260000, 360000, 490000, 650000]),
+}
+INITIAL_LEVELS = {"main": 1, "stands": 1, "ice": 1}
+
+
+def arena_stats(rows):
+    levels = {row.building_key: int(row.level or 0) for row in rows}
+    core = levels.get("main", 1)
+    regular_capacity = 1500 + max(0, levels.get("stands", 1) - 1) * 1500
+    vip_capacity = levels.get("vip", 0) * 100
+    prestige = min(100, 10 + core * 2 + levels.get("stands", 1) * 2 + levels.get("ice", 1) * 2
+                   + levels.get("scoreboard", 0) * 3 + levels.get("lighting", 0) * 3
+                   + levels.get("locker", 0) + levels.get("vip", 0) * 3
+                   + levels.get("shops", 0) + levels.get("fan_zone", 0) * 2 + levels.get("parking", 0))
+    comfort = min(100, 10 + levels.get("lighting", 0) * 8 + levels.get("locker", 0) * 5
+                  + levels.get("scoreboard", 0) * 4 + levels.get("vip", 0) * 4 + levels.get("parking", 0) * 3)
+    return {"levels": levels, "core": core, "regular_capacity": regular_capacity,
+            "vip_capacity": vip_capacity, "capacity": regular_capacity + vip_capacity,
+            "prestige": prestige, "comfort": comfort}
+
+
+def _price_factor(price, minimum, maximum):
+    if maximum <= minimum:
+        return 1.0
+    return max(0.35, min(1.25, 1.25 - (price - minimum) / (maximum - minimum) * 0.75))
+
+
+def calculate_arena_income(arena, rows, mode):
+    stats = arena_stats(rows)
+    levels = stats["levels"]
+    regular_max = 15 + stats["core"] * 5
+    vip_max = 40 + stats["core"] * 10
+    regular_price = max(REGULAR_PRICE_MIN, min(regular_max, int(arena.regular_ticket_price or 15)))
+    vip_price = max(VIP_PRICE_MIN, min(vip_max, int(arena.vip_ticket_price or 40)))
+    demand = 300 + stats["prestige"] * 15 + stats["comfort"] * 8 + levels.get("stands", 1) * 30
+    event_factor = 1.15 if mode in ("tournament", "cup", "cup_bot") else 1.0
+    regular_attendance = min(stats["regular_capacity"], int(demand * event_factor * _price_factor(regular_price, REGULAR_PRICE_MIN, regular_max)))
+    vip_attendance = min(stats["vip_capacity"], int(stats["vip_capacity"] * 0.60 * event_factor * _price_factor(vip_price, VIP_PRICE_MIN, vip_max)))
+    # Ticket income is divided by five: the arena remains a modest side-income source.
+    regular_revenue = regular_attendance * regular_price // 5
+    vip_revenue = vip_attendance * vip_price // 5
+    shop_revenue = (regular_attendance + vip_attendance) * levels.get("shops", 0) // 10
+    return {
+        "amount": regular_revenue + vip_revenue + shop_revenue,
+        "regular_attendance": regular_attendance, "vip_attendance": vip_attendance,
+        "regular_revenue": regular_revenue, "vip_revenue": vip_revenue,
+        "shop_revenue": shop_revenue, "stats": stats,
+    }
+
+
+async def settle_arena_match(session, match):
+    """Credit a personal arena once, inside the match settlement transaction."""
+    if not match or match.mode not in ("pve", "tournament", "cup", "cup_bot"):
+        return None
+    if await session.scalar(select(ArenaMatchIncome.id).where(ArenaMatchIncome.match_id == match.id)):
+        return None
+    arena = await session.scalar(select(Arena).where(Arena.owner_id == match.home_user_id))
+    if not arena:
+        return None
+    rows = (await session.scalars(select(ArenaBuilding).where(ArenaBuilding.owner_id == arena.owner_id))).all()
+    result = calculate_arena_income(arena, rows, match.mode)
+    if result["amount"] <= 0:
+        return None
+    owner = await session.get(User, arena.owner_id)
+    if not owner:
+        return None
+    owner.coins = int(owner.coins or 0) + result["amount"]
+    session.add(EconomyLedger(user_id=owner.id, currency="coins", amount=result["amount"],
+                              reason="arena_home_match", reference_id=match.id))
+    session.add(ArenaMatchIncome(
+        match_id=match.id, owner_id=owner.id, amount=result["amount"],
+        regular_attendance=result["regular_attendance"], vip_attendance=result["vip_attendance"],
+        regular_revenue=result["regular_revenue"], vip_revenue=result["vip_revenue"],
+        shop_revenue=result["shop_revenue"],
+    ))
+    return result
+
+
+async def _arena(session, owner_id):
+    return await session.scalar(select(Arena).where(Arena.owner_id == owner_id))
+
+
+async def _rows(session, owner_id):
+    return (await session.scalars(select(ArenaBuilding).where(ArenaBuilding.owner_id == owner_id))).all()
+
+
+def _arena_text(arena, rows, owner_view):
+    stats = arena_stats(rows)
+    p = stats["prestige"]
+    rarity = "Уникальная" if p >= 81 else "Легендарная" if p >= 61 else "Эпическая" if p >= 41 else "Редкая" if p >= 21 else "Обычная"
+    lines = [
+        f"🏟 <b>{html.escape(arena.name)}</b>",
+        f"🏷 {rarity} · основное здание {stats['core']}/10",
+        f"🪑 Обычные места: <b>{stats['regular_capacity']:,}</b>".replace(",", " "),
+        f"💎 VIP-места: <b>{stats['vip_capacity']:,}</b>".replace(",", " "),
+        f"👥 Всего мест: <b>{stats['capacity']:,}</b>".replace(",", " "),
+        f"⭐ Престиж: <b>{p}/100</b> · комфорт: <b>{stats['comfort']}/100</b>",
+        f"🎟 Билеты: обычный <b>{arena.regular_ticket_price}</b> 🪙 · VIP <b>{arena.vip_ticket_price}</b> 🪙",
+    ]
+    if owner_view:
+        lines.append("\n<i>Доход начисляется владельцу после домашнего матча. Без матча арена не приносит монет.</i>")
+    return "\n".join(lines)
+
+
+def register_arena_handlers(dp):
+    async def show(target, owner_id, owner_view=True):
+        async with Session() as session:
+            arena = await _arena(session, owner_id)
+            if not arena:
+                if not owner_view:
+                    await target.answer("У этого игрока пока нет личной арены.")
+                    return
+                kb = InlineKeyboardBuilder()
+                kb.button(text=f"🏗 Построить арену · {ARENA_BUILD_COST:,} 🪙".replace(",", " "), callback_data="arena:create")
+                kb.button(text="⬅️ В профиль", callback_data="player:profile")
+                kb.adjust(1)
+                await target.answer(
+                    "🏟 <b>ЛИЧНАЯ АРЕНА</b>\n\nУ вас пока нет арены. Постройте базовую арену вместимостью 1 500 мест.\n"
+                    f"Стоимость: <b>{ARENA_BUILD_COST:,}</b> 🪙.\nДоход будет начисляться только за подходящие домашние матчи.".replace(",", " "),
+                    reply_markup=kb.as_markup(), parse_mode="HTML")
+                return
+            rows = await _rows(session, owner_id)
+            kb = InlineKeyboardBuilder()
+            if owner_view:
+                kb.button(text="🏗 Строительство и улучшения", callback_data="arena:buildings")
+                kb.button(text="🎟 Цены на билеты", callback_data="arena:prices")
+                kb.button(text="✏️ Название арены", callback_data="arena:rename")
+            kb.button(text="🏆 Рейтинг арен", callback_data="arena:leaderboard")
+            kb.button(text="⬅️ В профиль", callback_data="player:profile")
+            kb.adjust(1)
+            await target.answer(_arena_text(arena, rows, owner_view), reply_markup=kb.as_markup(), parse_mode="HTML")
+
+    @dp.callback_query(F.data == "arena:open")
+    async def arena_open(c: CallbackQuery):
+        await c.answer()
+        await show(c.message, c.from_user.id, True)
+
+    @dp.callback_query(F.data == "arena:create")
+    async def arena_create(c: CallbackQuery):
+        async with Session() as session:
+            user = await session.get(User, c.from_user.id)
+            if not user:
+                await c.answer("Сначала откройте /start.", show_alert=True)
+                return
+            if await _arena(session, user.id):
+                await c.answer("У вас уже есть арена.", show_alert=True)
+                return
+            if int(user.coins or 0) < ARENA_BUILD_COST:
+                await c.answer(f"Нужно {ARENA_BUILD_COST:,} монет, у вас {user.coins:,}.".replace(",", " "), show_alert=True)
+                return
+            user.coins -= ARENA_BUILD_COST
+            arena = Arena(owner_id=user.id, name=f"Арена {user.team_name or user.first_name or user.id}",
+                          regular_ticket_price=15, vip_ticket_price=40, shape="classic")
+            session.add(arena)
+            await session.flush()
+            for key in BUILDINGS:
+                session.add(ArenaBuilding(owner_id=user.id, building_key=key, level=INITIAL_LEVELS.get(key, 0)))
+            session.add(EconomyLedger(user_id=user.id, currency="coins", amount=-ARENA_BUILD_COST,
+                                      reason="arena_construction", reference_id=arena.id))
+            await session.commit()
+        await c.answer("Арена построена!")
+        await show(c.message, c.from_user.id, True)
+
+    @dp.callback_query(F.data == "arena:buildings")
+    async def arena_buildings(c: CallbackQuery):
+        async with Session() as session:
+            if not await _arena(session, c.from_user.id):
+                await c.answer("Сначала постройте арену.", show_alert=True)
+                return
+            rows = await _rows(session, c.from_user.id)
+            stats = arena_stats(rows)
+            kb = InlineKeyboardBuilder()
+            for key, (name, emoji, costs) in BUILDINGS.items():
+                level = stats["levels"].get(key, 0)
+                label = f"{emoji} {name} · MAX" if level >= 10 else f"{emoji} {name} · {level} → {level + 1} ({costs[level + 1]:,})".replace(",", " ")
+                kb.button(text=label, callback_data=f"arena:upgrade:{key}")
+            kb.button(text="⬅️ К арене", callback_data="arena:open")
+            kb.adjust(1)
+            await c.message.answer(
+                "🏗 <b>СТРОИТЕЛЬСТВО И УЛУЧШЕНИЯ</b>\n\n"
+                f"Основное здание: <b>{stats['core']}/10</b>.\n"
+                "Для улучшения объекта его новый уровень не может быть выше уровня основного здания.\n"
+                "VIP-зоны требуют трибуны 3 уровня; магазины и фан-зона — основное здание 2 уровня; парковка — 3 уровень.",
+                reply_markup=kb.as_markup(), parse_mode="HTML")
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith("arena:upgrade:"))
+    async def arena_upgrade(c: CallbackQuery):
+        key = c.data.split(":")[-1]
+        if key not in BUILDINGS:
+            await c.answer("Неизвестный объект.", show_alert=True)
+            return
+        async with Session() as session:
+            user = await session.get(User, c.from_user.id)
+            arena = await _arena(session, c.from_user.id)
+            if not user or not arena:
+                await c.answer("Сначала постройте арену.", show_alert=True)
+                return
+            rows = await _rows(session, c.from_user.id)
+            stats = arena_stats(rows)
+            level = stats["levels"].get(key, 0)
+            target = level + 1
+            if target > 10:
+                await c.answer("Объект уже максимального уровня.", show_alert=True)
+                return
+            if key != "main" and target > stats["core"]:
+                await c.answer(f"Сначала улучшите основное здание до {target} уровня.", show_alert=True)
+                return
+            if key == "vip" and stats["levels"].get("stands", 1) < 3:
+                await c.answer("Для VIP-зоны нужны трибуны 3 уровня.", show_alert=True)
+                return
+            if key in ("shops", "fan_zone") and stats["core"] < 2:
+                await c.answer("Нужно основное здание 2 уровня.", show_alert=True)
+                return
+            if key == "parking" and stats["core"] < 3:
+                await c.answer("Нужно основное здание 3 уровня.", show_alert=True)
+                return
+            cost = BUILDINGS[key][2][target]
+            if int(user.coins or 0) < cost:
+                await c.answer(f"Нужно {cost:,} монет, у вас {user.coins:,}.".replace(",", " "), show_alert=True)
+                return
+            building = next((row for row in rows if row.building_key == key), None)
+            if building is None:
+                building = ArenaBuilding(owner_id=user.id, building_key=key, level=0)
+                session.add(building)
+            user.coins -= cost
+            building.level = target
+            session.add(EconomyLedger(user_id=user.id, currency="coins", amount=-cost,
+                                      reason="arena_upgrade", reference_id=arena.id))
+            await session.commit()
+        await c.answer("Улучшение завершено!")
+        await arena_buildings(c)
+
+    @dp.callback_query(F.data == "arena:prices")
+    async def arena_prices(c: CallbackQuery):
+        async with Session() as session:
+            arena = await _arena(session, c.from_user.id)
+            if not arena:
+                await c.answer("Сначала постройте арену.", show_alert=True)
+                return
+            stats = arena_stats(await _rows(session, c.from_user.id))
+            kb = InlineKeyboardBuilder()
+            kb.button(text="🎟 Изменить обычный билет", callback_data="arena:setprice:regular")
+            kb.button(text="💎 Изменить VIP-билет", callback_data="arena:setprice:vip")
+            kb.button(text="⬅️ К арене", callback_data="arena:open")
+            kb.adjust(1)
+            await c.message.answer(
+                "🎟 <b>ЦЕНЫ НА БИЛЕТЫ</b>\n\n"
+                f"Обычный: <b>{arena.regular_ticket_price}</b> 🪙 (от {REGULAR_PRICE_MIN} до {15 + stats['core'] * 5})\n"
+                f"VIP: <b>{arena.vip_ticket_price}</b> 🪙 (от {VIP_PRICE_MIN} до {40 + stats['core'] * 10})\n"
+                "Повышенная цена уменьшает спрос.",
+                reply_markup=kb.as_markup(), parse_mode="HTML")
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith("arena:setprice:"))
+    async def arena_setprice(c: CallbackQuery):
+        kind = c.data.split(":")[-1]
+        if kind not in ("regular", "vip"):
+            await c.answer("Неизвестный тип билета.", show_alert=True)
+            return
+        async with Session() as session:
+            key = f"arena_input:{c.from_user.id}"
+            state = await session.get(AppSetting, key)
+            if state:
+                state.setting_value = f"ticket_{kind}"
+            else:
+                session.add(AppSetting(setting_key=key, setting_value=f"ticket_{kind}"))
+            await session.commit()
+        await c.message.answer("Отправьте новую цену билета числом.")
+        await c.answer()
+
+    @dp.callback_query(F.data == "arena:rename")
+    async def arena_rename(c: CallbackQuery):
+        async with Session() as session:
+            if not await _arena(session, c.from_user.id):
+                await c.answer("Сначала постройте арену.", show_alert=True)
+                return
+            key = f"arena_input:{c.from_user.id}"
+            state = await session.get(AppSetting, key)
+            if state:
+                state.setting_value = "name"
+            else:
+                session.add(AppSetting(setting_key=key, setting_value="name"))
+            await session.commit()
+        await c.message.answer("Отправьте новое название арены (3–40 символов).")
+        await c.answer()
+
+    async def arena_text_pending(message: Message):
+        if not message.text:
+            return False
+        async with Session() as session:
+            state = await session.get(AppSetting, f"arena_input:{message.from_user.id}")
+            return bool(state and state.setting_value)
+
+    @dp.message(arena_text_pending)
+    async def arena_text_input(m: Message):
+        value = (m.text or "").strip()
+        async with Session() as session:
+            key = f"arena_input:{m.from_user.id}"
+            state = await session.get(AppSetting, key)
+            if not state:
+                return
+            arena = await _arena(session, m.from_user.id)
+            if not arena:
+                await session.delete(state)
+                await session.commit()
+                await m.answer("Арена не найдена. Откройте раздел заново.")
+                return
+            mode = state.setting_value
+            if mode == "name":
+                if not 3 <= len(value) <= 40:
+                    await m.answer("Название должно содержать от 3 до 40 символов.")
+                    return
+                arena.name = value
+                response = "Название арены обновлено."
+            else:
+                try:
+                    price = int(value)
+                except ValueError:
+                    await m.answer("Введите целое число.")
+                    return
+                stats = arena_stats(await _rows(session, m.from_user.id))
+                low, high = ((REGULAR_PRICE_MIN, 15 + stats["core"] * 5) if mode == "ticket_regular"
+                             else (VIP_PRICE_MIN, 40 + stats["core"] * 10))
+                if not low <= price <= high:
+                    await m.answer(f"Цена должна быть от {low} до {high} монет.")
+                    return
+                if mode == "ticket_regular":
+                    arena.regular_ticket_price = price
+                elif mode == "ticket_vip":
+                    arena.vip_ticket_price = price
+                else:
+                    await m.answer("Неизвестный режим ввода.")
+                    await session.delete(state)
+                    await session.commit()
+                    return
+                response = "Цена билета сохранена."
+            await session.delete(state)
+            await session.commit()
+        await m.answer(f"✅ {response}")
+        await show(m, m.from_user.id, True)
+
+    @dp.callback_query(F.data == "arena:leaderboard")
+    async def arena_leaderboard(c: CallbackQuery):
+        async with Session() as session:
+            arenas = (await session.scalars(select(Arena).order_by(Arena.created_at.asc()).limit(100))).all()
+            ranking = []
+            for arena in arenas:
+                stats = arena_stats(await _rows(session, arena.owner_id))
+                ranking.append((stats["prestige"], stats["capacity"], arena.name))
+            ranking.sort(reverse=True)
+            lines = ["🏆 <b>РЕЙТИНГ АРЕН</b>"]
+            if not ranking:
+                lines.append("Пока никто не построил арену.")
+            for place, (prestige, capacity, name) in enumerate(ranking[:10], 1):
+                lines.append(f"{place}. <b>{html.escape(name)}</b> — престиж {prestige}, мест {capacity:,}".replace(",", " "))
+            kb = InlineKeyboardBuilder()
+            kb.button(text="⬅️ К арене", callback_data="arena:open")
+            await c.message.answer("\n".join(lines), reply_markup=kb.as_markup(), parse_mode="HTML")
+        await c.answer()
+
+    @dp.message(Command("arena"))
+    async def arena_command(m: Message):
+        parts = (m.text or "").split(maxsplit=1)
+        owner_id = m.from_user.id
+        if len(parts) > 1:
+            try:
+                owner_id = int(parts[1])
+            except ValueError:
+                await m.answer("Использование: /arena или /arena TELEGRAM_ID")
+                return
+        await show(m, owner_id, owner_id == m.from_user.id)
