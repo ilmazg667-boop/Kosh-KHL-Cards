@@ -443,6 +443,7 @@ async def update_admin_quest_match(session, bot, user_id, won, goals, trigger='m
 
 
 async def finish_match(match_id,bot):
+    arena_payout = None
     async with Session() as s:
         m=await s.get(Match,match_id)
         if not m: return
