@@ -3283,6 +3283,10 @@ async def main():
                 used=d.get('votes',{}).get(str(uid),[])
                 kb.button(text='🗳 Голосовать',callback_data='allstar:candidates:0')
                 body=f'🗳 Голосование открыто на 24 часа. Ваши голоса: {len(used)}/3.'
+            elif status=='admin_selection':
+                body='🧑‍⚖️ Голосование закрыто. Администратор формирует составы; этап продлится 24 часа.'
+            elif status=='admin_selection_expired':
+                body='⌛ Время на формирование составов истекло. Плей-офф в этом выпуске не состоялся.'
             elif status=='voting_closed':
                 body='🔒 Голосование закрыто. Организатор утверждает ещё 12 участников по статистике.'
             elif status in ('selected','teams','playoffs','completed'):
@@ -3428,7 +3432,6 @@ async def main():
         await m.answer('⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\n'+'\n'.join(lines),parse_mode='HTML')
 
     async def allstar_admin_home(target):
-        if not admin(target.from_user.id): return
         async with Session() as s:
             row,d=await allstar_state(s)
             status=d.get('status','closed')
@@ -3530,7 +3533,7 @@ async def main():
             elif len(chosen)<12: chosen.append(oid)
             else: await c.answer('Можно выбрать только 12 игроков.',show_alert=True); return
             d['statistical_picks']=chosen; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Сохранено.'); await allstar_admin_stats(c,page)
+        await allstar_admin_stats(c,page)
 
     @dp.callback_query(F.data.startswith('allstaradm:teams:'))
     async def allstar_admin_teams(c):
@@ -3579,7 +3582,7 @@ async def main():
                     if oid in teams[name]: teams[name].remove(oid)
                 teams[target].append(oid)
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Состав обновлён.'); await allstar_admin_teams(c,page)
+        await allstar_admin_teams(c,page)
 
     @dp.callback_query(F.data.startswith('allstaradm:noop:'))
     async def allstar_admin_noop(c): await c.answer('Выберите один из четырёх дивизионов.')
@@ -3595,7 +3598,22 @@ async def main():
             d['semifinal_pairs']=[[DIVISIONS[0],DIVISIONS[1]],[DIVISIONS[2],DIVISIONS[3]]]
             d['teams_confirmed_at']=now().isoformat()
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Составы утверждены.'); await c.message.answer('🏒 Составы готовы. Полуфиналы начнутся автоматически.')
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            teams=d.get('teams',{})
+            lines=['⭐ <b>СОСТАВЫ МАТЧА ВСЕХ ЗВЁЗД УТВЕРЖДЕНЫ!</b>']
+            for name in DIVISIONS:
+                lines.append(f'\\n<b>{name}</b>')
+                for oid in teams.get(name,[]):
+                    oc=await s.get(OwnedCard,int(oid)); card=await s.get(Card,oc.card_id) if oc else None
+                    owner=await s.get(User,oc.user_id) if oc else None
+                    if card:
+                        nick=(owner.team_name or owner.first_name or f'Игрок {owner.id}') if owner else 'Игрок'
+                        uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else '—')
+                        lines.append(f'• {html.escape(card.player_name)} ({html.escape(nick)} · {html.escape(uname)})')
+        sent=await allstar_broadcast('\\n'.join(lines)+'\\n\\n🏒 Начинается плей-офф: два полуфинала, матч за третье место и финал. Конкурсов нет.')
+        await c.answer('Составы утверждены.')
+        await c.message.answer(f'🏒 Составы готовы. Уведомления отправлены: {sent}. Полуфиналы запущены.')
 
     async def competitions(m):
         kb=InlineKeyboardBuilder()
