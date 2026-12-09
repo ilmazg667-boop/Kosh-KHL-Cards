@@ -4,7 +4,7 @@ from aiogram import F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from .db import Session
 from .models import User, Arena, ArenaBuilding, ArenaMatchIncome, AppSetting, EconomyLedger
@@ -75,7 +75,7 @@ def calculate_arena_income(arena, rows, mode):
 
 async def settle_arena_match(session, match):
     """Credit a personal arena once, inside the match settlement transaction."""
-    if not match or match.mode not in ("pve", "tournament", "cup", "cup_bot"):
+    if not match or match.mode not in ("pve", "bot", "pvp", "ranked", "clan", "tournament", "cup", "cup_bot", "event"):
         return None
     if await session.scalar(select(ArenaMatchIncome.id).where(ArenaMatchIncome.match_id == match.id)):
         return None
@@ -109,7 +109,7 @@ async def _rows(session, owner_id):
     return (await session.scalars(select(ArenaBuilding).where(ArenaBuilding.owner_id == owner_id))).all()
 
 
-def _arena_text(arena, rows, owner_view):
+def _arena_text(arena, rows, owner_view, total_income=0, matches_count=0):
     stats = arena_stats(rows)
     p = stats["prestige"]
     rarity = "Уникальная" if p >= 81 else "Легендарная" if p >= 61 else "Эпическая" if p >= 41 else "Редкая" if p >= 21 else "Обычная"
@@ -149,11 +149,11 @@ def register_arena_handlers(dp):
             if owner_view:
                 kb.button(text="🏗 Строительство и улучшения", callback_data="arena:buildings")
                 kb.button(text="🎟 Цены на билеты", callback_data="arena:prices")
-                kb.button(text="✏️ Название арены", callback_data="arena:rename")
+                kb.button(text="✏️ Название арены", callback_data="arena:rename")\n                kb.button(text="🎨 Стиль и цвета", callback_data="arena:style")
             kb.button(text="🏆 Рейтинг арен", callback_data="arena:leaderboard")
             kb.button(text="⬅️ В профиль", callback_data="player:profile")
             kb.adjust(1)
-            await target.answer(_arena_text(arena, rows, owner_view), reply_markup=kb.as_markup(), parse_mode="HTML")
+            await target.answer(_arena_text(arena, rows, owner_view, total_income, matches_count), reply_markup=kb.as_markup(), parse_mode="HTML")
 
     @dp.callback_query(F.data == "arena:open")
     async def arena_open(c: CallbackQuery):
@@ -382,6 +382,61 @@ def register_arena_handlers(dp):
             kb.button(text="⬅️ К арене", callback_data="arena:open")
             await c.message.answer("\n".join(lines), reply_markup=kb.as_markup(), parse_mode="HTML")
         await c.answer()
+
+
+
+    @dp.callback_query(F.data == "arena:style")
+    async def arena_style(c: CallbackQuery):
+        kb = InlineKeyboardBuilder()
+        kb.button(text="Овальная форма", callback_data="arena:shape:oval")
+        kb.button(text="Прямоугольная форма", callback_data="arena:shape:rect")
+        kb.button(text="Классическая форма", callback_data="arena:shape:classic")
+        kb.button(text="🔵 Сине-белая", callback_data="arena:color:blue")
+        kb.button(text="🔴 Красно-чёрная", callback_data="arena:color:red")
+        kb.button(text="🟢 Зелёно-белая", callback_data="arena:color:green")
+        kb.button(text="🟡 Чёрно-золотая", callback_data="arena:color:gold")
+        kb.button(text="⬅️ К арене", callback_data="arena:open")
+        kb.adjust(1)
+        await c.message.answer("🎨 <b>ОФОРМЛЕНИЕ АРЕНЫ</b>\nВыберите форму и цветовую схему.", reply_markup=kb.as_markup(), parse_mode="HTML")
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith("arena:shape:"))
+    async def arena_shape(c: CallbackQuery):
+        shape = c.data.split(":")[-1]
+        if shape not in ("oval", "rect", "classic"):
+            await c.answer("Неизвестная форма.", show_alert=True)
+            return
+        async with Session() as session:
+            arena = await _arena(session, c.from_user.id)
+            if not arena:
+                await c.answer("Сначала постройте арену.", show_alert=True)
+                return
+            arena.shape = shape
+            await session.commit()
+        await c.answer("Форма арены сохранена.")
+        await show(c.message, c.from_user.id, True)
+
+    @dp.callback_query(F.data.startswith("arena:color:"))
+    async def arena_color(c: CallbackQuery):
+        palette = {
+            "blue": ("#1565C0", "#FFFFFF"),
+            "red": ("#C62828", "#111111"),
+            "green": ("#2E7D32", "#FFFFFF"),
+            "gold": ("#111111", "#D4AF37"),
+        }
+        key = c.data.split(":")[-1]
+        if key not in palette:
+            await c.answer("Неизвестная цветовая схема.", show_alert=True)
+            return
+        async with Session() as session:
+            arena = await _arena(session, c.from_user.id)
+            if not arena:
+                await c.answer("Сначала постройте арену.", show_alert=True)
+                return
+            arena.primary_color, arena.secondary_color = palette[key]
+            await session.commit()
+        await c.answer("Цветовая схема сохранена.")
+        await show(c.message, c.from_user.id, True)
 
     @dp.message(Command("arena"))
     async def arena_command(m: Message):
