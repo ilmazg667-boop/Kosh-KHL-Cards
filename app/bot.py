@@ -8284,6 +8284,12 @@ async def main():
         mime=(doc.mime_type or '').lower() if doc else ('image/jpeg' if photo else '')
         filename=(doc.file_name or 'card-image') if doc else ('telegram-photo.jpg' if photo else 'upload.csv')
         pending=_card_upload_states.get(m.from_user.id)
+        image_upload_pending = pending and pending.get('stage') in {'placeholder_file', 'file'}
+        # Ignore ordinary photos and unrelated documents in admin chats.
+        # Only handle images when an image upload was explicitly started,
+        # or documents that are clearly CSV imports.
+        if not image_upload_pending and (not doc or not (doc.file_name or '').lower().endswith('.csv')):
+            return
         if pending and pending.get('stage')=='placeholder_file':
             filename=filename or 'team-placeholder'
             if not mime.startswith('image/'):
