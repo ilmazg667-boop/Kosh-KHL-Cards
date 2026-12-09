@@ -3338,7 +3338,7 @@ async def main():
                 if card.id in top_card_ids: continue
                 kb.button(text=('✅ ' if oc.id in chosen else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:pick:{oc.id}:{page}')
             if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
-            if (page+1)*8<len(rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
+            if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
             kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
             await c.message.answer(f'⭐ <b>ВЫДВИЖЕНИЕ</b>\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.',parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
@@ -3374,14 +3374,19 @@ async def main():
             ranked=sorted(unique_rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
             top_card_ids={card.id for owned,card in ranked[:2]}
             # Repair any stale selections that now overlap with the automatic top two.
-            chosen={oid for oid in chosen if (await s.get(OwnedCard,oid)) and (await s.get(OwnedCard,oid)).card_id not in top_card_ids}
+            valid_chosen=set()
+            for selected_oid in chosen:
+                selected_oc=await s.get(OwnedCard,selected_oid)
+                if selected_oc and selected_oc.user_id==c.from_user.id and selected_oc.card_id not in top_card_ids:
+                    valid_chosen.add(selected_oid)
+            chosen=valid_chosen
             rec['popular']=sorted(chosen); row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
             kb=InlineKeyboardBuilder()
             for owned,card in unique_rows[page*8:page*8+8]:
                 if card.id in top_card_ids: continue
                 kb.button(text=('✅ ' if owned.id in chosen else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:pick:{owned.id}:{page}')
             if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
-            if (page+1)*8<len(rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
+            if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
             kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
             updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.'
         try:
