@@ -3272,6 +3272,23 @@ async def main():
         try: return row,json.loads(row.setting_value or '{}')
         except Exception: return row,{'status':'closed','nominations':{},'votes':{}}
 
+    async def allstar_owned_stats(s,owned_rows):
+        cards={oc.id:(oc,card) for oc,card in owned_rows}
+        stats={oid:{'matches':0,'goals':0,'assists':0} for oid in cards}
+        matches=(await s.scalars(select(Match).where(Match.status=='completed'))).all()
+        for match in matches:
+            roster=set(int(x) for x in (match.home_card_ids or [])+(match.away_card_ids or []))
+            for oid,(oc,card) in cards.items():
+                if card.id in roster: stats[oid]['matches']+=1
+            for goal in (match.home_goals or [])+(match.away_goals or []):
+                for oid,(oc,card) in cards.items():
+                    label=f'{card.player_name} · {card.ovr} OVR'
+                    if goal.get('scorer')==label: stats[oid]['goals']+=1
+                    if goal.get('assist')==label or goal.get('assist2')==label: stats[oid]['assists']+=1
+        for st in stats.values():
+            st['points']=st['goals']+st['assists']; st['ppg']=st['points']/st['matches'] if st['matches'] else 0
+        return stats
+
     async def allstar_show(target,uid):
         async with Session() as s:
             row,d=await allstar_state(s); status=d.get('status')
@@ -3308,7 +3325,9 @@ async def main():
             if d.get('status')!='nomination': await c.answer('Выдвижение закрыто.',show_alert=True); return
             rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
             rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'popular':[]})
-            chosen=set(int(x) for x in rec.get('popular',[])); top={oc.id for oc,card in rows[:2]}
+            chosen=set(int(x) for x in rec.get('popular',[])); stats=await allstar_owned_stats(s,rows)
+            ranked=sorted(rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
+            top={oc.id for oc,card in ranked[:2]}
             kb=InlineKeyboardBuilder()
             for oc,card in rows[page*8:page*8+8]:
                 if oc.id in top: continue
@@ -3342,7 +3361,9 @@ async def main():
             rec=d.setdefault('nominations',{}).get(str(c.from_user.id),{'popular':[]})
             pop=list(dict.fromkeys(int(x) for x in rec.get('popular',[])))
             if len(rows)<4 or len(pop)!=2: await c.answer('Нужно минимум 4 карточки и ровно 2 личных выбора.',show_alert=True); return
-            top=[oc.id for oc,card in rows if oc.id not in pop][:2]
+            stats=await allstar_owned_stats(s,rows)
+            ranked=sorted(rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
+            top=[oc.id for oc,card in ranked if oc.id not in pop][:2]
             rec['cards']=top+pop; rec['submitted_at']=now().isoformat()
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         await c.message.answer('✅ Выдвижение принято: 4 карточки отправлены в список кандидатов.'); await c.answer('Готово!')
