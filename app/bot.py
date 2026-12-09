@@ -3355,7 +3355,6 @@ async def main():
             if cid in chosen:
                 chosen.remove(cid)
             elif len(chosen)<2:
-                rows_now=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id))).all()
                 chosen_card_ids=set()
                 for selected_oid in chosen:
                     selected_oc=await s.get(OwnedCard,selected_oid)
@@ -3548,10 +3547,15 @@ async def main():
     async def _allstar_stat_list(s,d):
         nominated={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])}
         popular={int(x) for x in d.get('popular_winners',[])}
-        ids=nominated-popular; cards={}
+        popular_card_ids=set()
+        for oid in popular:
+            oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
+            if card: popular_card_ids.add(card.id)
+        ids=nominated-popular; cards={}; seen_card_ids=set()
         for oid in ids:
             oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
-            if oc and card: cards[oid]=(oc,card)
+            if oc and card and card.id not in popular_card_ids and card.id not in seen_card_ids:
+                cards[oid]=(oc,card); seen_card_ids.add(card.id)
         stats={oid:{'matches':0,'goals':0,'assists':0} for oid in cards}
         matches=(await s.scalars(select(Match).where(Match.status=='completed'))).all()
         for match in matches:
