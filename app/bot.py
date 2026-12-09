@@ -3407,7 +3407,7 @@ async def main():
         if not admin(m.from_user.id): return
         async with Session() as s:
             row,d=await allstar_state(s)
-            if d.get('status') in ('nomination','voting'): await m.answer('Матч всех звёзд уже открыт.'); return
+            if d.get('status') in ('nomination','voting','admin_selection','playoffs'): await m.answer('Матч всех звёзд уже открыт.'); return
             d={'status':'nomination','nominations':{},'votes':{},'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat(),'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat()}
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         sent=await allstar_broadcast('⭐ <b>ОТКРЫТ ВЫПУСК КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвиньте 4 карточки: 2 лучших по OVR автоматически и 2 по личному выбору. Откройте «Соревнования» → «Матч всех звёзд».')
@@ -3594,6 +3594,13 @@ async def main():
             row,d=await allstar_state(s); teams=d.get('teams',{})
             if d.get('status')!='admin_selection' or len(d.get('statistical_picks',[]))!=12 or len(d.get('popular_winners',[]))!=12 or any(len(teams.get(name,[]))!=6 for name in DIVISIONS):
                 await c.answer('Нужно выбрать 12 игроков по статистике и распределить все 24 карточки по 6 в каждый дивизион.',show_alert=True); return
+            for division in DIVISIONS:
+                positions=set()
+                for oid in teams.get(division,[]):
+                    oc=await s.get(OwnedCard,int(oid)); card=await s.get(Card,oc.card_id) if oc else None
+                    if card: positions.add(card.position)
+                if positions!={'LW','C','RW','LD','RD','G'}:
+                    await c.answer(f'В составе «{division}» должны быть все 6 позиций: LW, C, RW, LD, RD, G.',show_alert=True); return
             d['status']='playoffs'; d['playoff_stage']='semifinals'
             d['semifinal_pairs']=[[DIVISIONS[0],DIVISIONS[1]],[DIVISIONS[2],DIVISIONS[3]]]
             d['teams_confirmed_at']=now().isoformat()
