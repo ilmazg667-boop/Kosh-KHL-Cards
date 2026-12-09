@@ -123,7 +123,9 @@ def _arena_text(arena, rows, owner_view, total_income=0, matches_count=0):
         f"🎟 Билеты: обычный <b>{arena.regular_ticket_price}</b> 🪙 · VIP <b>{arena.vip_ticket_price}</b> 🪙",
     ]
     if owner_view:
-        lines.append("\n<i>Доход начисляется владельцу после домашнего матча. Без матча арена не приносит монет.</i>")
+        lines.append(f"\n💰 Заработано на арене: <b>{total_income:,}</b> 🪙".replace(",", " "))
+        lines.append(f"🏒 Домашних матчей с доходом: <b>{matches_count}</b>")
+        lines.append("<i>Без матча арена не приносит монет.</i>")
     return "\n".join(lines)
 
 
@@ -145,11 +147,14 @@ def register_arena_handlers(dp):
                     reply_markup=kb.as_markup(), parse_mode="HTML")
                 return
             rows = await _rows(session, owner_id)
+            total_income = await session.scalar(select(func.coalesce(func.sum(ArenaMatchIncome.amount), 0)).where(ArenaMatchIncome.owner_id == owner_id)) or 0
+            matches_count = await session.scalar(select(func.count(ArenaMatchIncome.id)).where(ArenaMatchIncome.owner_id == owner_id)) or 0
             kb = InlineKeyboardBuilder()
             if owner_view:
                 kb.button(text="🏗 Строительство и улучшения", callback_data="arena:buildings")
                 kb.button(text="🎟 Цены на билеты", callback_data="arena:prices")
-                kb.button(text="✏️ Название арены", callback_data="arena:rename")\n                kb.button(text="🎨 Стиль и цвета", callback_data="arena:style")
+                kb.button(text="✏️ Название арены", callback_data="arena:rename")
+                kb.button(text="🎨 Стиль и цвета", callback_data="arena:style")
             kb.button(text="🏆 Рейтинг арен", callback_data="arena:leaderboard")
             kb.button(text="⬅️ В профиль", callback_data="player:profile")
             kb.adjust(1)
