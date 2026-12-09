@@ -3402,7 +3402,7 @@ async def main():
             kb=InlineKeyboardBuilder()
             if cid not in [int(x) for x in used] and len(used)<3: kb.button(text='🗳 Отдать голос',callback_data=f'allstar:vote:{cid}:{page}')
             kb.button(text='⬅️ К кандидатам',callback_data=f'allstar:candidates:{page}'); kb.adjust(1)
-            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR\nПозиция: {card.position}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nГолосов: {count}\nВаши голоса: {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR\nПозиция: {card.position}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nМатчи: {stats['matches']} · Голы: {stats['goals']} · Передачи: {stats['assists']} · Очки: {stats['points']} · ОЗИ: {stats['ppg']:.2f}\nГолосов: {count}\nВаши голоса: {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
     @dp.callback_query(F.data.startswith('allstar:vote:'))
     async def allstar_vote(c):
