@@ -3535,7 +3535,7 @@ async def main():
             items=await _allstar_stat_list(s,d); chosen=set(int(x) for x in d.get('statistical_picks',[]))
             kb=InlineKeyboardBuilder()
             for oid,card,st in items[page*6:page*6+6]:
-                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:15]} · ОЧ {st['points']} · {st['goals']}+{st['assists']}"
+                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:10]} М{st['matches']} Г{st['goals']} П{st['assists']} О{st['points']} ОЗИ{st['ppg']:.1f}"
                 kb.button(text=label[:60],callback_data=f'allstaradm:statpick:{oid}:{page}')
             if page: kb.button(text='⬅️',callback_data=f'allstaradm:stats:{page-1}')
             if (page+1)*6<len(items): kb.button(text='➡️',callback_data=f'allstaradm:stats:{page+1}')
