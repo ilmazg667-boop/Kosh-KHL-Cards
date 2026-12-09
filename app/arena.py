@@ -65,7 +65,7 @@ def calculate_arena_income(arena, rows, mode, income_divisor=5):
     # Ticket income is divided by five: the arena remains a modest side-income source.
     regular_revenue = regular_attendance * regular_price // max(1, income_divisor)
     vip_revenue = vip_attendance * vip_price // max(1, income_divisor)
-    shop_revenue = (regular_attendance + vip_attendance) * levels.get("shops", 0) // 10
+    shop_revenue = (regular_attendance + vip_attendance) * levels.get("shops", 0) // (10 * max(1, income_divisor))
     return {
         "amount": regular_revenue + vip_revenue + shop_revenue,
         "regular_attendance": regular_attendance, "vip_attendance": vip_attendance,
