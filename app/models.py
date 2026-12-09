@@ -499,3 +499,41 @@ class EventProgress(Base):
     selected_prize: Mapped[str] = mapped_column(String(20), default='')
     perfect_bonus_claimed: Mapped[bool] = mapped_column(Boolean, default=False)
 
+
+
+class Arena(Base):
+    __tablename__ = 'arenas'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(40), default='Моя арена')
+    logo: Mapped[str] = mapped_column(String(500), default='')
+    primary_color: Mapped[str] = mapped_column(String(20), default='#1E88E5')
+    secondary_color: Mapped[str] = mapped_column(String(20), default='#FFFFFF')
+    shape: Mapped[str] = mapped_column(String(20), default='classic')
+    story: Mapped[str] = mapped_column(Text, default='')
+    regular_ticket_price: Mapped[int] = mapped_column(Integer, default=15)
+    vip_ticket_price: Mapped[int] = mapped_column(Integer, default=40)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ArenaBuilding(Base):
+    __tablename__ = 'arena_buildings'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, ForeignKey('users.id'), index=True)
+    building_key: Mapped[str] = mapped_column(String(30))
+    level: Mapped[int] = mapped_column(Integer, default=0)
+    __table_args__ = (UniqueConstraint('owner_id', 'building_key'), CheckConstraint('level >= 0 AND level <= 10'))
+
+
+class ArenaMatchIncome(Base):
+    __tablename__ = 'arena_match_income'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey('matches.id'), unique=True, index=True)
+    owner_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    amount: Mapped[int] = mapped_column(Integer, default=0)
+    regular_attendance: Mapped[int] = mapped_column(Integer, default=0)
+    vip_attendance: Mapped[int] = mapped_column(Integer, default=0)
+    regular_revenue: Mapped[int] = mapped_column(Integer, default=0)
+    vip_revenue: Mapped[int] = mapped_column(Integer, default=0)
+    shop_revenue: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
