@@ -253,7 +253,6 @@ def register_arena_handlers(dp):
             session.add(EconomyLedger(user_id=user.id, currency="coins", amount=-cost,
                                       reason="arena_upgrade", reference_id=arena.id))
             await session.commit()
-        await c.answer("Улучшение завершено!")
         await arena_buildings(c)
 
     @dp.callback_query(F.data == "arena:prices")
@@ -311,7 +310,7 @@ def register_arena_handlers(dp):
         await c.answer()
 
     async def arena_text_pending(message: Message):
-        if not message.text:
+        if not message.text or message.text.startswith("/"):
             return False
         async with Session() as session:
             state = await session.get(AppSetting, f"arena_input:{message.from_user.id}")
