@@ -15,6 +15,12 @@ def _dt(value):
         return result if result.tzinfo else result.replace(tzinfo=timezone.utc)
     except Exception: return None
 
+def _deadline_label(value):
+    dt=_dt(value)
+    if not dt: return 'не задано'
+    from zoneinfo import ZoneInfo
+    return dt.astimezone(ZoneInfo('Europe/Moscow')).strftime('%d.%m.%Y %H:%M МСК')
+
 async def _archive_event(s, d):
     if d.get('status') not in ('completed','admin_selection_expired'):
         return
@@ -86,7 +92,7 @@ async def process_allstar(bot):
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
             async with Session() as ss:
                 count=len({int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])})
-            await _broadcast(bot,f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока есть 3 голоса. Голосование продлится 24 часа.')
+            await _broadcast(bot,f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока есть 3 голоса.\n⏰ Голосование завершится: <b>{_deadline_label(d.get("voting_ends_at"))}</b>.')
             return
         if status=='voting':
             end=_dt(d.get('voting_ends_at'))
