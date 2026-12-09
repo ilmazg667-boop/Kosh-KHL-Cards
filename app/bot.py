@@ -3350,7 +3350,24 @@ async def main():
             elif len(chosen)<2: chosen.add(cid)
             else: await c.answer('Можно выбрать только две карточки.',show_alert=True); return
             rec['popular']=sorted(chosen); row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.answer('Выбор обновлён.'); await allstar_nominate(c,page)
+            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
+            stats=await allstar_owned_stats(s,rows)
+            ranked=sorted(rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
+            top={owned.id for owned,card in ranked[:2]}
+            kb=InlineKeyboardBuilder()
+            for owned,card in rows[page*8:page*8+8]:
+                if owned.id in top: continue
+                kb.button(text=('✅ ' if owned.id in chosen else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:pick:{owned.id}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
+            if (page+1)*8<len(rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
+            kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
+            updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.'
+        try:
+            await c.message.edit_text(updated_text,parse_mode='HTML',reply_markup=kb.as_markup())
+        except Exception:
+            try: await c.message.edit_reply_markup(reply_markup=kb.as_markup())
+            except Exception: pass
+        await c.answer('Выбор обновлён.')
 
     @dp.callback_query(F.data=='allstar:submit')
     async def allstar_submit(c):
@@ -3472,7 +3489,8 @@ async def main():
             if deadline:
                 try: left=f"\nОсталось: {max(0,int((_allstar_dt(deadline)-now()).total_seconds()//60))} мин."
                 except Exception: pass
-            await target.answer(f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\nСтатус: <b>{status}</b>'+ (f'\nДедлайн: {deadline}' if deadline else '')+left,parse_mode='HTML',reply_markup=kb.as_markup())
+            deadline_label=f"{format_msk(_allstar_dt(deadline),naive_is_utc=False)} МСК" if deadline else ''
+            await target.answer(f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\\nСтатус: <b>{status}</b>'+ (f'\\nДедлайн: {deadline_label}' if deadline_label else '')+left,parse_mode='HTML',reply_markup=kb.as_markup())
 
     def _allstar_dt(value):
         try:
