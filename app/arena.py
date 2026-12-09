@@ -7,6 +7,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select, func
 
 from .db import Session
+from .config import ADMIN_IDS
 from .models import User, Arena, ArenaBuilding, ArenaMatchIncome, AppSetting, EconomyLedger
 
 ARENA_BUILD_COST = 25000
@@ -50,7 +51,7 @@ def _price_factor(price, minimum, maximum):
     return max(0.35, min(1.25, 1.25 - (price - minimum) / (maximum - minimum) * 0.75))
 
 
-def calculate_arena_income(arena, rows, mode):
+def calculate_arena_income(arena, rows, mode, income_divisor=5):
     stats = arena_stats(rows)
     levels = stats["levels"]
     regular_max = 15 + stats["core"] * 5
@@ -62,8 +63,8 @@ def calculate_arena_income(arena, rows, mode):
     regular_attendance = min(stats["regular_capacity"], int(demand * event_factor * _price_factor(regular_price, REGULAR_PRICE_MIN, regular_max)))
     vip_attendance = min(stats["vip_capacity"], int(stats["vip_capacity"] * 0.60 * event_factor * _price_factor(vip_price, VIP_PRICE_MIN, vip_max)))
     # Ticket income is divided by five: the arena remains a modest side-income source.
-    regular_revenue = regular_attendance * regular_price // 5
-    vip_revenue = vip_attendance * vip_price // 5
+    regular_revenue = regular_attendance * regular_price // max(1, income_divisor)
+    vip_revenue = vip_attendance * vip_price // max(1, income_divisor)
     shop_revenue = (regular_attendance + vip_attendance) * levels.get("shops", 0) // 10
     return {
         "amount": regular_revenue + vip_revenue + shop_revenue,
@@ -83,7 +84,12 @@ async def settle_arena_match(session, match):
     if not arena:
         return None
     rows = (await session.scalars(select(ArenaBuilding).where(ArenaBuilding.owner_id == arena.owner_id))).all()
-    result = calculate_arena_income(arena, rows, match.mode)
+    divisor_setting = await session.get(AppSetting, 'arena_income_divisor')
+    try:
+        income_divisor = max(3, min(10, int(divisor_setting.setting_value))) if divisor_setting else 5
+    except (TypeError, ValueError):
+        income_divisor = 5
+    result = calculate_arena_income(arena, rows, match.mode, income_divisor)
     if result["amount"] <= 0:
         return None
     owner = await session.get(User, arena.owner_id)
@@ -107,6 +113,15 @@ async def _arena(session, owner_id):
 
 async def _rows(session, owner_id):
     return (await session.scalars(select(ArenaBuilding).where(ArenaBuilding.owner_id == owner_id))).all()
+
+
+async def _config_int(session, key, default, minimum, maximum):
+    setting = await session.get(AppSetting, key)
+    try:
+        value = int(setting.setting_value) if setting else default
+    except (TypeError, ValueError):
+        value = default
+    return max(minimum, min(maximum, value))
 
 
 def _arena_text(arena, rows, owner_view, total_income=0, matches_count=0):
@@ -133,17 +148,18 @@ def register_arena_handlers(dp):
     async def show(target, owner_id, owner_view=True):
         async with Session() as session:
             arena = await _arena(session, owner_id)
+            build_cost = await _config_int(session, 'arena_build_cost', ARENA_BUILD_COST, 10000, 1000000)
             if not arena:
                 if not owner_view:
                     await target.answer("У этого игрока пока нет личной арены.")
                     return
                 kb = InlineKeyboardBuilder()
-                kb.button(text=f"🏗 Построить арену · {ARENA_BUILD_COST:,} 🪙".replace(",", " "), callback_data="arena:create")
+                kb.button(text=f"🏗 Построить арену · {build_cost:,} 🪙".replace(",", " "), callback_data="arena:create")
                 kb.button(text="⬅️ В профиль", callback_data="player:profile")
                 kb.adjust(1)
                 await target.answer(
                     "🏟 <b>ЛИЧНАЯ АРЕНА</b>\n\nУ вас пока нет арены. Постройте базовую арену вместимостью 1 500 мест.\n"
-                    f"Стоимость: <b>{ARENA_BUILD_COST:,}</b> 🪙.\nДоход будет начисляться только за подходящие домашние матчи.".replace(",", " "),
+                    f"Стоимость: <b>{build_cost:,}</b> 🪙.\nДоход будет начисляться только за подходящие домашние матчи.".replace(",", " "),
                     reply_markup=kb.as_markup(), parse_mode="HTML")
                 return
             rows = await _rows(session, owner_id)
@@ -175,17 +191,18 @@ def register_arena_handlers(dp):
             if await _arena(session, user.id):
                 await c.answer("У вас уже есть арена.", show_alert=True)
                 return
-            if int(user.coins or 0) < ARENA_BUILD_COST:
-                await c.answer(f"Нужно {ARENA_BUILD_COST:,} монет, у вас {user.coins:,}.".replace(",", " "), show_alert=True)
+            build_cost = await _config_int(session, 'arena_build_cost', ARENA_BUILD_COST, 10000, 1000000)
+            if int(user.coins or 0) < build_cost:
+                await c.answer(f"Нужно {build_cost:,} монет, у вас {user.coins:,}.".replace(",", " "), show_alert=True)
                 return
-            user.coins -= ARENA_BUILD_COST
+            user.coins -= build_cost
             arena = Arena(owner_id=user.id, name=f"Арена {user.team_name or user.first_name or user.id}",
                           regular_ticket_price=15, vip_ticket_price=40, shape="classic")
             session.add(arena)
             await session.flush()
             for key in BUILDINGS:
                 session.add(ArenaBuilding(owner_id=user.id, building_key=key, level=INITIAL_LEVELS.get(key, 0)))
-            session.add(EconomyLedger(user_id=user.id, currency="coins", amount=-ARENA_BUILD_COST,
+            session.add(EconomyLedger(user_id=user.id, currency="coins", amount=-build_cost,
                                       reason="arena_construction", reference_id=arena.id))
             await session.commit()
         await c.answer("Арена построена!")
@@ -336,12 +353,39 @@ def register_arena_handlers(dp):
                 await m.answer("Арена не найдена. Откройте раздел заново.")
                 return
             mode = state.setting_value
+            if mode.startswith('admin_') and m.from_user.id not in ADMIN_IDS:
+                await session.delete(state)
+                await session.commit()
+                await m.answer('Недостаточно прав.')
+                return
             if mode == "name":
                 if not 3 <= len(value) <= 40:
                     await m.answer("Название должно содержать от 3 до 40 символов.")
                     return
                 arena.name = value
                 response = "Название арены обновлено."
+            elif mode in ("admin_build_cost", "admin_income_divisor"):
+                try:
+                    setting_value = int(value)
+                except ValueError:
+                    await m.answer("Введите целое число.")
+                    return
+                if mode == "admin_build_cost":
+                    if not 10000 <= setting_value <= 1000000:
+                        await m.answer("Стоимость строительства должна быть от 10 000 до 1 000 000.")
+                        return
+                    setting_key = "arena_build_cost"
+                else:
+                    if not 3 <= setting_value <= 10:
+                        await m.answer("Делитель дохода должен быть от 3 до 10. Сейчас базовое значение — 5.")
+                        return
+                    setting_key = "arena_income_divisor"
+                config = await session.get(AppSetting, setting_key)
+                if config:
+                    config.setting_value = str(setting_value)
+                else:
+                    session.add(AppSetting(setting_key=setting_key, setting_value=str(setting_value)))
+                response = "Настройка экономики арены сохранена."
             else:
                 try:
                     price = int(value)
@@ -442,6 +486,53 @@ def register_arena_handlers(dp):
             await session.commit()
         await c.answer("Цветовая схема сохранена.")
         await show(c.message, c.from_user.id, True)
+
+
+
+    @dp.message(Command("arena_admin"))
+    async def arena_admin(m: Message):
+        if m.from_user.id not in ADMIN_IDS:
+            return
+        async with Session() as session:
+            count = await session.scalar(select(func.count(Arena.id))) or 0
+            total_paid = await session.scalar(select(func.coalesce(func.sum(ArenaMatchIncome.amount), 0))) or 0
+            matches_paid = await session.scalar(select(func.count(ArenaMatchIncome.id))) or 0
+            build_cost = await _config_int(session, "arena_build_cost", ARENA_BUILD_COST, 10000, 1000000)
+            divisor = await _config_int(session, "arena_income_divisor", 5, 3, 10)
+            kb = InlineKeyboardBuilder()
+            kb.button(text="Изменить цену строительства", callback_data="arena:admin:buildcost")
+            kb.button(text="Изменить делитель дохода", callback_data="arena:admin:divisor")
+            kb.adjust(1)
+            await m.answer(
+                "🛠 <b>АДМИН-ПАНЕЛЬ АРЕН</b>\n\n"
+                f"Построено арен: <b>{count}</b>\n"
+                f"Выплачено дохода: <b>{total_paid:,}</b> 🪙\n"
+                f"Матчей с выплатой: <b>{matches_paid}</b>\n"
+                f"Цена строительства: <b>{build_cost:,}</b> 🪙\n"
+                f"Делитель дохода: <b>{divisor}</b> (5 = доход в пять раз ниже исходной формулы).".replace(",", " "),
+                reply_markup=kb.as_markup(), parse_mode="HTML")
+    
+    @dp.callback_query(F.data.startswith("arena:admin:"))
+    async def arena_admin_setting(c: CallbackQuery):
+        if c.from_user.id not in ADMIN_IDS:
+            await c.answer("Недостаточно прав.", show_alert=True)
+            return
+        key = c.data.split(":")[-1]
+        mode = {"buildcost": "admin_build_cost", "divisor": "admin_income_divisor"}.get(key)
+        if not mode:
+            await c.answer("Неизвестная настройка.", show_alert=True)
+            return
+        async with Session() as session:
+            state_key = f"arena_input:{c.from_user.id}"
+            state = await session.get(AppSetting, state_key)
+            if state:
+                state.setting_value = mode
+            else:
+                session.add(AppSetting(setting_key=state_key, setting_value=mode))
+            await session.commit()
+        prompt = "Введите новую стоимость строительства (10 000–1 000 000)." if key == "buildcost" else "Введите делитель дохода от 3 до 10. Значение 5 сохраняет снижение дохода в пять раз."
+        await c.message.answer(prompt)
+        await c.answer()
 
     @dp.message(Command("arena"))
     async def arena_command(m: Message):
