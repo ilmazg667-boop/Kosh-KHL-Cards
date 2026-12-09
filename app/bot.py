@@ -3398,7 +3398,7 @@ async def main():
         async with Session() as s: users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
         sent=0
         for uid in users:
-            try: await bot.send_message(uid,message,parse_mode='HTML'); sent+=1
+            try: await bot.send_message(uid,message,parse_mode='HTML',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⭐ Открыть Матч всех звёзд',callback_data='allstar:home')]])); sent+=1
             except Exception: pass
         return sent
 
