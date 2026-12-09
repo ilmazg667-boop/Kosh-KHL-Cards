@@ -3296,12 +3296,12 @@ async def main():
             if status=='nomination':
                 kb.button(text='🃏 Выдвинуть 4 карточки',callback_data='allstar:nominate:0')
                 deadline_text=format_msk(_allstar_dt(d.get('nomination_ends_at')))+' МСК' if d.get('nomination_ends_at') else 'не задано'
-                body='🟢 Открыт выпуск кандидатов. Выберите двух лучших по OVR автоматически и ещё двух по личному выбору.\\n⏰ Выдвижение завершится: <b>'+deadline_text+'</b>.'
+                body='🟢 Открыт выпуск кандидатов. Выберите двух лучших по OVR автоматически и ещё двух по личному выбору.\n⏰ Выдвижение завершится: <b>'+deadline_text+'</b>.'
             elif status=='voting':
                 used=d.get('votes',{}).get(str(uid),[])
                 kb.button(text='🗳 Голосовать',callback_data='allstar:candidates:0')
                 deadline_text=format_msk(_allstar_dt(d.get('voting_ends_at')))+' МСК' if d.get('voting_ends_at') else 'не задано'
-                body=f'🗳 Голосование открыто. Ваши голоса: {len(used)}/3.\\n⏰ Голосование завершится: <b>{deadline_text}</b>.'
+                body=f'🗳 Голосование открыто. Ваши голоса: {len(used)}/3.\n⏰ Голосование завершится: <b>{deadline_text}</b>.'
             elif status=='admin_selection':
                 body='🧑‍⚖️ Голосование закрыто. Администратор формирует составы; этап продлится 24 часа.'
             elif status=='admin_selection_expired':
@@ -3389,7 +3389,7 @@ async def main():
             if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
             if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
             kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
-            updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.'
+            updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.'
         try:
             await c.message.edit_text(updated_text,parse_mode='HTML',reply_markup=kb.as_markup())
         except Exception:
@@ -3538,7 +3538,7 @@ async def main():
                 try: left=f"\nОсталось: {max(0,int((_allstar_dt(deadline)-now()).total_seconds()//60))} мин."
                 except Exception: pass
             deadline_label=f"{format_msk(_allstar_dt(deadline),naive_is_utc=False)} МСК" if deadline else ''
-            await target.answer(f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\\nСтатус: <b>{status}</b>'+ (f'\\nДедлайн: {deadline_label}' if deadline_label else '')+left,parse_mode='HTML',reply_markup=kb.as_markup())
+            await target.answer(f'⭐ <b>МАТЧ ВСЕХ ЗВЁЗД</b>\nСтатус: <b>{status}</b>'+ (f'\nДедлайн: {deadline_label}' if deadline_label else '')+left,parse_mode='HTML',reply_markup=kb.as_markup())
 
     def _allstar_dt(value):
         try:
