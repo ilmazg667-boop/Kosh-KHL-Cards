@@ -3555,7 +3555,15 @@ async def main():
     async def _allstar_stat_list(s,d):
         # Only the automatically selected highest-OVR cards are available
         # in this administrator-only pool, never in public voting.
-        ids={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('statistical_cards',[])}
+        ids=set()
+        for rec in d.get('nominations',{}).values():
+            automatic=rec.get('statistical_cards')
+            if automatic is None:
+                # Backward compatibility for an event opened before this update:
+                # the old `cards` list contained both automatic and personal picks.
+                personal={int(x) for x in rec.get('popular',[])}
+                automatic=[x for x in rec.get('cards',[]) if int(x) not in personal]
+            ids.update(int(x) for x in automatic)
         popular={int(x) for x in d.get('popular_winners',[])}
         popular_card_ids=set()
         for oid in popular:
