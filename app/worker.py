@@ -1937,13 +1937,15 @@ async def run_worker():
                             reason='Минимальная цена не достигнута' if winner_id and bid<minimum else 'Покупатель не найден или лот недоступен'
                             await send(bot,owner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nКарточка: {card_name}\nПричина: {reason if winner_id else "Не поступило ни одной ставки"}\nКарточка возвращена в вашу коллекцию.\n💰 Ваш баланс: {owner_balance} 🪙')
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
+                # Pair waiting players before optional event/tournament maintenance,
+                # so match-found notifications are not delayed by slower background jobs.
+                await matchmaking(bot)
                 await process_allstar(bot)
                 await process_khl_cup_schedule(bot)
                 await process_club_battle(bot)
                 await process_ban_loot_giveaway(bot)
                 await process_contests(bot)
                 await process_advent_reminders(bot)
-                await matchmaking(bot)
                 async with Session() as s:
                     # Recover matches abandoned in "preparing" after a worker crash.
                     # Events are committed before lineup delivery; if present, resume
