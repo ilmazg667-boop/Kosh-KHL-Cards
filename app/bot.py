@@ -3336,7 +3336,7 @@ async def main():
                 if card.id in seen_card_ids: continue
                 seen_card_ids.add(card.id); unique_rows.append((owned,card))
             chosen=set(int(x) for x in rec.get('popular',[])); stats=await allstar_owned_stats(s,unique_rows)
-            ranked=sorted(unique_rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
+            ranked=sorted(unique_rows,key=lambda pair:(-pair[1].ovr,pair[1].player_name,pair[1].id))
             top_card_ids={card.id for owned,card in ranked[:2]}
             kb=InlineKeyboardBuilder()
             for oc,card in unique_rows[page*8:page*8+8]:
@@ -3375,7 +3375,7 @@ async def main():
                 if card.id in seen_card_ids: continue
                 seen_card_ids.add(card.id); unique_rows.append((owned,card))
             stats=await allstar_owned_stats(s,unique_rows)
-            ranked=sorted(unique_rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
+            ranked=sorted(unique_rows,key=lambda pair:(-pair[1].ovr,pair[1].player_name,pair[1].id))
             top_card_ids={card.id for owned,card in ranked[:2]}
             # Repair any stale selections that now overlap with the automatic top two.
             valid_chosen=set()
@@ -3421,16 +3421,19 @@ async def main():
             if len(unique_rows)<4 or len(pop_rows)!=2 or len(set(pop_card_ids))!=2:
                 await c.answer('Нужно минимум 4 разные карточки и ровно 2 разных личных выбора.',show_alert=True); return
             stats=await allstar_owned_stats(s,unique_rows)
-            ranked=sorted(unique_rows,key=lambda pair:(-stats[pair[0].id]['points'],-stats[pair[0].id]['ppg'],-stats[pair[0].id]['goals'],-stats[pair[0].id]['assists'],-stats[pair[0].id]['matches'],-pair[1].ovr,pair[1].player_name))
-            top=[]; top_card_ids=set(pop_card_ids)
+            ranked=sorted(unique_rows,key=lambda pair:(-pair[1].ovr,pair[1].player_name,pair[1].id))
+            automatic=[]; automatic_card_ids=set(pop_card_ids)
             for owned,card in ranked:
-                if card.id in top_card_ids: continue
-                top.append(owned.id); top_card_ids.add(card.id)
-                if len(top)==2: break
-            if len(top)!=2:
-                await c.answer('Не удалось подобрать две разные карточки по статистике без повторов.',show_alert=True); return
+                if card.id in automatic_card_ids: continue
+                automatic.append(owned.id); automatic_card_ids.add(card.id)
+                if len(automatic)==2: break
+            if len(automatic)!=2:
+                await c.answer('Не удалось подобрать две разные карточки с наивысшим OVR без повторов.',show_alert=True); return
             rec['popular']=[owned.id for owned,card in pop_rows]
-            rec['cards']=top+rec['popular']; rec['submitted_at']=now().isoformat()
+            # The two highest-OVR cards are reserved for administrator selection;
+            # only the player's two personal nominations enter public voting.
+            rec['statistical_cards']=automatic
+            rec['cards']=rec['popular']; rec['submitted_at']=now().isoformat()
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         await c.message.answer('✅ Выдвижение принято: 4 карточки отправлены в список кандидатов.'); await c.answer('Готово!')
 
@@ -3550,13 +3553,15 @@ async def main():
         except Exception: return now()
 
     async def _allstar_stat_list(s,d):
-        nominated={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])}
+        # Only the automatically selected highest-OVR cards are available
+        # in this administrator-only pool, never in public voting.
+        ids={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('statistical_cards',[])}
         popular={int(x) for x in d.get('popular_winners',[])}
         popular_card_ids=set()
         for oid in popular:
             oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
             if card: popular_card_ids.add(card.id)
-        ids=nominated-popular; cards={}; seen_card_ids=set()
+        cards={}; seen_card_ids=set()
         for oid in ids:
             oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
             if oc and card and card.id not in popular_card_ids and card.id not in seen_card_ids:
