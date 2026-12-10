@@ -304,7 +304,7 @@ async def create_trade(session,sender_id,receiver_id):
     if sender_id==receiver_id: raise ValueError('Нельзя обмениваться с самим собой.')
     receiver=await session.get(User,receiver_id)
     if not receiver or receiver.is_banned: raise ValueError('Игрок не найден или заблокирован. Он должен хотя бы раз запустить бота.')
-    offer=TradeOffer(sender_id=sender_id,receiver_id=receiver_id,status='pending',expires_at=now()+timedelta(minutes=2))
+    offer=TradeOffer(sender_id=sender_id,receiver_id=receiver_id,status='pending',expires_at=now()+timedelta(minutes=10))
     session.add(offer); await session.commit(); await session.refresh(offer); return offer
 
 async def set_trade_card(session,offer_id,user_id,owned_id):
@@ -364,7 +364,7 @@ async def resolve_trade(session,offer_id,receiver_id,accept):
     offer=await session.scalar(select(TradeOffer).where(TradeOffer.id==offer_id).with_for_update())
     if not offer or offer.status!='pending' or offer.receiver_id!=receiver_id: raise ValueError('Предложение недоступно.')
     if offer.expires_at and offer.expires_at.replace(tzinfo=offer.expires_at.tzinfo or UTC)<=now(): raise ValueError('Время на принятие приглашения истекло.')
-    if accept: offer.status='negotiating'; offer.expires_at=now()+timedelta(minutes=5)
+    if accept: offer.status='negotiating'; offer.expires_at=now()+timedelta(minutes=15)
     else: offer.status='declined'
     await session.commit(); return offer
 
