@@ -3345,7 +3345,7 @@ async def main():
             if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
             if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
             kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
-            await c.message.answer(f'⭐ <b>ВЫДВИЖЕНИЕ</b>\n⏰ Приём кандидатов до: <b>{format_msk(_allstar_dt(d.get("nomination_ends_at")))} МСК</b>.\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.',parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer(f'⭐ <b>ВЫДВИЖЕНИЕ</b>\n⏰ Приём кандидатов до: <b>{format_msk(_allstar_dt(d.get("nomination_ends_at")))} МСК</b>.\nДве карточки с наивысшим OVR автоматически попадут в отдельный список администратора. Выберите ещё две для голосования игроков: {len(chosen)}/2.',parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
     @dp.callback_query(F.data.startswith('allstar:pick:'))
     async def allstar_pick(c):
@@ -3392,7 +3392,7 @@ async def main():
             if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
             if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
             kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
-            updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\nДве лучшие карточки по OVR добавятся автоматически. Выберите ещё две по личному выбору: {len(chosen)}/2.'
+            updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\nДве карточки с наивысшим OVR автоматически попадут в отдельный список администратора. Выберите ещё две для голосования игроков: {len(chosen)}/2.'
         try:
             await c.message.edit_text(updated_text,parse_mode='HTML',reply_markup=kb.as_markup())
         except Exception:
@@ -3435,7 +3435,7 @@ async def main():
             rec['statistical_cards']=automatic
             rec['cards']=rec['popular']; rec['submitted_at']=now().isoformat()
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.message.answer('✅ Выдвижение принято: 4 карточки отправлены в список кандидатов.'); await c.answer('Готово!')
+        await c.message.answer('✅ Выдвижение принято: 2 карточки отправлены в народное голосование, ещё 2 — в отдельный список администратора.'); await c.answer('Готово!')
 
     @dp.callback_query(F.data.startswith('allstar:candidates:'))
     async def allstar_candidates(c):
@@ -3502,7 +3502,7 @@ async def main():
             if d.get('status') in ('nomination','voting','admin_selection','playoffs'): await m.answer('Матч всех звёзд уже открыт.'); return
             d={'status':'nomination','nominations':{},'votes':{},'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat(),'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat()}
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ ВЫПУСК КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвижение завершится: <b>'+format_msk(now()+timedelta(hours=24))+' МСК</b>.\nВыдвиньте 4 карточки: 2 лучших по OVR автоматически и 2 по личному выбору. Откройте «Соревнования» → «Матч всех звёзд».')
+        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ ВЫПУСК КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвижение завершится: <b>'+format_msk(now()+timedelta(hours=24))+' МСК</b>.\nДве карточки с наивысшим OVR автоматически попадут на отдельный отбор администратору; ещё две выберите для голосования игроков. Откройте «Соревнования» → «Матч всех звёзд».')
         await m.answer(f'Выдвижение открыто. Уведомления отправлены: {sent}.')
     @dp.message(Command('allstar_open_vote'))
     async def allstar_open_vote_disabled(m):
@@ -3732,7 +3732,7 @@ async def main():
                'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat(),
                'month':now().astimezone(MOSCOW).strftime('%Y-%m')}
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ НАБОР КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвижение завершится: <b>'+format_msk(now()+timedelta(hours=24))+' МСК</b>.\nВыдвиньте четыре карточки — две лучшие по OVR автоматически и ещё две по личному выбору.')
+        sent=await allstar_broadcast('⭐ <b>ОТКРЫТ НАБОР КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвижение завершится: <b>'+format_msk(now()+timedelta(hours=24))+' МСК</b>.\nДве карточки с наивысшим OVR автоматически попадут на отдельный отбор администратору; ещё две выберите для голосования игроков.')
         await c.answer('Набор открыт на 24 часа.')
         await c.message.answer(f'🟢 Набор открыт. Уведомления отправлены: {sent}.'); await allstar_admin_home(c.message)
 
