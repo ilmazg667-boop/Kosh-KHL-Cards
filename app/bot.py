@@ -2691,7 +2691,7 @@ async def main():
         async with Session() as s:
             try:
                 await active_user(s,m.from_user); o=await create_trade(s,m.from_user.id,target)
-                try: invite=await m.bot.send_message(target,f'🤝 Игрок {m.from_user.full_name} предлагает обмен. На принятие — 2 минуты.',reply_markup=trade_keyboard(o.id))
+                try: invite=await m.bot.send_message(target,f'🤝 Игрок {m.from_user.full_name} предлагает обмен. На принятие — 10 минут.',reply_markup=trade_keyboard(o.id))
                 except Exception: o.status='cancelled'; await s.commit(); await m.answer('Не удалось доставить приглашение.'); return
                 o.receiver_message_id=invite.message_id
                 ack=await m.answer(f'Приглашение отправлено игроку {target}. Ожидаем ответа.')
@@ -2825,7 +2825,7 @@ async def main():
         kb=InlineKeyboardBuilder(); kb.button(text='🤝 Предложить обмен по Telegram ID',callback_data='trade:players')
         kb.button(text='📨 Входящие приглашения',callback_data='trade:incoming'); kb.button(text='📤 Исходящие приглашения',callback_data='trade:outgoing')
         kb.button(text='⬅️ Главное меню',callback_data='player:home'); kb.adjust(1)
-        await m.answer('🔁 ОБМЕНЫ\nНа принятие приглашения даётся 2 минуты, на согласование условий — 5 минут.',reply_markup=kb.as_markup())
+        await m.answer('🔁 ОБМЕНЫ\nНа принятие приглашения даётся 10 минут, на согласование условий — 15 минут.',reply_markup=kb.as_markup())
     @dp.message(Command('auction_submit'))
     async def auction_submit(m):
         try: oid=int(m.text.split()[1])
