@@ -191,7 +191,7 @@ def register_arena_handlers(dp):
             if await _arena(session, user.id):
                 await c.answer("У вас уже есть арена.", show_alert=True)
                 return
-            build_cost = await _config_int(session, 'arena_build_cost', ARENA_BUILD_COST, 10000, 1000000)
+            build_cost = await _config_int(session, 'arena_build_cost', ARENA_BUILD_COST, 50000, 5000000)
             if int(user.coins or 0) < build_cost:
                 await c.answer(f"Нужно {build_cost:,} монет, у вас {user.coins:,}.".replace(",", " "), show_alert=True)
                 return
@@ -500,7 +500,7 @@ def register_arena_handlers(dp):
             count = await session.scalar(select(func.count(Arena.id))) or 0
             total_paid = await session.scalar(select(func.coalesce(func.sum(ArenaMatchIncome.amount), 0))) or 0
             matches_paid = await session.scalar(select(func.count(ArenaMatchIncome.id))) or 0
-            build_cost = await _config_int(session, "arena_build_cost", ARENA_BUILD_COST, 10000, 1000000)
+            build_cost = await _config_int(session, "arena_build_cost", ARENA_BUILD_COST, 50000, 5000000)
             divisor = await _config_int(session, "arena_income_divisor", 5, 3, 10)
             kb = InlineKeyboardBuilder()
             kb.button(text="Изменить цену строительства", callback_data="arena:admin:buildcost")
