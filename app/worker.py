@@ -1391,14 +1391,14 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
 
 
 async def _build_khl_cup_league_schedule(session,cup,participants):
-    """Create 12 scheduled slots: two matches per participant per day, Mon-Sat."""
+    """Create 24 scheduled slots: four matches per participant per day, Mon-Sat."""
     participants=list(participants)
     year,week=cup.day_key.split('-W',1)
     base=date.fromisocalendar(int(year),int(week),1)
     pair_counts={}
     created=[]
     for day in range(6):
-        for slot,(hour,minute) in enumerate(((12,10),(17,10))):
+        for slot,(hour,minute) in enumerate(((10,10),(13,10),(16,10),(19,10))):
             shuffled=participants[:]
             random.shuffle(shuffled)
             pairs=[]
@@ -1420,7 +1420,7 @@ async def _build_khl_cup_league_schedule(session,cup,participants):
                 pairs.append((shuffled[0],0))
             scheduled=datetime.combine(base+timedelta(days=day),datetime.min.time(),tzinfo=MOSCOW).replace(hour=hour,minute=minute)
             for index,(home_id,away_id) in enumerate(pairs,1):
-                session.add(KhlCupMatch(cup_id=cup.id,round_no=day*2+slot+1,
+                session.add(KhlCupMatch(cup_id=cup.id,round_no=day*4+slot+1,
                     match_index=index,match_id=None,home_user_id=home_id,away_user_id=away_id,
                     status='scheduled',is_bot_match=not bool(away_id),stage='league',scheduled_at=scheduled))
                 created.append((home_id,away_id,scheduled))
@@ -1456,7 +1456,7 @@ async def process_khl_cup_schedule(bot):
                 s.add(cup); await s.flush()
             if cup.status=='registration' and not cup.registration_notified:
                 users=(await s.scalars(select(User.id).where(User.is_banned.is_(False)))).all()
-                notifications.extend((uid,'🏆 Открыта регистрация на недельный Кубок КХЛ!\nСезон стартует в понедельник. Регистрация сегодня с 19:00 до 23:00 МСК. В регулярном этапе — 2 матча ежедневно, плей-офф в воскресенье.') for uid in users)
+                notifications.extend((uid,'🏆 Открыта регистрация на недельный Кубок КХЛ!\nСезон стартует в понедельник. Регистрация сегодня с 19:00 до 23:00 МСК. В регулярном этапе — 4 матча ежедневно, плей-офф в воскресенье.') for uid in users)
                 cup.registration_notified=True
             if cup.status=='registration' and clock>=(23,0):
                 entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(KhlCupEntry.registered_at))).all()
