@@ -1908,7 +1908,7 @@ async def run_worker():
                     await expire_match_searches(s,bot)
                     expired_trades=await expire_trade_offers(s)
                     for oid,sender_id,receiver_id,old_status,sender_mid,receiver_mid in expired_trades:
-                        reason='Приглашение не принято за 2 минуты.' if old_status=='pending' else 'Время на обмен (5 минут) истекло.'
+                        reason='Приглашение не принято за 10 минут.' if old_status=='pending' else 'Время на согласование обмена (15 минут) истекло.'
                         for chat_id,message_id in ((sender_id,sender_mid),(receiver_id,receiver_mid)):
                             if message_id:
                                 try: await bot.edit_message_text(f'⌛ Обмен #{oid} завершён. {reason} Карточки разблокированы.',chat_id=chat_id,message_id=message_id)
