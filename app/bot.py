@@ -19,7 +19,6 @@ from .seed import seed_cards
 from .game import PACKS, POSITIONS, RARITIES, RARITY_RANGES, PVE_REWARDS, LEAGUES, team_power, league_for_rating, adjust_pack_odds, rarity_for_ovr, rarity_pick
 from .worker import run_worker, prepare_match, process_match, update_admin_quest_match
 from .team_art import render_team_art_image
-from .arena import register_arena_handlers
 from io import BytesIO
 from .image_fetch import PublicResolver, download_card_image
 from .services import (get_or_create_user, lineup, claim_daily, open_pack, equip_card,
@@ -204,7 +203,6 @@ async def send_section_photo(m, url, caption, reply_markup=None, parse_mode=None
         print(f'Не удалось показать фото раздела: {e}')
         await m.answer(caption,reply_markup=reply_markup,parse_mode=parse_mode)
 
-PHOTO_ARENA='https://images.pexels.com/photos/1634278/pexels-photo-1634278.jpeg'
 PHOTO_GOALIE='https://images.pexels.com/photos/6468596/pexels-photo-6468596.jpeg'
 PHOTO_GAME='https://images.pexels.com/photos/8974638/pexels-photo-8974638.jpeg'
 PHOTO_TRAINING='https://images.pexels.com/photos/6847600/pexels-photo-6847600.jpeg'
@@ -570,7 +568,6 @@ async def main():
     async with Session() as s:
         await seed_cards(s); await ensure_season(s); await ensure_daily_tournament_participants(s); await s.commit()
     bot=Bot(BOT_TOKEN); dp=Dispatcher()
-    register_arena_handlers(dp)
 
     SUBSCRIPTION_CHANNEL='@kosh_KhL'
     SUBSCRIPTION_URL='https://t.me/kosh_KhL'
@@ -1285,7 +1282,6 @@ async def main():
         if own_profile:
             kb=InlineKeyboardBuilder()
             kb.button(text='🎨 Оформление профиля',callback_data='profile:customize')
-            kb.button(text='🏟 Моя арена',callback_data='arena:open')
             kb.button(text='🏒 Рефералы',callback_data='profile:referrals')
             kb.adjust(1)
             await target.answer('\n'.join(lines),reply_markup=kb.as_markup(),parse_mode='HTML')
