@@ -7,10 +7,9 @@ from sqlalchemy import select, and_, func
 from aiogram import Bot
 from .config import BOT_TOKEN, REDIS_URL, ADMIN_IDS
 from .db import Session, init_db
-from .models import Match, Arena, ArenaBuilding, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, EventProgress, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
+from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, EventProgress, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .allstar import process_allstar
-from .arena import settle_arena_match, arena_stats
 from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
@@ -162,13 +161,6 @@ async def prepare_match(match_id,bot=None):
             else:
                 m.away_name=f'Клуб КХЛ · {m.league or "КХЛ"}'; m.away_power=max(55,min(100,m.home_power))
                 m.away_goalie=max(55,min(100,m.away_power)); m.away_card_ids=[]
-        # A personal arena grants only a very small home-ice bonus (0.68% at level 1, capped at 2%).
-        arena = await s.scalar(select(Arena).where(Arena.owner_id == m.home_user_id))
-        if arena:
-            arena_rows = (await s.scalars(select(ArenaBuilding).where(ArenaBuilding.owner_id == m.home_user_id))).all()
-            arena_data = arena_stats(arena_rows)
-            home_bonus = min(0.02, 0.005 + arena_data["core"] * 0.001 + arena_data["prestige"] * 0.00005)
-            m.home_power = int(round(m.home_power * (1 + home_bonus)))
         home_names=[f'{c.player_name} · {c.ovr} OVR' for c in home if c.position!='G']; away_names=[f'{c.player_name} · {c.ovr} OVR' for c in away if c.position!='G']
         home_goalie_name=next((f'{c.player_name} · {c.ovr} OVR' for c in home if c.position=='G'),'Вратарь команды')
         away_goalie_name=next((f'{c.player_name} · {c.ovr} OVR' for c in away if c.position=='G'),f'Вратарь {m.away_name or "соперника"}')
@@ -450,7 +442,6 @@ async def update_admin_quest_match(session, bot, user_id, won, goals, trigger='m
 
 
 async def finish_match(match_id,bot):
-    arena_payout = None
     async with Session() as s:
         m=await s.get(Match,match_id)
         if not m: return
@@ -663,19 +654,7 @@ async def finish_match(match_id,bot):
                                 entry.points=_counter(entry.points)+2
                             elif m.overtime or m.shootout:
                                 entry.points=_counter(entry.points)+1
-            arena_payout = await settle_arena_match(s, m) if not already_settled else None
             await s.commit()
-        if arena_payout:
-            try:
-                attendance = arena_payout['regular_attendance'] + arena_payout['vip_attendance']
-                await send(bot, m.home_user_id,
-                    f"🏟 Доход вашей арены за матч #{m.id}: <b>+{arena_payout['amount']:,}</b> 🪙\n"
-                    f"👥 Зрители: {attendance:,}\n"
-                    f"🎟 Билеты: {arena_payout['regular_revenue'] + arena_payout['vip_revenue']:,} · "
-                    f"🛍 Магазины: {arena_payout['shop_revenue']:,}".replace(',', ' '),
-                    parse_mode='HTML')
-            except Exception:
-                logger.exception('Could not send arena income notice for match %s', m.id)
         if m.mode in ('cup','cup_bot'):
             # Technical lineup results are already marked completed by prepare_match();
             # record their league points here as well, exactly once.
