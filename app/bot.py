@@ -3527,6 +3527,7 @@ async def main():
             if status not in ('nomination','voting','admin_selection','playoffs'):
                 kb.button(text='🟢 Открыть набор на 24 часа',callback_data='allstaradm:open')
             if status=='admin_selection':
+                kb.button(text='🏅 12 победителей народного голосования',callback_data='allstaradm:popular')
                 kb.button(text='📊 Выбрать 12 игроков по статистике',callback_data='allstaradm:stats:0')
                 if len(d.get('statistical_picks',[]))==12: kb.button(text='🏒 Распределить дивизионы',callback_data='allstaradm:teams:0')
             kb.button(text='📈 Статистика Матчей всех звёзд',callback_data='allstaradm:statistics:0')
@@ -3739,6 +3740,38 @@ async def main():
         sent=await allstar_broadcast('⭐ <b>ОТКРЫТ НАБОР КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвижение завершится: <b>'+format_msk(now()+timedelta(hours=24))+' МСК</b>.\nДве карточки с наивысшим OVR автоматически попадут на отдельный отбор администратору; ещё две выберите для голосования игроков.')
         await c.answer('Набор открыт на 24 часа.')
         await c.message.answer(f'🟢 Набор открыт. Уведомления отправлены: {sent}.'); await allstar_admin_home(c.message)
+
+    @dp.callback_query(F.data=='allstaradm:popular')
+    async def allstar_admin_popular(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            _,d=await allstar_state(s)
+            winners=[int(x) for x in d.get('popular_winners',[])]
+            totals={}
+            for voter_ids in d.get('votes',{}).values():
+                for cid in voter_ids:
+                    key=int(cid)
+                    totals[key]=totals.get(key,0)+1
+            lines=['🏅 <b>ПОБЕДИТЕЛИ НАРОДНОГО ГОЛОСОВАНИЯ</b>',
+                   f'Всего карточек в списке: <b>{len(winners)}</b>','']
+            for place,oid in enumerate(winners,1):
+                owned=await s.get(OwnedCard,oid)
+                card=await s.get(Card,owned.card_id) if owned else None
+                owner=await s.get(User,owned.user_id) if owned else None
+                if not card:
+                    lines.append(f'{place}. Карточка #{oid} — недоступна · {totals.get(oid,0)} голосов')
+                    continue
+                owner_name=('@'+owner.username.lstrip('@') if owner and owner.username
+                            else ((owner.team_name or owner.first_name) if owner else 'владелец не найден'))
+                lines.append(f'{place}. <b>{html.escape(card.player_name)}</b> · {card.position} · {card.ovr} OVR')
+                lines.append(f'   Владелец: {html.escape(owner_name)} · Голосов: <b>{totals.get(oid,0)}</b>')
+            if not winners:
+                lines.append('Победители ещё не определены: голосование не завершено или список пуст.')
+            kb=InlineKeyboardBuilder()
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
+            kb.adjust(1)
+            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
 
     @dp.callback_query(F.data.startswith('allstaradm:stats:'))
     async def allstar_admin_stats(c):
