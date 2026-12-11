@@ -777,6 +777,8 @@ async def main():
         for admin_id in ADMIN_IDS:
             kb=InlineKeyboardBuilder()
             kb.button(text='📨 Открыть и ответить',callback_data=f'adm:message:{item.id}')
+            if not anonymous:
+                kb.button(text='👤 Открыть профиль игрока',url=f'tg://user?id={c.from_user.id}')
             try:
                 await c.bot.send_message(admin_id,notice,reply_markup=kb.as_markup())
                 delivered+=1
@@ -816,15 +818,18 @@ async def main():
         kb.adjust(1)
         return kb.as_markup()
 
-    @dp.callback_query(F.data == 'donate:main')
-    async def donation_main(c):
-        # Also called by the main player-menu dispatcher through its message proxy.
-        target=c.message.answer if hasattr(c,'message') else c.answer
-        await target(
+    @dp.message(Command('donate'))
+    async def donation_command(m:Message):
+        await m.answer(
             '💳 <b>ДОНАТ-ЦЕНТР KOSH</b>\nВыберите, что хотите сделать: пополнить одну из валют или посмотреть специальные наборы.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
-        if hasattr(c,'message'):
-            await c.answer()
+
+    @dp.callback_query(F.data == 'donate:main')
+    async def donation_main(c:CallbackQuery):
+        await c.message.answer(
+            '💳 <b>ДОНАТ-ЦЕНТР KOSH</b>\nВыберите, что хотите сделать: пополнить одну из валют или посмотреть специальные наборы.',
+            reply_markup=donation_main_keyboard(),parse_mode='HTML')
+        await c.answer()
 
     @dp.callback_query(F.data == 'donate:replenish')
     async def donation_replenish(c:CallbackQuery):
@@ -1006,12 +1011,13 @@ async def main():
             f'🔗 Username: {html.escape(username)}\n'
             f'🆔 Telegram ID: <code>{c.from_user.id}</code>\n'
             f'Имя профиля Telegram: {user_label}\n'
-            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонусы после оплаты: {promo_info["kosh"]} KOSH COINS · {promo_info["coins"]} 🪙 · {promo_info["gems"]} 💎 · {promo_info["xp"]} XP · карточек: {promo_info["cards"]}\n📈 Бонус к пополнению: +{promo_info["percent"]}% = {promo_info["topup_bonus"]} {DONATION_LABELS[kind]}\n' if promo_info else '')+
-            f'Связаться: <a href="tg://user?id={c.from_user.id}">открыть профиль игрока</a>'
+            +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонусы после оплаты: {promo_info["kosh"]} KOSH COINS · {promo_info["coins"]} 🪙 · {promo_info["gems"]} 💎 · {promo_info["xp"]} XP · карточек: {promo_info["cards"]}\n📈 Бонус к пополнению: +{promo_info["percent"]}% = {promo_info["topup_bonus"]} {DONATION_LABELS[kind]}\n' if promo_info else '')
         )
+        admin_kb=InlineKeyboardBuilder()
+        admin_kb.button(text='👤 Открыть профиль игрока',url=f'tg://user?id={c.from_user.id}')
         delivered=False
         try:
-            await c.bot.send_message(1205576607,admin_text,parse_mode='HTML')
+            await c.bot.send_message(1205576607,admin_text,parse_mode='HTML',reply_markup=admin_kb.as_markup())
             delivered=True
         except Exception:
             import logging
