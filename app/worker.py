@@ -1331,7 +1331,7 @@ async def process_contests(bot):
         logger.info('Finalized %s contests',len(completed))
 
 async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff', scheduled_at=None):
-    """Create a playoff round; an odd participant gets an automatic bye, never a fake opponent."""
+    """Create best-of-seven playoff series; each game is tracked as a separate Cup match."""
     participants=list(participants)
     random.shuffle(participants)
     bye=participants.pop() if len(participants)%2 else None
@@ -1347,23 +1347,23 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
         ))
         notifications.append((bye,'🏆 Кубок КХЛ: вы автоматически проходите в следующий раунд по сетке плей-офф.'))
     start_now=not scheduled_at or scheduled_at<=now()
-    for index,(home_id,away_id) in enumerate(pairings,1):
-        home=await session.get(User,home_id)
-        away=await session.get(User,away_id)
-        home_name=(f"{(home.team_name or home.first_name or f'Игрок {home_id}')} (@{home.username.lstrip('@')})" if home and home.username else ((home.team_name or home.first_name or f'Игрок {home_id}') if home else f'Игрок {home_id}'))
-        away_name=(f"{(away.team_name or away.first_name or f'Игрок {away_id}')} (@{away.username.lstrip('@')})" if away and away.username else ((away.team_name or away.first_name or f'Игрок {away_id}') if away else f'Игрок {away_id}'))
+    for series_no,(first_id,second_id) in enumerate(pairings,1):
+        home=await session.get(User,first_id)
+        away=await session.get(User,second_id)
+        home_name=(f"{(home.team_name or home.first_name or f'Игрок {first_id}')} (@{home.username.lstrip('@')})" if home and home.username else ((home.team_name or home.first_name or f'Игрок {first_id}') if home else f'Игрок {first_id}'))
+        away_name=(f"{(away.team_name or away.first_name or f'Игрок {second_id}')} (@{away.username.lstrip('@')})" if away and away.username else ((away.team_name or away.first_name or f'Игрок {second_id}') if away else f'Игрок {second_id}'))
         match=None
         if start_now:
-            match=Match(mode='cup',status='queued',home_user_id=home_id,away_user_id=away_id,
+            match=Match(mode='cup',status='queued',home_user_id=first_id,away_user_id=second_id,
                 home_name=home_name,away_name=away_name,home_power=70,away_power=70,league='КХЛ')
             session.add(match)
             await session.flush()
-        session.add(KhlCupMatch(cup_id=cup.id,round_no=round_no,match_index=index,
-            match_id=match.id if match else None,home_user_id=home_id,away_user_id=away_id,
+        session.add(KhlCupMatch(cup_id=cup.id,round_no=round_no,match_index=series_no*10+1,
+            match_id=match.id if match else None,home_user_id=first_id,away_user_id=second_id,
             status='queued' if match else 'scheduled',is_bot_match=False,stage=stage,scheduled_at=scheduled_at))
         notifications.extend([
-            (home_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nВаша пара: {home_name} — {away_name}. Матч начнётся автоматически в {scheduled_at.strftime("%H:%M") if scheduled_at else "ближайшее время"} МСК.'),
-            (away_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nВаша пара: {home_name} — {away_name}. Матч начнётся автоматически в {scheduled_at.strftime("%H:%M") if scheduled_at else "ближайшее время"} МСК.')
+            (first_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.'),
+            (second_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.')
         ])
     await session.flush()
     return notifications
@@ -1704,7 +1704,7 @@ async def _grant_khl_cup_prize(session,user,cup_id,coins,gems,pack_rewards):
 
 
 async def resolve_khl_cup_match(match_id,bot):
-    """Advance only playoff matches; regular-season points are recorded separately."""
+    """Resolve best-of-seven playoff series and advance only after four series wins."""
     notifications=[]
     async with Session() as s:
         cup_match=await s.scalar(select(KhlCupMatch).where(KhlCupMatch.match_id==match_id).with_for_update())
@@ -1718,10 +1718,53 @@ async def resolve_khl_cup_match(match_id,bot):
         round_rows=(await s.scalars(select(KhlCupMatch).where(
             KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='playoff',KhlCupMatch.round_no==cup_match.round_no
         ).order_by(KhlCupMatch.match_index))).all()
-        if any(row.status!='completed' for row in round_rows):
-            await s.commit(); return
-        winners=[row.winner_id for row in round_rows if row.winner_id]
-        losers=[row.home_user_id if row.winner_id==row.away_user_id else row.away_user_id for row in round_rows if row.match_id]
+        series={}
+        for row in round_rows:
+            if row.away_user_id==0:
+                series[row.match_index//10]=[row]
+            else:
+                series.setdefault(row.match_index//10,[]).append(row)
+        winners=[]; losers=[]; round_finished=True
+        for series_no,game_rows in series.items():
+            if game_rows[0].away_user_id==0:
+                winners.append(game_rows[0].home_user_id)
+                continue
+            home_id=game_rows[0].home_user_id
+            away_id=game_rows[0].away_user_id
+            home_wins=sum(1 for row in game_rows if row.status=='completed' and row.winner_id==home_id)
+            away_wins=sum(1 for row in game_rows if row.status=='completed' and row.winner_id==away_id)
+            if home_wins>=4 or away_wins>=4:
+                series_winner=home_id if home_wins>=4 else away_id
+                winners.append(series_winner)
+                losers.append(away_id if series_winner==home_id else home_id)
+                continue
+            round_finished=False
+            if all(row.status=='completed' for row in game_rows) and len(game_rows)<7:
+                next_game=len(game_rows)+1
+                # 2-2-1-1-1 home-ice pattern: higher-seeded (first) side hosts 1,2,5,7.
+                first_hosts=next_game in (1,2,5,7)
+                h_id,a_id=(home_id,away_id) if first_hosts else (away_id,home_id)
+                home=await s.get(User,h_id); away=await s.get(User,a_id)
+                home_nick=(home.team_name or home.first_name or f'Игрок {h_id}') if home else f'Игрок {h_id}'
+                away_nick=(away.team_name or away.first_name or f'Игрок {a_id}') if away else f'Игрок {a_id}'
+                home_name=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
+                away_name=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
+                next_match=Match(mode='cup',status='queued',home_user_id=h_id,away_user_id=a_id,
+                    home_name=home_name,away_name=away_name,home_power=70,away_power=70,league='КХЛ')
+                s.add(next_match); await s.flush()
+                s.add(KhlCupMatch(cup_id=cup.id,round_no=cup_match.round_no,
+                    match_index=series_no*10+next_game,match_id=next_match.id,
+                    home_user_id=home_id,away_user_id=away_id,status='queued',
+                    is_bot_match=False,stage='playoff',scheduled_at=now()))
+                notifications.extend([
+                    (home_id,f'🏒 Кубок КХЛ: следующий матч серии №{next_game}. Счёт серии {home_wins}:{away_wins}.'),
+                    (away_id,f'🏒 Кубок КХЛ: следующий матч серии №{next_game}. Счёт серии {away_wins}:{home_wins}.')
+                ])
+        if not round_finished:
+            await s.commit()
+            for uid,message in notifications:
+                if uid: await send(bot,uid,message)
+            return
         if len(winners)==1:
             champion_id=winners[0]; cup.champion_id=champion_id; cup.status='completed'; cup.finished_at=now()
             champ=await s.get(User,champion_id)
@@ -1764,12 +1807,9 @@ async def resolve_khl_cup_match(match_id,bot):
                     entry.playoff_place=place
                     user=await s.get(User,uid)
                     if user:
-                        if place==3:
-                            gems,packs=50,{'Хроматический':1}
-                        elif place==5:
-                            gems,packs=30,{'Элитный':1}
-                        else:
-                            gems,packs=15,{'Премиум':1}
+                        if place==3: gems,packs=50,{'Хроматический':1}
+                        elif place==5: gems,packs=30,{'Элитный':1}
+                        else: gems,packs=15,{'Премиум':1}
                         cards=await _grant_khl_cup_prize(s,user,cup.id,reward,gems,packs)
                         place_label='3–4' if place==3 else ('5–8' if place==5 else '9–16')
                         notifications.append((uid,f'🏆 Кубок КХЛ: вы заняли {place_label}-е место!\n🎁 Награда: {reward:,} 🪙, {gems} 💎 и '+('1 хроматический пак' if place==3 else '1 элитный пак' if place==5 else '1 премиум-пак')+'\n🎴 Автоматически открыты: '+(', '.join(cards) if cards else 'карточки не выпали — сообщите администратору.')))
