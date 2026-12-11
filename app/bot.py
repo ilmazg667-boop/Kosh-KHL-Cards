@@ -3439,7 +3439,15 @@ async def main():
         async with Session() as s:
             row,d=await allstar_state(s)
             if d.get('status')!='voting': await c.answer('Голосование закрыто.',show_alert=True); return
-            owners={int(cid):int(uid) for uid,rec in d.get('nominations',{}).items() for cid in rec.get('cards',[])}
+            owners={}
+            for uid,rec in d.get('nominations',{}).items():
+                personal=rec.get('popular')
+                if personal is None:
+                    personal=rec.get('cards',[])
+                statistical={int(x) for x in rec.get('statistical_cards',[])}
+                for cid in personal:
+                    if int(cid) not in statistical:
+                        owners[int(cid)]=int(uid)
             items=[]
             for cid,uid in owners.items():
                 oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
@@ -3757,8 +3765,17 @@ async def main():
                 ids=[int(x) for x in d.get('popular_winners',[])]
                 title='🏅 <b>12 ПОБЕДИТЕЛЕЙ НАРОДНОГО ГОЛОСОВАНИЯ</b>'
             elif status=='voting':
-                ids=list(dict.fromkeys(int(oid) for rec in d.get('nominations',{}).values()
-                                       for oid in rec.get('cards',[])))
+                candidate_ids=[]
+                for rec in d.get('nominations',{}).values():
+                    # Only personal nominations belong to public voting.
+                    # The highest-rated cards are kept in statistical_cards
+                    # and must never leak into this list.
+                    personal=rec.get('popular')
+                    if personal is None:
+                        personal=rec.get('cards',[])
+                    statistical={int(x) for x in rec.get('statistical_cards',[])}
+                    candidate_ids.extend(int(x) for x in personal if int(x) not in statistical)
+                ids=list(dict.fromkeys(candidate_ids))
                 ids.sort(key=lambda oid:(-totals.get(oid,0),oid))
                 title='🗳 <b>КАНДИДАТЫ НАРОДНОГО ГОЛОСОВАНИЯ</b>'
             else:
