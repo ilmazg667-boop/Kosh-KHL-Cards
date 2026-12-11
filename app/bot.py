@@ -1014,7 +1014,9 @@ async def main():
             +(f'🎟 Промокод: <b>{html.escape(promo_code)}</b>\n🎁 Бонусы после оплаты: {promo_info["kosh"]} KOSH COINS · {promo_info["coins"]} 🪙 · {promo_info["gems"]} 💎 · {promo_info["xp"]} XP · карточек: {promo_info["cards"]}\n📈 Бонус к пополнению: +{promo_info["percent"]}% = {promo_info["topup_bonus"]} {DONATION_LABELS[kind]}\n' if promo_info else '')
         )
         admin_kb=InlineKeyboardBuilder()
+        admin_kb.button(text='💸 Оплата получена — выдать',callback_data=f'donate:issue:{order.id}')
         admin_kb.button(text='👤 Открыть профиль игрока',url=f'tg://user?id={c.from_user.id}')
+        admin_kb.adjust(1)
         delivered=False
         try:
             await c.bot.send_message(1205576607,admin_text,parse_mode='HTML',reply_markup=admin_kb.as_markup())
@@ -1035,6 +1037,126 @@ async def main():
                 f'⚠️ Заявка #{order.id} сохранена на сумму {format_rubles(price)}, но уведомление администратору не доставлено. Напишите в поддержку и укажите номер заявки.',
                 reply_markup=donation_replenish_keyboard())
             await c.answer('Заявка сохранена без уведомления.',show_alert=True)
+
+    @dp.callback_query(F.data.startswith('donate:issue:'))
+    async def issue_donation_order(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('Нет доступа.',show_alert=True)
+            return
+        try:
+            order_id=int(c.data.rsplit(':',1)[1])
+        except (ValueError,IndexError):
+            await c.answer('Некорректный номер заявки.',show_alert=True)
+            return
+
+        awarded=[]
+        target_user_id=0
+        async with Session() as s:
+            order=await s.scalar(select(SupportMessage).where(
+                SupportMessage.id==order_id,
+                SupportMessage.category=='donation_order'
+            ).with_for_update())
+            if not order:
+                await c.answer('Заявка не найдена.',show_alert=True)
+                return
+            if order.status=='answered':
+                await c.answer('Эта заявка уже выдана.',show_alert=True)
+                return
+
+            values={}
+            for line in (order.body or '').splitlines():
+                key,sep,value=line.partition(':')
+                if sep:
+                    values[key.strip().lower()]=value.strip()
+            kind_label=values.get('валюта','')
+            kind=next((k for k,v in DONATION_LABELS.items() if v==kind_label),None)
+            try:
+                amount=int(values.get('количество','').replace(' ','').replace(',',''))
+            except ValueError:
+                amount=0
+            if kind not in DONATION_LABELS or amount<1:
+                await c.answer('Не удалось разобрать валюту или количество в заявке.',show_alert=True)
+                return
+
+            user=await s.scalar(select(User).where(User.id==order.user_id).with_for_update())
+            if not user:
+                await c.answer('Игрок не найден в базе.',show_alert=True)
+                return
+            target_user_id=user.id
+            if kind=='kosh':
+                user.kosh_coins+=amount
+                awarded.append(f'{amount:,} KOSH COINS'.replace(',',' '))
+            elif kind=='gems':
+                user.gems+=amount
+                awarded.append(f'{amount:,} алмазов'.replace(',',' '))
+            else:
+                user.coins+=amount
+                awarded.append(f'{amount:,} игровых монет'.replace(',',' '))
+
+            promo_code=values.get('промокод','')
+            if promo_code:
+                redemption=await s.scalar(select(PromoRedemption).where(
+                    PromoRedemption.promo_code==promo_code,
+                    PromoRedemption.user_id==user.id
+                ).with_for_update())
+                if redemption:
+                    if redemption.topup_bonus_amount:
+                        if redemption.topup_bonus_currency==kind:
+                            bonus=redemption.topup_bonus_amount
+                            if kind=='kosh': user.kosh_coins+=bonus
+                            elif kind=='gems': user.gems+=bonus
+                            else: user.coins+=bonus
+                            awarded.append(f'+{bonus:,} бонусных {DONATION_LABELS[kind]}'.replace(',',' '))
+                    user.coins+=redemption.coins_awarded
+                    user.gems+=redemption.gems_awarded
+                    user.kosh_coins+=redemption.kosh_coins_awarded
+                    if redemption.coins_awarded: awarded.append(f'{redemption.coins_awarded} бонусных монет')
+                    if redemption.gems_awarded: awarded.append(f'{redemption.gems_awarded} бонусных алмазов')
+                    if redemption.kosh_coins_awarded: awarded.append(f'{redemption.kosh_coins_awarded} бонусных KOSH COINS')
+                    promo=await s.get(PromoCode,promo_code)
+                    if promo:
+                        card_names=[]
+                        for card_id in (promo.reward_card_ids or []):
+                            card=await s.get(Card,card_id)
+                            if card:
+                                s.add(OwnedCard(user_id=user.id,card_id=card.id,slot=''))
+                                card_names.append(f'{card.player_name} · {card.ovr} OVR')
+                        if card_names:
+                            awarded.append('карточки: '+', '.join(card_names))
+                    if redemption.xp_awarded or redemption.premium_awarded:
+                        bp=await s.scalar(select(BattlePassProgress).where(
+                            BattlePassProgress.user_id==user.id,
+                            BattlePassProgress.season==season_key()
+                        ).with_for_update())
+                        if not bp:
+                            bp=BattlePassProgress(user_id=user.id,season=season_key(),xp=0,premium=False,
+                                claimed_free=[],claimed_premium=[],xp_curve=True)
+                            s.add(bp)
+                        ensure_bp_xp_curve(bp)
+                        bp.xp=min(BP_MAX_XP,bp.xp+redemption.xp_awarded)
+                        if redemption.premium_awarded:
+                            bp.premium=True
+                        if redemption.xp_awarded: awarded.append(f'{redemption.xp_awarded} XP')
+                        if redemption.premium_awarded: awarded.append('Premium Battle Pass')
+
+            order.status='answered'
+            order.admin_reply='Выдано администратором '+str(c.from_user.id)
+            await s.commit()
+
+        delivery_text='🎉 Оплата подтверждена! Вам выдано: '+', '.join(awarded)+'.'
+        try:
+            await c.bot.send_message(target_user_id,delivery_text)
+            await c.answer('Награда автоматически выдана игроку!')
+        except Exception:
+            await c.answer('Награда начислена, но уведомление игроку не доставлено.',show_alert=True)
+        try:
+            await c.message.edit_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        await c.message.answer(
+            f'✅ Заявка #{order_id} обработана. Игроку начислено: '+', '.join(awarded)+'.',
+            parse_mode='HTML'
+        )
 
     @dp.callback_query(F.data.startswith('donate:payment:'))
     async def donation_payment_info(c:CallbackQuery):
