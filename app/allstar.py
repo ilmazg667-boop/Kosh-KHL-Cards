@@ -91,13 +91,23 @@ async def process_allstar(bot):
             d['voting_ends_at']=(now()+timedelta(hours=24)).isoformat()
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
             async with Session() as ss:
-                count=len({int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])})
+                count=len({
+                int(x)
+                for rec in d.get('nominations',{}).values()
+                for x in (rec.get('popular') if rec.get('popular') is not None else rec.get('cards',[]))
+                if int(x) not in {int(v) for v in rec.get('statistical_cards',[])}
+            })
             await _broadcast(bot,f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока есть 3 голоса.\n⏰ Голосование завершится: <b>{_deadline_label(d.get("voting_ends_at"))}</b>.')
             return
         if status=='voting':
             end=_dt(d.get('voting_ends_at'))
             if not end or current<end.astimezone(timezone.utc): return
-            totals={str(int(cid)):0 for rec in d.get('nominations',{}).values() for cid in rec.get('cards',[])}
+            totals={
+                str(int(cid)):0
+                for rec in d.get('nominations',{}).values()
+                for cid in (rec.get('popular') if rec.get('popular') is not None else rec.get('cards',[]))
+                if int(cid) not in {int(v) for v in rec.get('statistical_cards',[])}
+            }
             for values in d.get('votes',{}).values():
                 for cid in values: totals[str(int(cid))]=totals.get(str(int(cid)),0)+1
             ranked=sorted(totals.items(),key=lambda x:(-x[1],int(x[0])))
