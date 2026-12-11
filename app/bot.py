@@ -825,11 +825,15 @@ async def main():
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
 
     @dp.callback_query(F.data == 'donate:main')
-    async def donation_main(c:CallbackQuery):
-        await c.message.answer(
+    async def donation_main(c):
+        # This handler is also called by the main player-menu dispatcher,
+        # which supplies a lightweight message proxy rather than CallbackQuery.
+        target=c.message if hasattr(c,'message') else c
+        await target.answer(
             '💳 <b>ДОНАТ-ЦЕНТР KOSH</b>\nВыберите, что хотите сделать: пополнить одну из валют или посмотреть специальные наборы.',
             reply_markup=donation_main_keyboard(),parse_mode='HTML')
-        await c.answer()
+        if hasattr(c,'answer') and hasattr(c,'message'):
+            await c.answer()
 
     @dp.callback_query(F.data == 'donate:replenish')
     async def donation_replenish(c:CallbackQuery):
