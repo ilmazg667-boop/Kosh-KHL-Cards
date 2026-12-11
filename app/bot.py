@@ -3791,48 +3791,54 @@ async def main():
             nominations=sum(len(x.get('nominations',{})) for x in events)
             voters=sum(len(x.get('votes',{})) for x in events)
             votes=sum(len(v) for x in events for v in x.get('votes',{}).values())
-            candidate_ids={int(cid) for x in events for rec in x.get('nominations',{}).values() for cid in rec.get('cards',[])}
-            completed=[x for x in events if x.get('status')=='completed']
-            games=sum(len(x.get('semifinals',[])) + int(bool(x.get('final'))) + int(bool(x.get('third_place'))) for x in completed)
-            roster_count=sum(sum(len(v) for v in x.get('teams',{}).values()) for x in completed)
+            matches=[]
+            for event in events:
+                date_label=event.get('month') or event.get('opened_at','')[:10] or 'Без даты'
+                for idx,game in enumerate(event.get('semifinals') or []):
+                    matches.append((date_label,f'Полуфинал {idx+1}',game))
+                for key,stage in [('third_place','Матч за 3-е место'),('final','Финал')]:
+                    game=event.get(key)
+                    if game: matches.append((date_label,stage,game))
             lines=[
                 '📈 <b>СТАТИСТИКА МАТЧЕЙ ВСЕХ ЗВЁЗД</b>',
                 f'Выпусков сохранено: <b>{len(events)}</b>',
-                f'Завершённых матчей всех звёзд: <b>{len(completed)}</b>',
-                f'Сыграно матчей плей-офф: <b>{games}</b>',
-                f'Игроков выдвигали: <b>{nominations}</b> (суммарно по выпускам)',
-                f'Уникальных карточек выдвинуто: <b>{len(candidate_ids)}</b>',
-                f'Проголосовало: <b>{voters}</b> · голосов отдано: <b>{votes}</b>',
-                f'Карточек в завершённых составах: <b>{roster_count}</b>',
+                f'Всего отдельных матчей: <b>{len(matches)}</b>',
+                f'Игроков выдвигали: <b>{nominations}</b> · проголосовало: <b>{voters}</b>',
+                f'Голосов отдано: <b>{votes}</b>',
                 '',
-                '<b>КАРТОЧКИ, КОТОРЫЕ ВЫДВИГАЛИ ИГРОКИ</b>'
+                '<b>СТАТИСТИКА ПО КАЖДОМУ МАТЧУ</b>'
             ]
-            entries={}
-            for event in events:
-                for uid,rec in event.get('nominations',{}).items():
-                    for oid in rec.get('cards',[]):
-                        entries.setdefault(int(oid),set()).add(int(uid))
-            items=[]
-            for oid, nominators in entries.items():
-                oc=await s.get(OwnedCard,oid)
-                card=await s.get(Card,oc.card_id) if oc else None
-                if not card: continue
-                owners=[]
-                for uid in sorted(nominators):
-                    u=await s.get(User,uid)
-                    owners.append('@'+u.username.lstrip('@') if u and u.username else (u.team_name if u else f'ID {uid}'))
-                holder=await s.get(User,oc.user_id) if oc else None
-                holder_name='@'+holder.username.lstrip('@') if holder and holder.username else (holder.team_name if holder else '—')
-                items.append((card.player_name,card.ovr,', '.join(owners),holder_name))
-            items.sort(key=lambda x:(x[0].lower(),-x[1]))
-            total_pages=max(1,(len(items)+9)//10)
-            for name,ovr,nominators,holder in items[page*10:page*10+10]:
-                lines.append(f'• <b>{html.escape(name)}</b> · {ovr} OVR — владелец: {html.escape(holder)}; выдвинули: {html.escape(nominators)}')
+            total_pages=max(1,(len(matches)+4)//5)
+            if not matches:
+                lines.append('Завершённых матчей пока нет.')
+            for date_label,stage,game in matches[page*5:page*5+5]:
+                home=game.get('home','Команда 1'); away=game.get('away','Команда 2')
+                hs=game.get('home_score',0); aws=game.get('away_score',0)
+                lines.extend([
+                    '',
+                    f'⭐ <b>{html.escape(date_label)} · {html.escape(stage)}</b>',
+                    f'<b>{html.escape(home)}</b> {hs}:{aws} <b>{html.escape(away)}</b>',
+                    f'Победитель: <b>{html.escape(str(game.get("winner") or "—"))}</b>'
+                ])
+                if game.get('overtime') or game.get('shootout'):
+                    lines.append('Результат определён в овертайме/буллитах.')
+                goals=(game.get('home_goals') or [])+(game.get('away_goals') or [])
+                if goals:
+                    lines.append('<u>Голы и передачи:</u>')
+                    for goal_no,goal in enumerate(goals,1):
+                        scorer=goal.get('scorer') or 'Автор не указан'
+                        assists=[x for x in (goal.get('assist'),goal.get('assist2')) if x]
+                        line=f'{goal_no}. {html.escape(str(scorer))}'
+                        if assists: line+=' · передачи: '+', '.join(html.escape(str(x)) for x in assists)
+                        lines.append(line)
+                else:
+                    lines.append('Детальная статистика голов в архиве этого матча отсутствует.')
             kb=InlineKeyboardBuilder()
             if page: kb.button(text='⬅️',callback_data=f'allstaradm:statistics:{page-1}')
-            if (page+1)*10<len(items): kb.button(text='➡️',callback_data=f'allstaradm:statistics:{page+1}')
-            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(2,1)
-            lines.append(f'\nСтраница {page+1}/{total_pages}. Учитываются карточки, которые реально попали в выдвижения.')
+            if (page+1)*5<len(matches): kb.button(text='➡️',callback_data=f'allstaradm:statistics:{page+1}')
+            kb.button(text='📚 К истории матчей',callback_data=f'allstaradm:history:0')
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(2,1,1)
+            lines.append(f'\nСтраница {page+1}/{total_pages}. Каждый матч показан отдельным блоком.')
             await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
 
