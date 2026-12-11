@@ -696,6 +696,10 @@ async def main():
 
     @dp.message(lambda m: m.from_user.id in team_name_steps)
     async def team_rename_save(m:Message):
+        # A reply to another message is ordinary chat, not a rename submission.
+        if m.reply_to_message:
+            await m.answer('Чтобы изменить название команды, отправьте его отдельным сообщением, не ответом на другое сообщение. Для отмены отправьте /cancelname.')
+            return
         name=(m.text or '').strip()
         if not 2 <= len(name) <= 40:
             await m.answer('Название должно содержать от 2 до 40 символов. Отправьте другое название или /cancelname.')
