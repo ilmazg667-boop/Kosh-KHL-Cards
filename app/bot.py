@@ -3636,7 +3636,7 @@ async def main():
         async with Session() as s:
             row,d=await allstar_state(s)
             if d.get('status') in ('nomination','voting','admin_selection','playoffs'): await m.answer('Матч всех звёзд уже открыт.'); return
-            d={'status':'nomination','nominations':{},'votes':{},'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat(),'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat()}
+            d={'status':'nomination','nominations':{},'votes':{},'statistical_candidates':await _allstar_rating_pool(s),'month':now().astimezone(MOSCOW).strftime('%Y-%m'),'opened_at':now().isoformat(),'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat()}
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         sent=await allstar_broadcast('⭐ <b>ОТКРЫТ ВЫПУСК КАНДИДАТОВ МАТЧА ВСЕХ ЗВЁЗД!</b>\nВыдвижение завершится: <b>'+format_msk(now()+timedelta(hours=24))+' МСК</b>.\nДве карточки с наивысшим OVR автоматически попадут на отдельный отбор администратору; ещё две выберите для голосования игроков. Откройте «Соревнования» → «Матч всех звёзд».')
         await m.answer(f'Выдвижение открыто. Уведомления отправлены: {sent}.')
@@ -3666,6 +3666,9 @@ async def main():
             kb=InlineKeyboardBuilder()
             if status not in ('nomination','voting','admin_selection','playoffs'):
                 kb.button(text='🟢 Открыть набор на 24 часа',callback_data='allstaradm:open')
+            else:
+                kb.button(text='⛔ Отменить текущий цикл',callback_data='allstaradm:cancel')
+                kb.button(text='🔄 Отменить и начать заново',callback_data='allstaradm:restart')
             if status in ('voting','admin_selection'):
                 kb.button(text='🗳 Игроки народного голосования',callback_data='allstaradm:popular')
             if status=='admin_selection':
@@ -3690,10 +3693,35 @@ async def main():
             return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
         except Exception: return now()
 
+    async def _allstar_rating_pool(s):
+        # Build a private admin pool from the two highest-OVR distinct cards
+        # owned by every registered player, whether or not they nominate.
+        rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).order_by(OwnedCard.user_id,Card.ovr.desc(),Card.player_name,Card.id))).all()
+        counts={}; seen={}; ids=[]
+        for owned,card in rows:
+            if card.id in seen.setdefault(owned.user_id,set()): continue
+            seen[owned.user_id].add(card.id)
+            if counts.get(owned.user_id,0)<2:
+                ids.append(owned.id); counts[owned.user_id]=counts.get(owned.user_id,0)+1
+        return ids
+
+    async def _allstar_archive_admin_event(s,d):
+        if not d.get('opened_at'): return
+        setting=await s.get(AppSetting,'allstar_history')
+        try: history=json.loads(setting.setting_value or '[]') if setting else []
+        except Exception: history=[]
+        key=d.get('opened_at')
+        if any(item.get('event_key')==key for item in history): return
+        snapshot=json.loads(json.dumps(d,ensure_ascii=False)); snapshot['event_key']=key
+        history.append(snapshot)
+        if setting is None:
+            setting=AppSetting(setting_key='allstar_history',setting_value='[]'); s.add(setting)
+        setting.setting_value=json.dumps(history[-50:],ensure_ascii=False)
+
     async def _allstar_stat_list(s,d):
-        # Only the automatically selected highest-OVR cards are available
-        # in this administrator-only pool, never in public voting.
-        ids=set()
+        # Admin-only candidates include top-rated cards from every player,
+        # even players who did not submit a public nomination.
+        ids={int(x) for x in d.get('statistical_candidates',[])}
         for rec in d.get('nominations',{}).values():
             automatic=rec.get('statistical_cards')
             if automatic is None:
@@ -3740,7 +3768,7 @@ async def main():
         try: history=json.loads(setting.setting_value or '[]') if setting else []
         except Exception: history=[]
         _,current=await allstar_state(s)
-        if current.get('opened_at') and current.get('status') in ('completed','admin_selection_expired'):
+        if current.get('opened_at') and current.get('status') in ('completed','admin_selection_expired','cancelled'):
             key=current.get('opened_at')
             if not any(x.get('event_key')==key for x in history):
                 history.append({**current,'event_key':key})
@@ -3867,6 +3895,41 @@ async def main():
             await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
 
+    @dp.callback_query(F.data=='allstaradm:cancel')
+    async def allstar_admin_cancel(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status') not in ('nomination','voting','admin_selection','playoffs'):
+                await c.answer('Активного цикла нет.',show_alert=True); return
+            d['status']='cancelled'; d['cancelled_at']=now().isoformat()
+            await _allstar_archive_admin_event(s,d)
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        sent=await allstar_broadcast('⛔ <b>ТЕКУЩИЙ ЦИКЛ МАТЧА ВСЕХ ЗВЁЗД ОТМЕНЁН АДМИНИСТРАТОРОМ.</b>')
+        await c.answer('Цикл отменён.')
+        await c.message.answer(f'⛔ Цикл отменён. Уведомления отправлены: {sent}.')
+        await allstar_admin_home(c.message)
+
+    @dp.callback_query(F.data=='allstaradm:restart')
+    async def allstar_admin_restart(c):
+        if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status') in ('nomination','voting','admin_selection','playoffs'):
+                d['status']='cancelled'; d['cancelled_at']=now().isoformat()
+                await _allstar_archive_admin_event(s,d)
+            started=now()
+            d={'status':'nomination','nominations':{},'votes':{},
+               'statistical_candidates':await _allstar_rating_pool(s),
+               'month':started.astimezone(MOSCOW).strftime('%Y-%m'),
+               'opened_at':started.isoformat(),'nomination_started_at':started.isoformat(),
+               'nomination_ends_at':(started+timedelta(hours=24)).isoformat()}
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
+        sent=await allstar_broadcast('🔄 <b>МАТЧ ВСЕХ ЗВЁЗД НАЧАТ ЗАНОВО!</b>\nПредыдущий цикл отменён. Выдвижение новых кандидатов открыто на 24 часа. Две карточки с наивысшим OVR каждого игрока попадут в закрытую группу администратора; ещё две можно выдвинуть в народное голосование.')
+        await c.answer('Цикл перезапущен.')
+        await c.message.answer(f'🔄 Новый цикл открыт на 24 часа. Администраторская группа рейтинговых игроков собрана для {len(d.get("statistical_candidates",[]))} карточек. Уведомления: {sent}.')
+        await allstar_admin_home(c.message)
+
     @dp.callback_query(F.data=='allstaradm:open')
     async def allstar_admin_open(c):
         if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
@@ -3874,7 +3937,7 @@ async def main():
             row,d=await allstar_state(s)
             if d.get('status') in ('nomination','voting','admin_selection','playoffs'):
                 await c.answer('Событие уже запущено.',show_alert=True); return
-            d={'status':'nomination','nominations':{},'votes':{},'opened_at':now().isoformat(),
+            d={'status':'nomination','nominations':{},'votes':{},'statistical_candidates':await _allstar_rating_pool(s),'opened_at':now().isoformat(),
                'nomination_started_at':now().isoformat(),'nomination_ends_at':(now()+timedelta(hours=24)).isoformat(),
                'month':now().astimezone(MOSCOW).strftime('%Y-%m')}
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
@@ -3931,7 +3994,7 @@ async def main():
             kb=InlineKeyboardBuilder()
             kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
             kb.adjust(1)
-            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
 
     @dp.callback_query(F.data.startswith('allstaradm:stats:'))
