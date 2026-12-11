@@ -3770,7 +3770,7 @@ async def main():
             kb=InlineKeyboardBuilder()
             kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
             kb.adjust(1)
-            await c.message.answer('\\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+            await c.message.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
 
     @dp.callback_query(F.data.startswith('allstaradm:stats:'))
