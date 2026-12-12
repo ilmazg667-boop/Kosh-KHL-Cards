@@ -4255,21 +4255,60 @@ async def main():
                 lines=['🏆 <b>КУБОК КХЛ · ПЛЕЙ-ОФФ</b>','Серии до 4 побед, максимум 7 матчей.','']
                 lines.append('<b>СЕРИИ И РЕЗУЛЬТАТЫ</b>')
             if games:
-                for game in games:
-                    home=await s.get(User,game.home_user_id)
-                    away=await s.get(User,game.away_user_id)
-                    hn=(home.team_name or home.first_name) if home else f'Игрок {game.home_user_id}'
-                    an=(away.team_name or away.first_name) if away else f'Игрок {game.away_user_id}'
-                    when=format_msk(game.scheduled_at,naive_is_utc=False)
-                    result=''
-                    if game.match_id:
-                        match=await s.get(Match,game.match_id)
-                        if match and match.status=='completed':
-                            result=f' — <b>{match.home_score}:{match.away_score}</b>'
-                        else: result=' — ⏳ матч идёт'
-                    else: result=' — ⏳ ожидает начала'
-                    round_label=f'Раунд {game.round_no} · ' if view=='playoff' else ''
-                    lines.append(f'• {round_label}{when}: {html.escape(hn)} — {html.escape(an)}{result}')
+                if view=='playoff':
+                    grouped={}
+                    for game in games:
+                        grouped.setdefault(game.match_index//10,[]).append(game)
+                    first_round_no=100 if int(cup.playoff_size or 8)<=8 else 101
+                    for series_no,series_games in sorted(grouped.items()):
+                        first=series_games[0]
+                        home=await s.get(User,first.home_user_id)
+                        away=await s.get(User,first.away_user_id) if first.away_user_id else None
+                        hn=(home.team_name or home.first_name) if home else f'Игрок {first.home_user_id}'
+                        an=(away.team_name or away.first_name) if away else ('Проход по сетке' if not first.away_user_id else f'Игрок {first.away_user_id}')
+                        home_wins=sum(1 for g in series_games if g.status=='completed' and g.winner_id==first.home_user_id)
+                        away_wins=sum(1 for g in series_games if g.status=='completed' and g.winner_id==first.away_user_id and first.away_user_id)
+                        active=False
+                        next_game=None
+                        latest_time=first.scheduled_at
+                        for g in series_games:
+                            if g.scheduled_at and (latest_time is None or g.scheduled_at>latest_time):
+                                latest_time=g.scheduled_at
+                            if g.match_id:
+                                match=await s.get(Match,g.match_id)
+                                if match and match.status not in ('completed','cancelled'):
+                                    active=True
+                            if g.status=='scheduled':
+                                next_game=g
+                        display_round=max(1,int(first.round_no)-first_round_no+1)
+                        if first.away_user_id==0:
+                            state='автоматический проход'
+                        elif home_wins>=4 or away_wins>=4:
+                            winner_name=hn if home_wins>=4 else an
+                            state=f'победа: {html.escape(winner_name)}'
+                        elif active:
+                            state='⏳ матч идёт'
+                        elif next_game:
+                            state='⏳ следующий матч ожидает начала'
+                        else:
+                            state='серия завершена' if all(g.status=='completed' for g in series_games) else 'ожидание матча'
+                        when=format_msk(latest_time,naive_is_utc=False) if latest_time else 'время не назначено'
+                        lines.append(f'• Раунд {display_round} · {when}: <b>{html.escape(hn)} — {html.escape(an)}</b> · серия {home_wins}:{away_wins} · {state}')
+                else:
+                    for game in games:
+                        home=await s.get(User,game.home_user_id)
+                        away=await s.get(User,game.away_user_id) if game.away_user_id else None
+                        hn=(home.team_name or home.first_name) if home else f'Игрок {game.home_user_id}'
+                        an=(away.team_name or away.first_name) if away else ('Бай' if not game.away_user_id else f'Игрок {game.away_user_id}')
+                        when=format_msk(game.scheduled_at,naive_is_utc=False)
+                        result=''
+                        if game.match_id:
+                            match=await s.get(Match,game.match_id)
+                            if match and match.status=='completed':
+                                result=f' — <b>{match.home_score}:{match.away_score}</b>'
+                            else: result=' — ⏳ матч идёт'
+                        else: result=' — ⏳ ожидает начала'
+                        lines.append(f'• {when}: {html.escape(hn)} — {html.escape(an)}{result}')
             else:
                 lines.append('Матчи ещё не сформированы.')
         kb=InlineKeyboardBuilder()
