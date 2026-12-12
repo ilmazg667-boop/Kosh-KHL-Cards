@@ -1528,18 +1528,29 @@ async def process_khl_cup_schedule(bot):
             else:
                 logger.warning('KHL Cup scheduler: no cup found for local=%s week_key=%s',current.isoformat(),week_key)
         if cup and current.weekday()==6 and clock>=(8,0) and cup.status=='running':
-            entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
+            league_match_states=(await s.execute(
+                select(KhlCupMatch.status,func.count(KhlCupMatch.id))
+                .where(KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league')
+                .group_by(KhlCupMatch.status)
+            )).all()
+            league_matches_total=sum(count for _,count in league_match_states)
+            league_matches_done=sum(count for status,count in league_match_states if status=='completed')
+            if league_matches_total==0 or league_matches_done!=league_matches_total:
+                logger.info('KHL Cup playoff draw postponed: regular season not complete; cup=%s completed=%s total=%s states=%s',
+                            cup.id,league_matches_done,league_matches_total,dict(league_match_states))
+            else:
+                entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
                 KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
             ))).all()
-            qualified=entries[:cup.playoff_size]
-            if len(qualified)>=2:
-                cup.status='playoffs'; cup.round_no=99
-                playoff_start=current.replace(hour=10,minute=0,second=0,microsecond=0)
-                notifications.extend(await _create_khl_cup_round(s,cup,[e.user_id for e in qualified],bot,stage='playoff',scheduled_at=playoff_start))
-                notifications.extend((e.user_id,'🏆 Регулярный этап завершён! Сегодня плей-офф Кубка КХЛ.') for e in qualified)
-            else:
-                cup.status='completed'; cup.finished_at=current
-                notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
+                qualified=entries[:cup.playoff_size]
+                if len(qualified)>=2:
+                    cup.status='playoffs'; cup.round_no=99
+                    playoff_start=current.replace(hour=10,minute=0,second=0,microsecond=0)
+                    notifications.extend(await _create_khl_cup_round(s,cup,[e.user_id for e in qualified],bot,stage='playoff',scheduled_at=playoff_start))
+                    notifications.extend((e.user_id,'🏆 Регулярный этап завершён! Сегодня плей-офф Кубка КХЛ. Соперник и ваша пара указаны в отдельном сообщении.') for e in qualified)
+                else:
+                    cup.status='completed'; cup.finished_at=current
+                    notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
         if cup and cup.status in ('registration','closed','running','playoffs','completed'):
             # Align untouched league slots with the updated 12:10 / 17:10 Moscow schedule.
             # Only untouched scheduled rows are shifted; started/completed games stay intact.
