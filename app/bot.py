@@ -4212,9 +4212,71 @@ async def main():
             kb=InlineKeyboardBuilder()
             if cup and cup.status=='registration' and registration_open:
                 kb.button(text=('❌ Отменить регистрацию' if registered else '✅ Зарегистрироваться'),callback_data=('khlcup:leave' if registered else 'khlcup:join'))
+            if cup and cup.status in ('running','playoffs'):
+                kb.button(text='📋 Регулярка',callback_data='khlview:regular')
+                kb.button(text='🏆 Плей-офф',callback_data='khlview:playoff')
             kb.button(text='⬅️ Главное меню',callback_data='player:home')
             kb.adjust(1)
         await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
+
+    @dp.callback_query(F.data.startswith('khlview:'))
+    async def khl_cup_view(c:CallbackQuery):
+        view=c.data.split(':',1)[1]
+        if view not in ('regular','playoff'):
+            await c.answer('Раздел не найден.',show_alert=True); return
+        current=now().astimezone(MOSCOW)
+        monday=current.date()-timedelta(days=current.weekday())
+        registration_open=current.weekday()==6 and (current.hour,current.minute)>=(19,0) and (current.hour,current.minute)<(23,0)
+        target_date=current.date()+timedelta(days=1) if registration_open else monday
+        iso=target_date.isocalendar()
+        key=f'{iso.year}-W{iso.week:02d}'
+        async with Session() as s:
+            cup=await s.scalar(select(KhlCup).where(KhlCup.day_key==key))
+            if not cup or cup.status not in ('running','playoffs'):
+                await c.answer('Сейчас активный Кубок КХЛ не проводится.',show_alert=True); return
+            entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
+                KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
+            ))).all()
+            stage='league' if view=='regular' else 'playoff'
+            games=(await s.scalars(select(KhlCupMatch).where(
+                KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage==stage
+            ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
+            if view=='regular':
+                lines=['📋 <b>КУБОК КХЛ · РЕГУЛЯРНЫЙ ЭТАП</b>','']
+                if entries:
+                    lines.append('<b>ТУРНИРНАЯ ТАБЛИЦА</b>')
+                    for place,e in enumerate(entries,1):
+                        u=await s.get(User,e.user_id)
+                        name=(u.team_name or u.first_name or f'Игрок {e.user_id}') if u else f'Игрок {e.user_id}'
+                        if u and u.username: name+=f' (@{u.username.lstrip("@")})'
+                        lines.append(f'{place}. {html.escape(name)} — {e.points} очк. · {e.games} матч. · {e.wins} побед')
+                lines.append('\n<b>МАТЧИ РЕГУЛЯРКИ</b>')
+            else:
+                lines=['🏆 <b>КУБОК КХЛ · ПЛЕЙ-ОФФ</b>','Серии до 4 побед, максимум 7 матчей.','']
+                lines.append('<b>СЕРИИ И РЕЗУЛЬТАТЫ</b>')
+            if games:
+                for game in games:
+                    home=await s.get(User,game.home_user_id)
+                    away=await s.get(User,game.away_user_id)
+                    hn=(home.team_name or home.first_name) if home else f'Игрок {game.home_user_id}'
+                    an=(away.team_name or away.first_name) if away else f'Игрок {game.away_user_id}'
+                    when=format_msk(game.scheduled_at,naive_is_utc=False)
+                    result=''
+                    if game.match_id:
+                        match=await s.get(Match,game.match_id)
+                        if match and match.status=='completed':
+                            result=f' — <b>{match.home_score}:{match.away_score}</b>'
+                        else: result=' — ⏳ матч идёт'
+                    else: result=' — ⏳ ожидает начала'
+                    round_label=f'Раунд {game.round_no} · ' if view=='playoff' else ''
+                    lines.append(f'• {round_label}{when}: {html.escape(hn)} — {html.escape(an)}{result}')
+            else:
+                lines.append('Матчи ещё не сформированы.')
+        kb=InlineKeyboardBuilder()
+        kb.button(text='⬅️ К Кубку КХЛ',callback_data='player:cup')
+        kb.adjust(1)
+        await c.message.answer('\n'.join(lines)[:3900],parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
 
     @dp.callback_query(F.data.startswith('khlcup:'))
     async def khl_cup_action(c:CallbackQuery):
