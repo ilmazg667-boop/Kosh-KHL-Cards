@@ -1527,7 +1527,7 @@ async def process_khl_cup_schedule(bot):
                             current.isoformat(),week_key,cup.id,cup.status,diag_counts)
             else:
                 logger.warning('KHL Cup scheduler: no cup found for local=%s week_key=%s',current.isoformat(),week_key)
-        if cup and current.weekday()==6 and clock>=(8,0) and cup.status=='running':
+        if cup and cup.status=='running':
             league_match_states=(await s.execute(
                 select(KhlCupMatch.status,func.count(KhlCupMatch.id))
                 .where(KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='league')
@@ -1545,7 +1545,7 @@ async def process_khl_cup_schedule(bot):
                 qualified=entries[:cup.playoff_size]
                 if len(qualified)>=2:
                     cup.status='playoffs'; cup.round_no=99
-                    playoff_start=current.replace(hour=10,minute=0,second=0,microsecond=0)
+                    playoff_start=current
                     notifications.extend(await _create_khl_cup_round(s,cup,[e.user_id for e in qualified],bot,stage='playoff',scheduled_at=playoff_start))
                     notifications.extend((e.user_id,'🏆 Регулярный этап завершён! Сегодня плей-офф Кубка КХЛ. Соперник и ваша пара указаны в отдельном сообщении.') for e in qualified)
                 else:
