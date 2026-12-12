@@ -4266,34 +4266,17 @@ async def main():
                         away=await s.get(User,first.away_user_id) if first.away_user_id else None
                         hn=(home.team_name or home.first_name) if home else f'Игрок {first.home_user_id}'
                         an=(away.team_name or away.first_name) if away else ('Проход по сетке' if not first.away_user_id else f'Игрок {first.away_user_id}')
+                        if home and home.username:
+                            hn+=f' (@{home.username.lstrip("@")})'
+                        if away and away.username:
+                            an+=f' (@{away.username.lstrip("@")})'
                         home_wins=sum(1 for g in series_games if g.status=='completed' and g.winner_id==first.home_user_id)
                         away_wins=sum(1 for g in series_games if g.status=='completed' and g.winner_id==first.away_user_id and first.away_user_id)
-                        active=False
-                        next_game=None
-                        latest_time=first.scheduled_at
-                        for g in series_games:
-                            if g.scheduled_at and (latest_time is None or g.scheduled_at>latest_time):
-                                latest_time=g.scheduled_at
-                            if g.match_id:
-                                match=await s.get(Match,g.match_id)
-                                if match and match.status not in ('completed','cancelled'):
-                                    active=True
-                            if g.status=='scheduled':
-                                next_game=g
                         display_round=max(1,int(first.round_no)-first_round_no+1)
-                        if first.away_user_id==0:
-                            state='автоматический проход'
-                        elif home_wins>=4 or away_wins>=4:
-                            winner_name=hn if home_wins>=4 else an
-                            state=f'победа: {html.escape(winner_name)}'
-                        elif active:
-                            state='⏳ матч идёт'
-                        elif next_game:
-                            state='⏳ следующий матч ожидает начала'
+                        if first.away_user_id:
+                            lines.append(f'• Раунд {display_round}: <b>{html.escape(hn)} — {html.escape(an)}</b> · <b>{home_wins}:{away_wins}</b>')
                         else:
-                            state='серия завершена' if all(g.status=='completed' for g in series_games) else 'ожидание матча'
-                        when=format_msk(latest_time,naive_is_utc=False) if latest_time else 'время не назначено'
-                        lines.append(f'• Раунд {display_round} · {when}: <b>{html.escape(hn)} — {html.escape(an)}</b> · серия {home_wins}:{away_wins} · {state}')
+                            lines.append(f'• Раунд {display_round}: <b>{html.escape(hn)}</b> — проходит автоматически')
                 else:
                     for game in games:
                         home=await s.get(User,game.home_user_id)
