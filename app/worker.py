@@ -1545,7 +1545,11 @@ async def process_khl_cup_schedule(bot):
                 qualified=entries[:cup.playoff_size]
                 if len(qualified)>=2:
                     cup.status='playoffs'; cup.round_no=99
-                    playoff_start=current
+                    playoff_start=current.replace(hour=10,minute=0,second=0,microsecond=0)
+                    days_until_sunday=(6-current.weekday())%7
+                    if days_until_sunday==0 and current>=playoff_start:
+                        days_until_sunday=7
+                    playoff_start=playoff_start+timedelta(days=days_until_sunday)
                     notifications.extend(await _create_khl_cup_round(s,cup,[e.user_id for e in qualified],bot,stage='playoff',scheduled_at=playoff_start))
                     notifications.extend((e.user_id,'🏆 Регулярный этап завершён! Сегодня плей-офф Кубка КХЛ. Соперник и ваша пара указаны в отдельном сообщении.') for e in qualified)
                 else:
@@ -2056,7 +2060,12 @@ async def run_worker():
                         )
                     if stale_preparing:
                         await s.commit()
-                    queued=(await s.scalars(select(Match.id).where(Match.status=='queued').limit(20))).all()
+                    local_now=now().astimezone(MOSCOW)
+                    cup_games_allowed=local_now.weekday()==6 and (local_now.hour,local_now.minute)>=(10,0)
+                    queued_query=select(Match.id).where(Match.status=='queued')
+                    if not cup_games_allowed:
+                        queued_query=queued_query.where(Match.mode.notin_(['cup','cup_bot']))
+                    queued=(await s.scalars(queued_query.limit(20))).all()
                     running=(await s.scalars(select(Match.id).where(Match.status=='running').limit(20))).all()
                     pending_results=(await s.scalars(select(Match.id).where(Match.status=='completed',Match.result_sent.is_(False)).limit(20))).all()
                     searching_count=await s.scalar(select(func.count(Match.id)).where(Match.status=='searching'))
