@@ -712,42 +712,102 @@ async def finish_match(match_id,bot):
             'Match #%s result notification delivery: home_delivered=%s away_delivered=%s retry_pending=%s',
             match_id, home_ok, away_ok, not (home_ok and away_ok)
         )
-        # Publish every Cup result to all entrants, not only the two opponents.
+        # Publish one consolidated report per completed regular-season slot.
         if m.mode in ('cup','cup_bot'):
             async with Session() as public_session:
                 cup_match=await public_session.scalar(select(KhlCupMatch).where(
                     KhlCupMatch.match_id==match_id
                 ))
-                if cup_match:
-                    marker_key=f'khl_cup_match_announcement:{match_id}'
-                    marker=await public_session.get(AppSetting,marker_key)
-                    if not marker:
-                        cup_entries=(await public_session.scalars(select(KhlCupEntry).where(
-                            KhlCupEntry.cup_id==cup_match.cup_id
-                        ))).all()
-                        home_label=html.escape(str(m.home_name or 'Первая команда'))
-                        away_label=html.escape(str(m.away_name or 'Вторая команда'))
-                        if m.home_score>m.away_score:
-                            winner_label=home_label
-                        elif m.away_score>m.home_score:
-                            winner_label=away_label
-                        else:
-                            winner_label='Ничья'
-                        extra=' · буллиты' if m.shootout else (' · овертайм' if m.overtime else '')
-                        public_text=(
-                            '🏁 <b>РЕЗУЛЬТАТ МАТЧА КУБКА КХЛ</b>\n'
-                            f'🔴 {home_label} <b>{m.home_score}:{m.away_score}</b> 🔵 {away_label}{extra}\n'
-                            f'🏆 Победитель: <b>{winner_label}</b>'
-                        )
-                        delivery_ok=True
-                        for entry in cup_entries:
-                            if not await send(bot,entry.user_id,public_text,parse_mode='HTML'):
-                                delivery_ok=False
-                        if delivery_ok:
-                            public_session.add(AppSetting(setting_key=marker_key,setting_value='sent'))
-                            await public_session.commit()
-                        logger.info('KHL Cup public result #%s delivered=%s entrants=%s',
-                                    match_id,delivery_ok,len(cup_entries))
+                if cup_match and cup_match.stage=='league' and cup_match.scheduled_at:
+                    slot_rows=(await public_session.scalars(select(KhlCupMatch).where(
+                        KhlCupMatch.cup_id==cup_match.cup_id,
+                        KhlCupMatch.stage=='league',
+                        KhlCupMatch.scheduled_at==cup_match.scheduled_at
+                    ).order_by(KhlCupMatch.match_index))).all()
+                    if slot_rows and all(row.status=='completed' for row in slot_rows):
+                        marker_key=f'khl_cup_slot_announcement:{cup_match.cup_id}:{cup_match.scheduled_at.isoformat()}'
+                        marker=await public_session.get(AppSetting,marker_key)
+                        if not marker:
+                            cup_entries=(await public_session.scalars(select(KhlCupEntry).where(
+                                KhlCupEntry.cup_id==cup_match.cup_id
+                            ))).all()
+                            result_lines=['🏁 <b>ИТОГИ МАТЧЕЙ КУБКА КХЛ</b>',
+                                          f'🕒 Игровой слот: {cup_match.scheduled_at.astimezone(MOSCOW):%d.%m %H:%M} МСК','']
+                            for slot_row in slot_rows:
+                                if not slot_row.match_id:
+                                    continue
+                                game=await public_session.get(Match,slot_row.match_id)
+                                if not game:
+                                    continue
+                                home_label=html.escape(str(game.home_name or await cup_player_nick(public_session,game.home_user_id)))
+                                away_label=html.escape(str(game.away_name or await cup_player_nick(public_session,game.away_user_id)))
+                                extra=' · буллиты' if game.shootout else (' · овертайм' if game.overtime else '')
+                                winner_label=home_label if game.home_score>game.away_score else away_label
+                                result_lines.append(
+                                    f'🔴 <b>{home_label}</b> {game.home_score}:{game.away_score} '
+                                    f'<b>{away_label}</b>{extra}\n🏆 Победитель: {winner_label}'
+                                )
+                            # Calculate mathematically secure qualification/elimination using
+                            # current points and each team's maximum points from unplayed fixtures.
+                            cup_entries.sort(key=lambda e:(e.points,e.wins,e.goals),reverse=True)
+                            remaining={entry.user_id:0 for entry in cup_entries}
+                            league_rows=(await public_session.scalars(select(KhlCupMatch).where(
+                                KhlCupMatch.cup_id==cup_match.cup_id,
+                                KhlCupMatch.stage=='league',
+                                KhlCupMatch.status!='completed'
+                            ))).all()
+                            for pending in league_rows:
+                                if pending.home_user_id in remaining:
+                                    remaining[pending.home_user_id]+=1
+                                if pending.away_user_id in remaining:
+                                    remaining[pending.away_user_id]+=1
+                            cup=await public_session.get(KhlCup,cup_match.cup_id)
+                            playoff_size=int(cup.playoff_size or 8) if cup else 8
+                            by_id={entry.user_id:entry for entry in cup_entries}
+                            max_points={uid:int(entry.points or 0)+2*remaining.get(uid,0)
+                                        for uid,entry in by_id.items()}
+                            math_lines=['','📊 <b>МАТЕМАТИЧЕСКИЕ ШАНСЫ НА ПЛЕЙ-ОФФ</b>']
+                            for entry in cup_entries:
+                                uid=entry.user_id
+                                player_label=html.escape(await cup_player_nick(public_session,uid))
+                                current_points=int(entry.points or 0)
+                                ceiling=max_points[uid]
+                                teams_ahead_now=sum(1 for other in cup_entries
+                                                    if other.user_id!=uid and int(other.points or 0)>ceiling)
+                                possible_ahead=sum(1 for other in cup_entries
+                                                   if other.user_id!=uid and max_points[other.user_id]>=current_points)
+                                if teams_ahead_now>=playoff_size:
+                                    math_lines.append(
+                                        f'❌ <b>{player_label}</b> — математически потерял шансы на плей-офф '
+                                        f'(максимум {ceiling} очков; {teams_ahead_now} команд уже имеют больше).'
+                                    )
+                                elif possible_ahead<playoff_size:
+                                    math_lines.append(
+                                        f'✅ <b>{player_label}</b> — гарантировал выход в плей-офф.'
+                                    )
+                                else:
+                                    can_pass=[html.escape((await cup_player_nick(public_session,other.user_id)))
+                                              for other in cup_entries if other.user_id!=uid
+                                              and max_points[other.user_id]>=current_points]
+                                    condition=(f'Для выхода нужно набрать как можно больше очков '
+                                               f'(максимум {ceiling}) и завершить выше большинства конкурентов.')
+                                    if can_pass:
+                                        condition+=' За место в топ-{0} ещё борются: {1}.'.format(
+                                            playoff_size,', '.join(can_pass[:8]))
+                                    math_lines.append(
+                                        f'🟡 <b>{player_label}</b> — сохраняет шансы. {condition}'
+                                    )
+                            public_text='\n'.join(result_lines+math_lines)
+                            delivery_ok=True
+                            for entry in cup_entries:
+                                if not await send(bot,entry.user_id,public_text,parse_mode='HTML'):
+                                    delivery_ok=False
+                            if delivery_ok:
+                                public_session.add(AppSetting(setting_key=marker_key,setting_value='sent'))
+                                await public_session.commit()
+                            logger.info('KHL Cup slot report cup=%s slot=%s delivered=%s games=%s entrants=%s',
+                                        cup_match.cup_id,cup_match.scheduled_at.isoformat(),
+                                        delivery_ok,len(slot_rows),len(cup_entries))
         # Quest completion notifications are deliberately sent only after match results.
         for item in locals().get('quest_notifications',[]):
             try:
