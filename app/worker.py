@@ -1824,13 +1824,15 @@ async def resolve_khl_cup_match(match_id,bot):
                 away_nick=(away.team_name or away.first_name or f'Игрок {a_id}') if away else f'Игрок {a_id}'
                 home_name=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
                 away_name=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
-                next_match=Match(mode='cup',status='queued',home_user_id=h_id,away_user_id=a_id,
-                    home_name=home_name,away_name=away_name,home_power=70,away_power=70,league='КХЛ')
-                s.add(next_match); await s.flush()
+                round_start=cup_match.scheduled_at
+                if round_start is None:
+                    round_start=now().astimezone(MOSCOW).replace(hour=10,minute=0,second=0,microsecond=0)
+                else:
+                    round_start=round_start.astimezone(MOSCOW) if round_start.tzinfo else round_start.replace(tzinfo=MOSCOW)
                 s.add(KhlCupMatch(cup_id=cup.id,round_no=cup_match.round_no,
-                    match_index=series_no*10+next_game,match_id=next_match.id,
-                    home_user_id=home_id,away_user_id=away_id,status='queued',
-                    is_bot_match=False,stage='playoff',scheduled_at=now()))
+                    match_index=series_no*10+next_game,match_id=None,
+                    home_user_id=home_id,away_user_id=away_id,status='scheduled',
+                    is_bot_match=False,stage='playoff',scheduled_at=round_start))
                 notifications.extend([
                     (home_id,f'🏒 Кубок КХЛ: следующий матч серии №{next_game}. Счёт серии {home_wins}:{away_wins}.'),
                     (away_id,f'🏒 Кубок КХЛ: следующий матч серии №{next_game}. Счёт серии {away_wins}:{home_wins}.')
@@ -1888,7 +1890,16 @@ async def resolve_khl_cup_match(match_id,bot):
                         cards=await _grant_khl_cup_prize(s,user,cup.id,reward,gems,packs)
                         place_label='3–4' if place==3 else ('5–8' if place==5 else '9–16')
                         notifications.append((uid,f'🏆 Кубок КХЛ: вы заняли {place_label}-е место!\n🎁 Награда: {reward:,} 🪙, {gems} 💎 и '+('1 хроматический пак' if place==3 else '1 элитный пак' if place==5 else '1 премиум-пак')+'\n🎴 Автоматически открыты: '+(', '.join(cards) if cards else 'карточки не выпали — сообщите администратору.')))
-            notifications.extend(await _create_khl_cup_round(s,cup,winners,bot,stage='playoff',scheduled_at=now()))
+            next_round_no=int(cup.round_no or 100)+1
+            round_hours=(10,12,15,20)
+            first_round_no=101 if cup.playoff_size==16 else 100
+            round_index=max(0,min(3,next_round_no-first_round_no))
+            sunday=current.astimezone(MOSCOW).replace(hour=round_hours[round_index],minute=0,second=0,microsecond=0)
+            days_until_sunday=(6-sunday.weekday())%7
+            if days_until_sunday==0 and sunday<=current.astimezone(MOSCOW):
+                days_until_sunday=7
+            next_round_start=sunday+timedelta(days=days_until_sunday)
+            notifications.extend(await _create_khl_cup_round(s,cup,winners,bot,stage='playoff',scheduled_at=next_round_start))
         await s.commit()
     for uid,message in notifications:
         if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
