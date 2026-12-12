@@ -1398,6 +1398,8 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
     pairings=[(participants[i],participants[i+1]) for i in range(0,len(participants),2)]
     round_no=int(cup.round_no or 99)+1
     cup.round_no=round_no
+    first_round_no=100 if int(cup.playoff_size or 8)<=8 else 101
+    display_round=max(1,round_no-first_round_no+1)
     notifications=[]
     if bye:
         session.add(KhlCupMatch(
@@ -1422,7 +1424,7 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
             match_id=match.id if match else None,home_user_id=first_id,away_user_id=second_id,
             status='queued' if match else 'scheduled',is_bot_match=False,stage=stage,scheduled_at=scheduled_at))
         notifications.extend([
-            (first_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.'),
+            (first_id,f'🏆 Кубок КХЛ · плей-офф, раунд {display_round}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.'),
             (second_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.')
         ])
     await session.flush()
