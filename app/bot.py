@@ -4187,13 +4187,6 @@ async def main():
                 lines.append(f'👥 Участников: <b>{count}</b>')
                 if cup.status=='registration':
                     lines.append('Записывайтесь до 23:00 воскресенья. Нужно минимум 2 участника.')
-                if entries and cup.status in ('running','playoffs','completed'):
-                    lines.append('\n<b>Таблица сезона:</b>')
-                    for place,entry in enumerate(entries[:16],1):
-                        user=await s.get(User,entry.user_id)
-                        nick=(user.team_name or user.first_name or f'Игрок {entry.user_id}') if user else f'Игрок {entry.user_id}'
-                        name=f'{nick} (@{user.username.lstrip("@")})' if user and user.username else nick
-                        lines.append(f'{place}. {html.escape(name)} — {entry.points} очк. · {entry.games} матч. · {entry.wins} побед')
                 if cup.champion_id:
                     champion=await s.get(User,cup.champion_id)
                     champion_nick=(champion.team_name or champion.first_name or f'Игрок {cup.champion_id}') if champion else str(cup.champion_id)
@@ -4237,10 +4230,10 @@ async def main():
             entries=(await s.scalars(select(KhlCupEntry).where(KhlCupEntry.cup_id==cup.id).order_by(
                 KhlCupEntry.points.desc(),KhlCupEntry.wins.desc(),KhlCupEntry.goals.desc(),KhlCupEntry.user_id
             ))).all()
-            stage='league' if view=='regular' else 'playoff'
+            stage='playoff'
             games=(await s.scalars(select(KhlCupMatch).where(
                 KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage==stage
-            ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.round_no,KhlCupMatch.match_index))).all()
+            ).order_by(KhlCupMatch.round_no,KhlCupMatch.match_index))).all() if view=='playoff' else []
             if view=='regular':
                 lines=['📋 <b>КУБОК КХЛ · РЕГУЛЯРНЫЙ ЭТАП</b>','']
                 if entries:
@@ -4249,8 +4242,7 @@ async def main():
                         u=await s.get(User,e.user_id)
                         name=(u.team_name or u.first_name or f'Игрок {e.user_id}') if u else f'Игрок {e.user_id}'
                         if u and u.username: name+=f' (@{u.username.lstrip("@")})'
-                        lines.append(f'{place}. {html.escape(name)} — {e.points} очк. · {e.games} матч. · {e.wins} побед')
-                lines.append('\n<b>МАТЧИ РЕГУЛЯРКИ</b>')
+                        lines.append(f'{place}. {html.escape(name)} — {e.points} очк. · {e.games} матч. · {e.wins} побед · {e.goals} голов')
             else:
                 lines=['🏆 <b>КУБОК КХЛ · ПЛЕЙ-ОФФ</b>','Серии до 4 побед, максимум 7 матчей.','']
                 lines.append('<b>СЕРИИ И РЕЗУЛЬТАТЫ</b>')
@@ -4292,8 +4284,8 @@ async def main():
                             else: result=' — ⏳ матч идёт'
                         else: result=' — ⏳ ожидает начала'
                         lines.append(f'• {when}: {html.escape(hn)} — {html.escape(an)}{result}')
-            else:
-                lines.append('Матчи ещё не сформированы.')
+            elif view=='playoff' and not games:
+                lines.append('Серии ещё не сформированы.')
         kb=InlineKeyboardBuilder()
         kb.button(text='⬅️ К Кубку КХЛ',callback_data='player:cup')
         kb.adjust(1)
