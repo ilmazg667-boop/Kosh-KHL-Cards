@@ -97,21 +97,29 @@ async def process_allstar(bot):
                 for x in (rec.get('popular') if rec.get('popular') is not None else rec.get('cards',[]))
                 if int(x) not in {int(v) for v in rec.get('statistical_cards',[])}
             })
-            await _broadcast(bot,f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока есть 3 голоса.\n⏰ Голосование завершится: <b>{_deadline_label(d.get("voting_ends_at"))}</b>.')
+            await _broadcast(bot,f'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ОТКРЫТО!</b>\nКандидатов: <b>{count}</b>. У каждого игрока по 1 голосу на каждую из 6 позиций.\n⏰ Голосование завершится: <b>{_deadline_label(d.get("voting_ends_at"))}</b>.')
             return
         if status=='voting':
             end=_dt(d.get('voting_ends_at'))
             if not end or current<end.astimezone(timezone.utc): return
-            totals={
-                str(int(cid)):0
-                for rec in d.get('nominations',{}).values()
-                for cid in (rec.get('popular') if rec.get('popular') is not None else rec.get('cards',[]))
-                if int(cid) not in {int(v) for v in rec.get('statistical_cards',[])}
-            }
+            totals={}
+            candidate_positions={}
+            for rec in d.get('nominations',{}).values():
+                bypos=rec.get('by_position') or {}
+                for pos,cid in bypos.items():
+                    cid=int(cid); totals[cid]=0; candidate_positions[cid]=pos
+                if not bypos:
+                    for cid in rec.get('popular',rec.get('cards',[])):
+                        oc=await s.get(OwnedCard,int(cid)); card=await s.get(Card,oc.card_id) if oc else None
+                        if card: totals[int(cid)]=0; candidate_positions[int(cid)]=card.position
             for values in d.get('votes',{}).values():
-                for cid in values: totals[str(int(cid))]=totals.get(str(int(cid)),0)+1
-            ranked=sorted(totals.items(),key=lambda x:(-x[1],int(x[0])))
-            popular=[int(x[0]) for x in ranked[:12]]
+                for cid in values:
+                    cid=int(cid)
+                    if cid in totals: totals[cid]+=1
+            popular=[]
+            for pos in ('LW','C','RW','LD','RD','G'):
+                ranked=sorted((cid for cid,p in candidate_positions.items() if p==pos),key=lambda cid:(-totals.get(cid,0),cid))
+                popular.extend(ranked[:2])
             d['popular_winners']=popular; d['status']='admin_selection'
             d['admin_deadline']=(now()+timedelta(hours=24)).isoformat()
             d['admin_selection_started_at']=now().isoformat(); d['statistical_picks']=[]
@@ -121,10 +129,10 @@ async def process_allstar(bot):
                 owner=await s.get(User,oc.user_id) if oc else None
                 if card:
                     uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else 'владелец не найден')
-                    lines.append(f'• {card.player_name} ({uname}) — {totals[str(cid)]} голосов')
+                    lines.append(f'• {card.player_name} · {card.position} ({uname}) — {totals.get(cid,0)} голосов')
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-            await _broadcast(bot,'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ЗАКРЫТО!</b>\n\n<b>12 ПОБЕДИТЕЛЕЙ НАРОДНОГО ГОЛОСОВАНИЯ</b>\n'+('\n'.join(lines) if lines else 'Голосов не поступило.')+'\n\nТеперь администратору даётся 24 часа на выбор ещё 12 игроков по статистике и распределение 24 хоккеистов по дивизионам.')
-            await _admins(bot,'⭐ <b>ОТКРЫТ ЭТАП СОСТАВОВ МАТЧА ВСЕХ ЗВЁЗД</b>\nУ вас 24 часа, чтобы выбрать 12 игроков по статистике, затем распределить 24 хоккеистов по четырём дивизионам (по 6). Откройте админ-панель → Соревнования → Матч всех звёзд.')
+            await _broadcast(bot,'⭐ <b>ГОЛОСОВАНИЕ МАТЧА ВСЕХ ЗВЁЗД ЗАКРЫТО!</b>\n\n<b>12 ПОБЕДИТЕЛЕЙ НАРОДНОГО ГОЛОСОВАНИЯ (по 2 на позицию)</b>\n'+('\n'.join(lines) if lines else 'Голосов не поступило.')+'\n\nТеперь администратору даётся 24 часа на выбор ещё 12 игроков по статистике и распределение 24 хоккеистов по дивизионам.')
+            await _admins(bot,'⭐ <b>ОТКРЫТ ЭТАП СОСТАВОВ МАТЧА ВСЕХ ЗВЁЗД</b>\nУ вас 24 часа, чтобы добрать 12 игроков по статистике, затем распределить 24 хоккеистов по четырём дивизионам (по 6). Откройте админ-панель → Соревнования → Матч всех звёзд.')
             return
         if status=='admin_selection':
             end=_dt(d.get('admin_deadline'))
