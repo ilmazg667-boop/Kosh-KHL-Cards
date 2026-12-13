@@ -1401,13 +1401,18 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
     first_round_no=100 if int(cup.playoff_size or 8)<=8 else 101
     display_round=max(1,round_no-first_round_no+1)
     notifications=[]
+    if scheduled_at:
+        schedule_time=scheduled_at.astimezone(MOSCOW) if scheduled_at.tzinfo else scheduled_at.replace(tzinfo=MOSCOW)
+        schedule_label=schedule_time.strftime('%d.%m.%Y в %H:%M МСК')
+    else:
+        schedule_label='время будет объявлено дополнительно'
     if bye:
         session.add(KhlCupMatch(
             cup_id=cup.id,round_no=round_no,match_index=0,match_id=None,
             home_user_id=bye,away_user_id=0,winner_id=bye,status='completed',
             is_bot_match=False,stage=stage,scheduled_at=scheduled_at
         ))
-        notifications.append((bye,'🏆 Кубок КХЛ: вы автоматически проходите в следующий раунд по сетке плей-офф.'))
+        notifications.append((bye,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\nВы проходите раунд автоматически. Следующий раунд будет назначен после завершения всех серий текущего раунда.'))
     start_now=not scheduled_at or scheduled_at<=now()
     for series_no,(first_id,second_id) in enumerate(pairings,1):
         home=await session.get(User,first_id)
@@ -1424,8 +1429,8 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
             match_id=match.id if match else None,home_user_id=first_id,away_user_id=second_id,
             status='queued' if match else 'scheduled',is_bot_match=False,stage=stage,scheduled_at=scheduled_at))
         notifications.extend([
-            (first_id,f'🏆 Кубок КХЛ · плей-офф, раунд {display_round}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.'),
-            (second_id,f'🏆 Кубок КХЛ · плей-офф, раунд {round_no-99}\nСерия до 4 побед (максимум 7 матчей). Ваша пара: {home_name} — {away_name}.')
+            (first_id,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\n📅 Расписание вашей серии:\n{home_name} — {away_name}\n🕒 Первый матч: <b>{schedule_label}</b>\nСерия до 4 побед (максимум 7 матчей).'),
+            (second_id,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\n📅 Расписание вашей серии:\n{home_name} — {away_name}\n🕒 Первый матч: <b>{schedule_label}</b>\nСерия до 4 побед (максимум 7 матчей).')
         ])
     await session.flush()
     return notifications
