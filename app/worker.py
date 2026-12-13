@@ -1870,8 +1870,35 @@ async def resolve_khl_cup_match(match_id,bot):
             away_wins=sum(1 for row in game_rows if row.status=='completed' and row.winner_id==away_id)
             if home_wins>=4 or away_wins>=4:
                 series_winner=home_id if home_wins>=4 else away_id
+                series_loser=away_id if series_winner==home_id else home_id
                 winners.append(series_winner)
-                losers.append(away_id if series_winner==home_id else home_id)
+                losers.append(series_loser)
+                home_user=await s.get(User,home_id)
+                away_user=await s.get(User,away_id)
+                home_label=(home_user.team_name or home_user.first_name or f'Игрок {home_id}') if home_user else f'Игрок {home_id}'
+                away_label=(away_user.team_name or away_user.first_name or f'Игрок {away_id}') if away_user else f'Игрок {away_id}'
+                if home_user and home_user.username:
+                    home_label+=f' (@{home_user.username.lstrip("@")})'
+                if away_user and away_user.username:
+                    away_label+=f' (@{away_user.username.lstrip("@")})'
+                series_lines=[
+                    '🏁 СЕРИЯ ПЛЕЙ-ОФФ ЗАВЕРШЕНА!',
+                    f'{home_label} — {away_label}',
+                    f'Итог серии: {home_wins}:{away_wins}',
+                    '',
+                    '🏒 Сыгранные матчи:'
+                ]
+                for game_no,row in enumerate(game_rows,1):
+                    played=await s.get(Match,row.match_id) if row.match_id else None
+                    if played:
+                        series_lines.append(
+                            f'Матч #{played.id}: {played.home_name} {int(played.home_score or 0)}:{int(played.away_score or 0)} {played.away_name}'
+                        )
+                series_lines.append(
+                    f'Победитель серии: {home_label if series_winner==home_id else away_label}'
+                )
+                series_message='\\n'.join(series_lines)
+                notifications.extend([(home_id,series_message),(away_id,series_message)])
                 continue
             round_finished=False
             if all(row.status=='completed' for row in game_rows) and len(game_rows)<7:
