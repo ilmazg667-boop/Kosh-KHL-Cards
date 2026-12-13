@@ -1698,21 +1698,24 @@ async def process_khl_cup_schedule(bot):
                         slot_time=slot_time.replace(tzinfo=MOSCOW)
                     else:
                         slot_time=slot_time.astimezone(MOSCOW)
-                    # Recover a next series game that was left with the original round's future kickoff.
-                    if candidate.stage=='playoff' and candidate.status=='scheduled' and not candidate.match_id and candidate.match_index%10>1:
-                        series_first=(candidate.match_index//10)*10+1
+                    # Recover a next series game by the actual participant pair, not
+                    # by match_index arithmetic (legacy rows may use a different numbering).
+                    if candidate.stage=='playoff' and candidate.status=='scheduled' and not candidate.match_id:
                         previous=(await s.scalars(select(KhlCupMatch).where(
                             KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='playoff',
                             KhlCupMatch.round_no==candidate.round_no,
-                            KhlCupMatch.match_index>=series_first,
-                            KhlCupMatch.match_index<candidate.match_index
+                            KhlCupMatch.match_index<candidate.match_index,
+                            (
+                                ((KhlCupMatch.home_user_id==candidate.home_user_id) & (KhlCupMatch.away_user_id==candidate.away_user_id))
+                                | ((KhlCupMatch.home_user_id==candidate.away_user_id) & (KhlCupMatch.away_user_id==candidate.home_user_id))
+                            )
                         ).order_by(KhlCupMatch.match_index))).all()
-                        expected=candidate.match_index-series_first
-                        if len(previous)==expected and all(row.status=='completed' for row in previous):
+                        if previous and all(row.status=='completed' for row in previous):
                             slot_time=current-timedelta(seconds=1)
                             candidate.scheduled_at=slot_time
-                            logger.info('KHL Cup playoff catch-up: making game due cup=%s round=%s match_index=%s previous_completed=%s',
-                                        cup.id,candidate.round_no,candidate.match_index,len(previous))
+                            logger.info('KHL Cup playoff catch-up: making game due cup=%s round=%s match_index=%s pair=%s:%s previous_completed=%s',
+                                        cup.id,candidate.round_no,candidate.match_index,
+                                        candidate.home_user_id,candidate.away_user_id,len(previous))
                     # Send one personal reminder in the ten-minute window before kickoff.
                     if candidate.status=='scheduled' and not candidate.match_id:
                         minutes_left=(slot_time-current).total_seconds()/60
@@ -1918,6 +1921,10 @@ async def resolve_khl_cup_match(match_id,bot):
             if days_until_sunday==0 and sunday<=current.astimezone(MOSCOW):
                 days_until_sunday=7
             next_round_start=sunday+timedelta(days=days_until_sunday)
+            # If a round finishes after its planned Sunday kickoff, start the next
+            # round now instead of postponing the whole bracket for seven days.
+            if current.weekday()==6 and days_until_sunday==7:
+                next_round_start=current-timedelta(seconds=1)
             notifications.extend(await _create_khl_cup_round(s,cup,winners,bot,stage='playoff',scheduled_at=next_round_start))
         await s.commit()
     for uid,message in notifications:
