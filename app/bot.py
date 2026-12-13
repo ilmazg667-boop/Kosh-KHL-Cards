@@ -3676,8 +3676,10 @@ async def main():
             if status in ('voting','admin_selection'):
                 kb.button(text='🗳 Игроки народного голосования',callback_data='allstaradm:popular')
             if status=='admin_selection':
-                kb.button(text='📊 Выбрать 12 игроков по статистике',callback_data='allstaradm:stats:0')
-                if len(d.get('statistical_picks',[]))==12: kb.button(text='🏒 Распределить дивизионы',callback_data='allstaradm:teams:0')
+                required_stats=max(0,24-len(set(int(x) for x in d.get('popular_winners',[]))))
+                selected_stats=len(set(int(x) for x in d.get('statistical_picks',[])))
+                kb.button(text=f'📊 Добрать игроков по статистике ({selected_stats}/{required_stats})',callback_data='allstaradm:stats:0')
+                if selected_stats==required_stats: kb.button(text='🏒 Распределить дивизионы',callback_data='allstaradm:teams:0')
             kb.button(text='📈 Статистика Матчей всех звёзд',callback_data='allstaradm:statistics:0')
             kb.button(text='📚 История матчей звёзд',callback_data='allstaradm:history:0')
             kb.button(text='🔄 Обновить',callback_data='allstaradm:home')
@@ -4015,6 +4017,7 @@ async def main():
             row,d=await allstar_state(s)
             if d.get('status')!='admin_selection': await c.answer('Этап составов закрыт.',show_alert=True); return
             items=await _allstar_stat_list(s,d); chosen=set(int(x) for x in d.get('statistical_picks',[]))
+            required_stats=max(0,24-len(set(int(x) for x in d.get('popular_winners',[]))))
             kb=InlineKeyboardBuilder()
             page_size=12
             page_items=items[page*page_size:page*page_size+page_size]
@@ -4035,8 +4038,8 @@ async def main():
             kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
             kb.adjust(2)
             page_count=max(1,(len(items)+page_size-1)//page_size)
-            body=(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\n'
-                  f'Выбрано: <b>{len(chosen)}/12</b> · Страница {page+1}/{page_count}\n'
+            body=(f'📊 <b>ДОБОР ИГРОКОВ ПО СТАТИСТИКЕ</b>\n'
+                  f'Выбрано: <b>{len(chosen)}/{required_stats}</b> · Страница {page+1}/{page_count}\n'
                   f'М — матчи · Г — голы · П — передачи · О — очки · ОЗИ — очки за игру\n\n'
                   + '\n\n'.join(stat_lines))
             try:
@@ -4054,9 +4057,10 @@ async def main():
             items=await _allstar_stat_list(s,d)
             if d.get('status')!='admin_selection' or oid not in {x[0] for x in items}: await c.answer('Кандидат недоступен.',show_alert=True); return
             chosen=list(dict.fromkeys(int(x) for x in d.get('statistical_picks',[])))
+            required_stats=max(0,24-len(set(int(x) for x in d.get('popular_winners',[]))))
             if oid in chosen: chosen.remove(oid)
-            elif len(chosen)<12: chosen.append(oid)
-            else: await c.answer('Можно выбрать только 12 игроков.',show_alert=True); return
+            elif len(chosen)<required_stats: chosen.append(oid)
+            else: await c.answer(f'Нужно добрать только {required_stats} игроков по статистике.',show_alert=True); return
             d['statistical_picks']=chosen; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         await allstar_admin_stats(c,page)
 
@@ -4066,8 +4070,9 @@ async def main():
         page=max(0,int(c.data.rsplit(':',1)[1]))
         async with Session() as s:
             row,d=await allstar_state(s)
-            if d.get('status')!='admin_selection' or len(d.get('statistical_picks',[]))!=12:
-                await c.answer('Сначала выберите 12 игроков по статистике.',show_alert=True); return
+            required_stats=max(0,24-len(set(int(x) for x in d.get('popular_winners',[]))))
+            if d.get('status')!='admin_selection' or len(set(int(x) for x in d.get('statistical_picks',[])))!=required_stats:
+                await c.answer(f'Сначала доберите {required_stats} игроков по статистике.',show_alert=True); return
             ids=list(dict.fromkeys([int(x) for x in d.get('popular_winners',[])]+[int(x) for x in d.get('statistical_picks',[])]))
             if len(ids)!=24: await c.answer(f'Нужно 24 разных карточки. Сейчас: {len(ids)}.',show_alert=True); return
             teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
@@ -4117,8 +4122,11 @@ async def main():
         if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
         async with Session() as s:
             row,d=await allstar_state(s); teams=d.get('teams',{})
-            if d.get('status')!='admin_selection' or len(d.get('statistical_picks',[]))!=12 or len(d.get('popular_winners',[]))!=12 or any(len(teams.get(name,[]))!=6 for name in DIVISIONS):
-                await c.answer('Нужно выбрать 12 игроков по статистике и распределить все 24 карточки по 6 в каждый дивизион.',show_alert=True); return
+            required_stats=max(0,24-len(set(int(x) for x in d.get('popular_winners',[]))))
+            selected_stats=set(int(x) for x in d.get('statistical_picks',[]))
+            popular_winners=set(int(x) for x in d.get('popular_winners',[]))
+            if d.get('status')!='admin_selection' or len(selected_stats)!=required_stats or len(popular_winners|selected_stats)!=24 or any(len(teams.get(name,[]))!=6 for name in DIVISIONS):
+                await c.answer(f'Нужно собрать 24 разных карточки: {len(popular_winners)} из голосования и {required_stats} по статистике, затем распределить по 6 в каждый дивизион.',show_alert=True); return
             for division in DIVISIONS:
                 positions=set()
                 for oid in teams.get(division,[]):
