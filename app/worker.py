@@ -254,22 +254,38 @@ async def prepare_match(match_id,bot=None):
                 else:
                     prepared_lineups.append(result)
 
-            # For Cup fixtures, each participant receives only their own lineup.
-            # This halves the photo traffic in playoff series.
-            if prepared_lineups:
-                artwork,caption,team_name=prepared_lineups[0]
-                try:
-                    message=await bot.send_photo(recipients[0],BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
-                    logger.info('Match #%s home lineup sent recipient=%s team=%s',m.id,recipients[0],team_name)
-                except Exception:
-                    logger.exception('Could not send home lineup: match=%s recipient=%s',m.id,recipients[0])
-            if len(recipients)>1 and len(prepared_lineups)>1:
-                artwork,caption,team_name=prepared_lineups[1]
-                try:
-                    await bot.send_photo(recipients[1],BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
-                    logger.info('Match #%s away lineup sent recipient=%s team=%s',m.id,recipients[1],team_name)
-                except Exception:
-                    logger.exception('Could not send away lineup: match=%s recipient=%s',m.id,recipients[1])
+            if m.mode in ('cup','cup_bot'):
+                # Cup participants receive only their own lineup poster.
+                if prepared_lineups:
+                    artwork,caption,team_name=prepared_lineups[0]
+                    try:
+                        await bot.send_photo(recipients[0],BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
+                    except Exception:
+                        logger.exception('Could not send Cup home lineup: match=%s recipient=%s',m.id,recipients[0])
+                if len(recipients)>1 and len(prepared_lineups)>1:
+                    artwork,caption,team_name=prepared_lineups[1]
+                    try:
+                        await bot.send_photo(recipients[1],BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
+                    except Exception:
+                        logger.exception('Could not send Cup away lineup: match=%s recipient=%s',m.id,recipients[1])
+            else:
+                # Keep the existing two-team lineup delivery for ordinary matches.
+                uploaded_file_ids=[]
+                first_chat=recipients[0]
+                for artwork,caption,team_name in prepared_lineups:
+                    try:
+                        message=await bot.send_photo(first_chat,BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
+                        uploaded_file_ids.append(message.photo[-1].file_id if message.photo else None)
+                    except Exception:
+                        logger.exception('Could not upload lineup: match=%s recipient=%s team=%s',m.id,first_chat,team_name)
+                        uploaded_file_ids.append(None)
+                for chat_id in recipients[1:]:
+                    for item,file_id in zip(prepared_lineups,uploaded_file_ids):
+                        artwork,caption,team_name=item
+                        try:
+                            await bot.send_photo(chat_id,file_id or BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
+                        except Exception:
+                            logger.exception('Could not send lineup: match=%s recipient=%s team=%s',m.id,chat_id,team_name)
         else:
             for chat_id in recipients:
                 for roster,chem_value,power_value,team_name,label in lineups:
