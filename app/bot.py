@@ -4134,7 +4134,7 @@ async def main():
             for _ in page_players: row_sizes.extend((1,4))
             row_sizes.extend((1,1,1,1))
             kb.adjust(*row_sizes)
-            text=f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\\n{counts}\\nНажмите номер дивизиона под карточкой. В каждой команде должно быть по 6 игроков.\\nСтраница {page+1}/{page_count}'
+            text=f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\n{counts}\nНажмите номер дивизиона под карточкой. В каждой команде должно быть по 6 игроков.\nСтраница {page+1}/{page_count}'
             await c.message.edit_text(text,parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data.startswith('allstaradm:assign:'))
