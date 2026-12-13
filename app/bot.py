@@ -4065,8 +4065,9 @@ async def main():
         await allstar_admin_stats(c,page)
 
     @dp.callback_query(F.data.startswith('allstaradm:teams:'))
-    async def allstar_admin_teams(c):
+    async def allstar_admin_teams(c, acknowledge=True):
         if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        if acknowledge: await c.answer()
         page=max(0,int(c.data.rsplit(':',1)[1]))
         async with Session() as s:
             row,d=await allstar_state(s)
@@ -4085,17 +4086,19 @@ async def main():
                 kb.button(text=f'🏒 {card.player_name[:18]} · {DIVISIONS[current].replace("Дивизион ","") if current>=0 else "не распределён"}',callback_data=f'allstaradm:noop:{oid}')
                 for idx,name in enumerate(DIVISIONS):
                     kb.button(text=f'{idx+1} · {name.replace("Дивизион ","")}',callback_data=f'allstaradm:assign:{oid}:{idx}:{page}')
-            if page: kb.button(text='⬅️',callback_data=f'allstaradm:teams:{page-1}')
-            if (page+1)*4<len(ids): kb.button(text='➡️',callback_data=f'allstaradm:teams:{page+1}')
+            if page: kb.button(text='⬅️ Назад',callback_data=f'allstaradm:teams:{page-1}')
+            if (page+1)*4<len(ids): kb.button(text='Далее ➡️',callback_data=f'allstaradm:teams:{page+1}')
             counts=' · '.join(f'{i+1}: {len(teams[name])}/6' for i,name in enumerate(DIVISIONS))
             kb.button(text='✅ Утвердить составы и начать плей-офф',callback_data='allstaradm:finalize')
-            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
-            await c.message.answer(f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\n{counts}\nВыберите дивизион для каждой карточки (по 6 игроков в каждом).',parse_mode='HTML',reply_markup=kb.as_markup())
-        await c.answer()
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
+            kb.adjust(1,4,1,4,1,4,1,4,1,1,1,1)
+            text=f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\n{counts}\nНажмите номер дивизиона под карточкой. В каждой команде должно быть по 6 игроков.'
+            await c.message.edit_text(text,parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data.startswith('allstaradm:assign:'))
     async def allstar_admin_assign(c):
         if not admin(c.from_user.id): await c.answer('⛔ Нет доступа.',show_alert=True); return
+        await c.answer('Обновляю состав…')
         _,_,oid,idx,page=c.data.split(':'); oid=int(oid); idx=int(idx); page=int(page)
         if idx not in range(4): await c.answer('Неверный дивизион.',show_alert=True); return
         async with Session() as s:
@@ -4112,7 +4115,7 @@ async def main():
                     if oid in teams[name]: teams[name].remove(oid)
                 teams[target].append(oid)
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await allstar_admin_teams(c,page)
+        await allstar_admin_teams(c,page,False)
 
     @dp.callback_query(F.data.startswith('allstaradm:noop:'))
     async def allstar_admin_noop(c): await c.answer('Выберите один из четырёх дивизионов.')
