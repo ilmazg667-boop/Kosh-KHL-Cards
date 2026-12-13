@@ -704,6 +704,9 @@ async def finish_match(match_id,bot):
             'Match #%s result notification delivery: home_delivered=%s away_delivered=%s retry_pending=%s',
             match_id, home_ok, away_ok, not (home_ok and away_ok)
         )
+        if home_ok and away_ok and m.mode in ('cup','cup_bot'):
+            # Resolve the playoff series only after both players received this game's result.
+            await resolve_khl_cup_match(match_id,bot)
         # Publish one consolidated report per completed regular-season slot.
         if m.mode in ('cup','cup_bot'):
             async with Session() as public_session:
@@ -1838,7 +1841,7 @@ async def resolve_khl_cup_match(match_id,bot):
         cup_match=await s.scalar(select(KhlCupMatch).where(KhlCupMatch.match_id==match_id).with_for_update())
         if not cup_match or cup_match.stage!='playoff' or cup_match.status=='completed': return
         match=await s.get(Match,match_id)
-        if not match or match.status!='completed': return
+        if not match or match.status!='completed' or not match.result_sent: return
         cup=await s.scalar(select(KhlCup).where(KhlCup.id==cup_match.cup_id).with_for_update())
         if not cup or cup.status!='playoffs': return
         winner_id=match.home_user_id if match.home_score>=match.away_score else (match.away_user_id or 0)
@@ -1890,7 +1893,7 @@ async def resolve_khl_cup_match(match_id,bot):
                 series_lines.append(
                     f'Победитель серии: {home_label if series_winner==home_id else away_label}'
                 )
-                series_message='\\n'.join(series_lines)
+                series_message='\n'.join(series_lines)
                 notifications.extend([(home_id,series_message),(away_id,series_message)])
                 continue
             round_finished=False
