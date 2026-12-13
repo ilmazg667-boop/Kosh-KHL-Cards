@@ -254,46 +254,22 @@ async def prepare_match(match_id,bot=None):
                 else:
                     prepared_lineups.append(result)
 
-            # Upload each rendered lineup image to Telegram only once. Telegram file_id
-            # can be reused for the opponent, avoiding a second full image upload.
-            uploaded_file_ids=[]
-            if recipients and prepared_lineups:
-                first_chat=recipients[0]
-
-                async def upload_first(artwork,caption,team_name):
-                    try:
-                        message=await bot.send_photo(
-                            first_chat,
-                            BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),
-                            caption=caption,
-                            parse_mode='HTML'
-                        )
-                        file_id=message.photo[-1].file_id if message.photo else None
-                        logger.info('Match #%s lineup uploaded recipient=%s team=%s',m.id,first_chat,team_name)
-                        return file_id
-                    except Exception:
-                        logger.exception('Could not upload match lineup: match=%s recipient=%s team=%s',m.id,first_chat,team_name)
-                        return None
-
-                uploaded_file_ids=await asyncio.gather(*(
-                    upload_first(artwork,caption,team_name)
-                    for artwork,caption,team_name in prepared_lineups
-                ))
-
-                async def send_reused(chat_id,item,file_id):
-                    artwork,caption,team_name=item
-                    try:
-                        photo=file_id or BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png')
-                        await bot.send_photo(chat_id,photo,caption=caption,parse_mode='HTML')
-                        logger.info('Match #%s lineup sent recipient=%s team=%s reused_file_id=%s',m.id,chat_id,team_name,bool(file_id))
-                    except Exception:
-                        logger.exception('Could not send match lineup: match=%s recipient=%s team=%s',m.id,chat_id,team_name)
-
-                for chat_id in recipients[1:]:
-                    await asyncio.gather(*(
-                        send_reused(chat_id,item,file_id)
-                        for item,file_id in zip(prepared_lineups,uploaded_file_ids)
-                    ))
+            # For Cup fixtures, each participant receives only their own lineup.
+            # This halves the photo traffic in playoff series.
+            if prepared_lineups:
+                artwork,caption,team_name=prepared_lineups[0]
+                try:
+                    message=await bot.send_photo(recipients[0],BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
+                    logger.info('Match #%s home lineup sent recipient=%s team=%s',m.id,recipients[0],team_name)
+                except Exception:
+                    logger.exception('Could not send home lineup: match=%s recipient=%s',m.id,recipients[0])
+            if len(recipients)>1 and len(prepared_lineups)>1:
+                artwork,caption,team_name=prepared_lineups[1]
+                try:
+                    await bot.send_photo(recipients[1],BufferedInputFile(artwork,filename=f'match-{m.id}-lineup.png'),caption=caption,parse_mode='HTML')
+                    logger.info('Match #%s away lineup sent recipient=%s team=%s',m.id,recipients[1],team_name)
+                except Exception:
+                    logger.exception('Could not send away lineup: match=%s recipient=%s',m.id,recipients[1])
         else:
             for chat_id in recipients:
                 for roster,chem_value,power_value,team_name,label in lineups:
@@ -1794,10 +1770,11 @@ async def process_khl_cup_schedule(bot):
                     row.match_id=match.id; row.status='queued'
                     home_nick=await cup_player_nick(s,row.home_user_id)
                     away_nick=await cup_player_nick(s,row.away_user_id)
+                    if row.stage=='league':
                     kickoff=(f'🏒 <b>КУБОК КХЛ — НАЧАЛО МАТЧА!</b>\n'
                              f'🔴 {html.escape(home_nick)} vs 🔵 {html.escape(away_nick)}\n'
                              f'⏱ Начинается прямая трансляция. Следите за ходом матча здесь!')
-                    notifications.extend((uid,kickoff) for uid in (row.home_user_id,row.away_user_id) if uid)
+                        notifications.extend((uid,kickoff) for uid in (row.home_user_id,row.away_user_id) if uid)
         await s.commit()
     for recovered_match_id in dict.fromkeys(recovered_completed):
         await resolve_khl_cup_match(recovered_match_id,bot)
@@ -1917,10 +1894,6 @@ async def resolve_khl_cup_match(match_id,bot):
                     match_index=series_no*10+next_game,match_id=None,
                     home_user_id=home_id,away_user_id=away_id,status='scheduled',
                     is_bot_match=False,stage='playoff',scheduled_at=round_start))
-                notifications.extend([
-                    (home_id,f'🏒 Кубок КХЛ: следующий матч серии №{next_game}. Счёт серии {home_wins}:{away_wins}.'),
-                    (away_id,f'🏒 Кубок КХЛ: следующий матч серии №{next_game}. Счёт серии {away_wins}:{home_wins}.')
-                ])
         if not round_finished:
             await s.commit()
             for uid,message in notifications:
