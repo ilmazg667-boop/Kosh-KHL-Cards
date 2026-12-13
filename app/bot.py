@@ -3429,14 +3429,14 @@ async def main():
             row,d=await allstar_state(s); status=d.get('status')
             kb=InlineKeyboardBuilder()
             if status=='nomination':
-                kb.button(text='🃏 Выдвинуть 4 карточки',callback_data='allstar:nominate:0')
+                kb.button(text='🃏 Выдвинуть кандидатов по позициям',callback_data='allstar:nominate:0')
                 deadline_text=format_msk(_allstar_dt(d.get('nomination_ends_at')))+' МСК' if d.get('nomination_ends_at') else 'не задано'
                 body='🟢 Открыт выпуск кандидатов. Выберите двух лучших по OVR автоматически и ещё двух по личному выбору.\n⏰ Выдвижение завершится: <b>'+deadline_text+'</b>.'
             elif status=='voting':
                 used=d.get('votes',{}).get(str(uid),[])
                 kb.button(text='🗳 Голосовать',callback_data='allstar:candidates:0')
                 deadline_text=format_msk(_allstar_dt(d.get('voting_ends_at')))+' МСК' if d.get('voting_ends_at') else 'не задано'
-                body=f'🗳 Голосование открыто. Ваши голоса: {len(used)}/3.\n⏰ Голосование завершится: <b>{deadline_text}</b>.'
+                body=f'🗳 Голосование открыто. Ваши голоса: {len(used)}/6 (по одному на позицию).\n⏰ Голосование завершится: <b>{deadline_text}</b>.'
             elif status=='admin_selection':
                 body='🧑‍⚖️ Голосование закрыто. Администратор формирует составы; этап продлится 24 часа.'
             elif status=='admin_selection_expired':
