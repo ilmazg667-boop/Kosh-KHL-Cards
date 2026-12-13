@@ -905,7 +905,7 @@ async def process_match(match_id,bot):
     await prepare_match(match_id,bot)
     while True:
         async with Session() as s:
-            m=await s.get(Match,match_id)
+            m=await s.scalar(select(Match).where(Match.id==match_id).with_for_update().execution_options(populate_existing=True))
             if not m or m.status not in ('preparing','running','completed'): return
             if m.status=='preparing':
                 await asyncio.sleep(0.5)
