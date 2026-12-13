@@ -721,7 +721,7 @@ async def main():
                 await m.answer(str(e))
 
     async def player_messages_start(m):
-        if m.chat.type!='private':
+        if getattr(getattr(m,'chat',None),'type','private')!='private':
             await m.answer('💬 Личные сообщения игрокам отправляются через личный чат с ботом.')
             return
         player_message_steps[m.from_user.id]={'step':'target'}
