@@ -4250,9 +4250,9 @@ async def main():
                 if view=='playoff':
                     grouped={}
                     for game in games:
-                        grouped.setdefault(game.match_index//10,[]).append(game)
+                        grouped.setdefault((game.round_no,game.match_index//10),[]).append(game)
                     first_round_no=100 if int(cup.playoff_size or 8)<=8 else 101
-                    for series_no,series_games in sorted(grouped.items()):
+                    for (round_no,series_no),series_games in sorted(grouped.items()):
                         first=series_games[0]
                         home=await s.get(User,first.home_user_id)
                         away=await s.get(User,first.away_user_id) if first.away_user_id else None
