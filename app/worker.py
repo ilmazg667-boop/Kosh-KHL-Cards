@@ -919,7 +919,7 @@ async def process_match(match_id,bot):
             to_send=[e for e in available[previous_index:] if e.get('type')!='shot']
             m.minute=next_min; m.event_index=len(available); m.updated_at=now()
             done=m.minute>= (65 if any(e.get('minute')==65 for e in m.events) else 60)
-            await s.commit()
+            # Hold the row lock through Telegram delivery; commit below.
             chat_ids=[m.home_user_id]+([m.away_user_id] if m.away_user_id else [])
             home_name=m.home_name or 'Команда 1'
             if m.mode in ('cup','cup_bot'):
@@ -950,9 +950,12 @@ async def process_match(match_id,bot):
                     messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {m.home_score}:{m.away_score} {away_name}")
                 else:
                     messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {live_home}:{live_away} {away_name}")
-        for message in messages:
-            for chat_id in chat_ids:
-                await send(bot,chat_id,message,parse_mode='HTML')
+            for message in messages:
+                for chat_id in chat_ids:
+                    await send(bot,chat_id,message,parse_mode='HTML')
+            # Release the row lock only after all notifications for this minute
+            # have been delivered, preserving event order across worker replicas.
+            await s.commit()
         if done: break
         await asyncio.sleep(TICK)
     await finish_match(match_id,bot)
