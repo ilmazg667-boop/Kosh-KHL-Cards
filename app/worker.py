@@ -1719,7 +1719,7 @@ async def process_khl_cup_schedule(bot):
                                         cup.id,candidate.round_no,candidate.match_index,
                                         candidate.home_user_id,candidate.away_user_id,len(previous))
                     # Send one personal reminder in the ten-minute window before kickoff.
-                    if candidate.status=='scheduled' and not candidate.match_id:
+                    if candidate.stage=='league' and candidate.status=='scheduled' and not candidate.match_id:
                         minutes_left=(slot_time-current).total_seconds()/60
                         reminder_key=f'khl_cup_10m_reminder:{candidate.id}'
                         reminder_marker=await s.get(AppSetting,reminder_key)
@@ -1771,9 +1771,9 @@ async def process_khl_cup_schedule(bot):
                     home_nick=await cup_player_nick(s,row.home_user_id)
                     away_nick=await cup_player_nick(s,row.away_user_id)
                     if row.stage=='league':
-                    kickoff=(f'🏒 <b>КУБОК КХЛ — НАЧАЛО МАТЧА!</b>\n'
-                             f'🔴 {html.escape(home_nick)} vs 🔵 {html.escape(away_nick)}\n'
-                             f'⏱ Начинается прямая трансляция. Следите за ходом матча здесь!')
+                        kickoff=(f'🏒 <b>КУБОК КХЛ — НАЧАЛО МАТЧА!</b>\n'
+                                 f'🔴 {html.escape(home_nick)} vs 🔵 {html.escape(away_nick)}\n'
+                                 f'⏱ Начинается прямая трансляция. Следите за ходом матча здесь!')
                         notifications.extend((uid,kickoff) for uid in (row.home_user_id,row.away_user_id) if uid)
         await s.commit()
     for recovered_match_id in dict.fromkeys(recovered_completed):
