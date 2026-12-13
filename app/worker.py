@@ -1839,6 +1839,7 @@ async def _grant_khl_cup_prize(session,user,cup_id,coins,gems,pack_rewards):
 
 async def resolve_khl_cup_match(match_id,bot):
     """Resolve best-of-seven playoff series and advance only after four series wins."""
+    current=now()
     notifications=[]
     async with Session() as s:
         cup_match=await s.scalar(select(KhlCupMatch).where(KhlCupMatch.match_id==match_id).with_for_update())
