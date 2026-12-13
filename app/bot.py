@@ -4016,13 +4016,24 @@ async def main():
             if d.get('status')!='admin_selection': await c.answer('Этап составов закрыт.',show_alert=True); return
             items=await _allstar_stat_list(s,d); chosen=set(int(x) for x in d.get('statistical_picks',[]))
             kb=InlineKeyboardBuilder()
-            for oid,card,st in items[page*6:page*6+6]:
-                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:10]} М{st['matches']} Г{st['goals']} П{st['assists']} О{st['points']} ОЗИ{st['ppg']:.1f}"
+            page_size=12
+            page_items=items[page*page_size:page*page_size+page_size]
+            for oid,card,st in page_items:
+                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:13]} · {card.position} · {st['points']} оч."
                 kb.button(text=label[:60],callback_data=f'allstaradm:statpick:{oid}:{page}')
-            if page: kb.button(text='⬅️',callback_data=f'allstaradm:stats:{page-1}')
-            if (page+1)*6<len(items): kb.button(text='➡️',callback_data=f'allstaradm:stats:{page+1}')
-            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home'); kb.adjust(1)
-            await c.message.answer(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\nМатчи, голы, передачи, очки и очки за игру. Выбрано: {len(chosen)}/12.',parse_mode='HTML',reply_markup=kb.as_markup())
+            if page: kb.button(text='⬅️ Назад',callback_data=f'allstaradm:stats:{page-1}')
+            if (page+1)*page_size<len(items): kb.button(text='Далее ➡️',callback_data=f'allstaradm:stats:{page+1}')
+            kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
+            kb.adjust(2)
+            page_count=max(1,(len(items)+page_size-1)//page_size)
+            body=(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\\n'
+                  f'Выбрано: <b>{len(chosen)}/12</b> · Страница {page+1}/{page_count}\\n'
+                  f'Нажимайте на карточки, чтобы добавить или убрать игрока.\\n'
+                  f'Формат: очки · позиция · очки за игру.')
+            try:
+                await c.message.edit_text(body,parse_mode='HTML',reply_markup=kb.as_markup())
+            except Exception:
+                await c.message.answer(body,parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
 
     @dp.callback_query(F.data.startswith('allstaradm:statpick:'))
