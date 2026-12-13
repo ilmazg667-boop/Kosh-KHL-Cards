@@ -4019,16 +4019,16 @@ async def main():
             page_size=12
             page_items=items[page*page_size:page*page_size+page_size]
             for oid,card,st in page_items:
-                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:13]} · {card.position} · {st['points']} оч."
+                label=f"{'✅' if oid in chosen else '▫️'} {card.player_name[:13]} · {card.position} · {st['points']} оч. · {st['ppg']:.1f} ОЗИ"
                 kb.button(text=label[:60],callback_data=f'allstaradm:statpick:{oid}:{page}')
             if page: kb.button(text='⬅️ Назад',callback_data=f'allstaradm:stats:{page-1}')
             if (page+1)*page_size<len(items): kb.button(text='Далее ➡️',callback_data=f'allstaradm:stats:{page+1}')
             kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
             kb.adjust(2)
             page_count=max(1,(len(items)+page_size-1)//page_size)
-            body=(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\\n'
-                  f'Выбрано: <b>{len(chosen)}/12</b> · Страница {page+1}/{page_count}\\n'
-                  f'Нажимайте на карточки, чтобы добавить или убрать игрока.\\n'
+            body=(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\n'
+                  f'Выбрано: <b>{len(chosen)}/12</b> · Страница {page+1}/{page_count}\n'
+                  f'Нажимайте на карточки, чтобы добавить или убрать игрока.\n'
                   f'Формат: очки · позиция · очки за игру.')
             try:
                 await c.message.edit_text(body,parse_mode='HTML',reply_markup=kb.as_markup())
