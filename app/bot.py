@@ -4035,10 +4035,10 @@ async def main():
             kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
             kb.adjust(2)
             page_count=max(1,(len(items)+page_size-1)//page_size)
-            body=(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\\n'
-                  f'Выбрано: <b>{len(chosen)}/12</b> · Страница {page+1}/{page_count}\\n'
-                  f'М — матчи · Г — голы · П — передачи · О — очки · ОЗИ — очки за игру\\n\\n'
-                  + '\\n\\n'.join(stat_lines))
+            body=(f'📊 <b>ВЫБОР 12 ИГРОКОВ ПО СТАТИСТИКЕ</b>\n'
+                  f'Выбрано: <b>{len(chosen)}/12</b> · Страница {page+1}/{page_count}\n'
+                  f'М — матчи · Г — голы · П — передачи · О — очки · ОЗИ — очки за игру\n\n'
+                  + '\n\n'.join(stat_lines))
             try:
                 await c.message.edit_text(body,parse_mode='HTML',reply_markup=kb.as_markup())
             except Exception:
