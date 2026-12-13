@@ -1474,6 +1474,7 @@ async def process_khl_cup_schedule(bot):
     current=now().astimezone(MOSCOW)
     clock=(current.hour,current.minute)
     notifications=[]
+    recovered_completed=[]
 
     async def cup_player_nick(session, user_id):
         if not user_id:
