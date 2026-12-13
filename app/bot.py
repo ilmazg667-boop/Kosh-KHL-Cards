@@ -8178,6 +8178,13 @@ async def main():
     async def secret_koshelev(m:Message):
         if not m.from_user:
             return
+        # The hidden keyword must not trigger inside a group while a photo-guess
+        # round is active; otherwise it can interfere with the game's chat flow.
+        if m.chat.type in ('group','supergroup'):
+            async with Session() as s:
+                active_game=await s.get(GuessPhotoGroupSession,m.chat.id)
+            if active_game:
+                return
         user_key=f'secret_koshelev_user:{m.from_user.id}'
         async with Session() as s:
             u=await s.scalar(select(User).where(User.id==m.from_user.id).with_for_update())
