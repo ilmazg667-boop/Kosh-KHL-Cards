@@ -1698,6 +1698,21 @@ async def process_khl_cup_schedule(bot):
                         slot_time=slot_time.replace(tzinfo=MOSCOW)
                     else:
                         slot_time=slot_time.astimezone(MOSCOW)
+                    # Recover a next series game that was left with the original round's future kickoff.
+                    if candidate.stage=='playoff' and candidate.status=='scheduled' and not candidate.match_id and candidate.match_index%10>1:
+                        series_first=(candidate.match_index//10)*10+1
+                        previous=(await s.scalars(select(KhlCupMatch).where(
+                            KhlCupMatch.cup_id==cup.id,KhlCupMatch.stage=='playoff',
+                            KhlCupMatch.round_no==candidate.round_no,
+                            KhlCupMatch.match_index>=series_first,
+                            KhlCupMatch.match_index<candidate.match_index
+                        ).order_by(KhlCupMatch.match_index))).all()
+                        expected=candidate.match_index-series_first
+                        if len(previous)==expected and all(row.status=='completed' for row in previous):
+                            slot_time=current-timedelta(seconds=1)
+                            candidate.scheduled_at=slot_time
+                            logger.info('KHL Cup playoff catch-up: making game due cup=%s round=%s match_index=%s previous_completed=%s',
+                                        cup.id,candidate.round_no,candidate.match_index,len(previous))
                     # Send one personal reminder in the ten-minute window before kickoff.
                     if candidate.status=='scheduled' and not candidate.match_id:
                         minutes_left=(slot_time-current).total_seconds()/60
@@ -1831,11 +1846,8 @@ async def resolve_khl_cup_match(match_id,bot):
                 away_nick=(away.team_name or away.first_name or f'Игрок {a_id}') if away else f'Игрок {a_id}'
                 home_name=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
                 away_name=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
-                round_start=cup_match.scheduled_at
-                if round_start is None:
-                    round_start=now().astimezone(MOSCOW).replace(hour=10,minute=0,second=0,microsecond=0)
-                else:
-                    round_start=round_start.astimezone(MOSCOW) if round_start.tzinfo else round_start.replace(tzinfo=MOSCOW)
+                # Later games in a best-of-seven series start as soon as the previous game is finalized.
+                round_start=now().astimezone(MOSCOW)-timedelta(seconds=1)
                 s.add(KhlCupMatch(cup_id=cup.id,round_no=cup_match.round_no,
                     match_index=series_no*10+next_game,match_id=None,
                     home_user_id=home_id,away_user_id=away_id,status='scheduled',
