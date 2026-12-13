@@ -4078,21 +4078,33 @@ async def main():
             if len(ids)!=24: await c.answer(f'Нужно 24 разных карточки. Сейчас: {len(ids)}.',show_alert=True); return
             teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
             for name in DIVISIONS: teams.setdefault(name,[])
+            # Build the display list from existing cards first, so missing/deleted
+            # records cannot leave a short page in the middle of the picker.
+            players=[]
+            for oid in ids:
+                oc=await s.get(OwnedCard,oid)
+                card=await s.get(Card,oc.card_id) if oc else None
+                if card: players.append((oid,card))
+            page_size=4
+            page_count=max(1,(len(players)+page_size-1)//page_size)
+            page=min(page,page_count-1)
             kb=InlineKeyboardBuilder()
-            for oid in ids[page*4:page*4+4]:
-                oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
-                if not card: continue
+            page_players=players[page*page_size:(page+1)*page_size]
+            for oid,card in page_players:
                 current=next((i for i,name in enumerate(DIVISIONS) if oid in teams[name]),-1)
                 kb.button(text=f'🏒 {card.player_name[:18]} · {DIVISIONS[current].replace("Дивизион ","") if current>=0 else "не распределён"}',callback_data=f'allstaradm:noop:{oid}')
                 for idx,name in enumerate(DIVISIONS):
                     kb.button(text=f'{idx+1} · {name.replace("Дивизион ","")}',callback_data=f'allstaradm:assign:{oid}:{idx}:{page}')
             if page: kb.button(text='⬅️ Назад',callback_data=f'allstaradm:teams:{page-1}')
-            if (page+1)*4<len(ids): kb.button(text='Далее ➡️',callback_data=f'allstaradm:teams:{page+1}')
+            if page+1<page_count: kb.button(text='Далее ➡️',callback_data=f'allstaradm:teams:{page+1}')
             counts=' · '.join(f'{i+1}: {len(teams[name])}/6' for i,name in enumerate(DIVISIONS))
             kb.button(text='✅ Утвердить составы и начать плей-офф',callback_data='allstaradm:finalize')
             kb.button(text='⬅️ К управлению',callback_data='allstaradm:home')
-            kb.adjust(1,4,1,4,1,4,1,4,1,1,1,1)
-            text=f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\n{counts}\nНажмите номер дивизиона под карточкой. В каждой команде должно быть по 6 игроков.'
+            row_sizes=[]
+            for _ in page_players: row_sizes.extend((1,4))
+            row_sizes.extend((1,1,1,1))
+            kb.adjust(*row_sizes)
+            text=f'🏒 <b>РАСПРЕДЕЛЕНИЕ ПО ДИВИЗИОНАМ</b>\\n{counts}\\nНажмите номер дивизиона под карточкой. В каждой команде должно быть по 6 игроков.\\nСтраница {page+1}/{page_count}'
             await c.message.edit_text(text,parse_mode='HTML',reply_markup=kb.as_markup())
 
     @dp.callback_query(F.data.startswith('allstaradm:assign:'))
