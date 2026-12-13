@@ -1704,11 +1704,26 @@ async def process_khl_cup_schedule(bot):
                     # Re-run the resolver instead of leaving this slot permanently queued.
                     if candidate.stage=='playoff' and candidate.status=='queued' and candidate.match_id:
                         linked_match=await s.get(Match,candidate.match_id)
+                        linked_status=linked_match.status if linked_match else 'missing'
+                        logger.warning('KHL Cup playoff linked slot audit cup=%s slot=%s match=%s match_status=%s round=%s index=%s',
+                                       cup.id,candidate.id,candidate.match_id,linked_status,candidate.round_no,candidate.match_index)
                         if linked_match and linked_match.status=='completed':
                             recovered_completed.append(candidate.match_id)
-                            logger.warning('KHL Cup playoff recovery: resolving completed linked match cup=%s slot=%s match=%s round=%s index=%s',
-                                           cup.id,candidate.id,candidate.match_id,candidate.round_no,candidate.match_index)
-                        continue
+                            continue
+                        if linked_match and linked_match.status in ('queued','preparing','running'):
+                            # This is a live match; leave the slot linked and let the match worker handle it.
+                            continue
+                        # The linked match is missing or stuck in a non-runnable terminal/legacy state.
+                        # Detach it and recreate the Cup match from the overdue slot below.
+                        if linked_match:
+                            linked_match.status='cancelled'
+                            linked_match.updated_at=now()
+                        candidate.match_id=None
+                        candidate.status='scheduled'
+                        candidate.scheduled_at=current-timedelta(seconds=1)
+                        slot_time=candidate.scheduled_at
+                        logger.error('KHL Cup playoff recovery: detached stale linked match cup=%s slot=%s old_match=%s old_status=%s',
+                                     cup.id,candidate.id,linked_match.id if linked_match else None,linked_status)
                     # Recover a next series game by the actual participant pair, not
                     # by match_index arithmetic (legacy rows may use a different numbering).
                     if candidate.stage=='playoff' and candidate.status=='scheduled' and not candidate.match_id:
