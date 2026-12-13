@@ -1692,12 +1692,23 @@ async def process_khl_cup_schedule(bot):
                     KhlCupMatch.status.in_(['scheduled','queued']),KhlCupMatch.scheduled_at.is_not(None)
                 ).order_by(KhlCupMatch.scheduled_at,KhlCupMatch.match_index).with_for_update())).all()
                 due=[]
+                recovered_completed=[]
                 for candidate in scheduled_rows:
                     slot_time=candidate.scheduled_at
                     if slot_time.tzinfo is None:
                         slot_time=slot_time.replace(tzinfo=MOSCOW)
                     else:
                         slot_time=slot_time.astimezone(MOSCOW)
+                    # A queued Cup slot may already point to a completed Match if the
+                    # worker crashed between finishing the match and resolving its series.
+                    # Re-run the resolver instead of leaving this slot permanently queued.
+                    if candidate.stage=='playoff' and candidate.status=='queued' and candidate.match_id:
+                        linked_match=await s.get(Match,candidate.match_id)
+                        if linked_match and linked_match.status=='completed':
+                            recovered_completed.append(candidate.match_id)
+                            logger.warning('KHL Cup playoff recovery: resolving completed linked match cup=%s slot=%s match=%s round=%s index=%s',
+                                           cup.id,candidate.id,candidate.match_id,candidate.round_no,candidate.match_index)
+                        continue
                     # Recover a next series game by the actual participant pair, not
                     # by match_index arithmetic (legacy rows may use a different numbering).
                     if candidate.stage=='playoff' and candidate.status=='scheduled' and not candidate.match_id:
@@ -1773,6 +1784,8 @@ async def process_khl_cup_schedule(bot):
                              f'⏱ Начинается прямая трансляция. Следите за ходом матча здесь!')
                     notifications.extend((uid,kickoff) for uid in (row.home_user_id,row.away_user_id) if uid)
         await s.commit()
+    for recovered_match_id in dict.fromkeys(recovered_completed):
+        await resolve_khl_cup_match(recovered_match_id,bot)
     for uid,message in notifications:
         if uid: await send(bot,uid,message,parse_mode='HTML' if '<b>' in message else None)
 
