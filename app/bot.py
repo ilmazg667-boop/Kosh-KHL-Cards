@@ -38,7 +38,7 @@ def keyboard():
         ('⚔️ Турнир','tournament'),('🏆 Соревнования','competitions'),('🛡 Кланы','clans'),
         ('🔁 Обмены','trades'),('🎟 Battle Pass','battlepass'),
         ('👤 Профиль','profile'),('🏅 Достижения','achievements'),('🎟 Промокоды','promo'),('💳 Донат','donate'),
-        ('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
+        ('💬 Сообщения игрокам','messages'),('✉️ Написать админу','support'),('🐞 Сообщить о баге','bug'),('❔ Помощь','help')
     ]
     for label,key in items: kb.button(text=label,callback_data=f'player:{key}')
     kb.adjust(2,2,2,2,2,2,2,2,2,2,2,1)
@@ -679,6 +679,7 @@ async def main():
 
 
     support_steps={}
+    player_message_steps={}
     donation_amount_steps={}
     donation_promo_steps={}
     donation_pending_orders={}
@@ -718,6 +719,109 @@ async def main():
             except ValueError as e:
                 team_name_steps.discard(m.from_user.id)
                 await m.answer(str(e))
+
+    async def player_messages_start(m):
+        if m.chat.type!='private':
+            await m.answer('💬 Личные сообщения игрокам отправляются через личный чат с ботом.')
+            return
+        player_message_steps[m.from_user.id]={'step':'target'}
+        await m.answer('💬 <b>СООБЩЕНИЕ ИГРОКУ</b>\n\nВведите Telegram ID игрока, которому хотите написать. Его можно посмотреть в профиле.\n\nДля отмены: /cancelchat',parse_mode='HTML')
+
+    @dp.message(Command('message'))
+    async def player_messages_command(m:Message):
+        await player_messages_start(m)
+
+    @dp.message(Command('cancelchat'))
+    async def player_messages_cancel(m:Message):
+        player_message_steps.pop(m.from_user.id,None)
+        await m.answer('Отправка сообщения игроку отменена.')
+
+    @dp.callback_query(F.data.startswith('playermsg:reply:'))
+    async def player_message_reply(c:CallbackQuery):
+        try:
+            target_id=int(c.data.rsplit(':',1)[1])
+        except (ValueError,IndexError):
+            await c.answer('Не удалось определить отправителя.',show_alert=True)
+            return
+        if target_id==c.from_user.id:
+            await c.answer('Нельзя написать самому себе.',show_alert=True)
+            return
+        async with Session() as s:
+            target=await s.get(User,target_id)
+            sender=await s.get(User,c.from_user.id)
+            if not target or target.is_banned or not sender or sender.is_banned:
+                await c.answer('Игрок недоступен.',show_alert=True)
+                return
+        player_message_steps[c.from_user.id]={'step':'body','target_id':target_id}
+        await c.answer()
+        await c.message.answer(f'✉️ Напишите ответ игроку с ID <code>{target_id}</code>. Для отмены: /cancelchat',parse_mode='HTML')
+
+    @dp.message(lambda m: m.from_user and m.chat.type=='private' and m.from_user.id in player_message_steps and bool(m.text))
+    async def player_message_input(m:Message):
+        state=player_message_steps.get(m.from_user.id)
+        if not state:
+            return
+        value=(m.text or '').strip()
+        if value.startswith('/cancelchat'):
+            player_message_steps.pop(m.from_user.id,None)
+            await m.answer('Отправка сообщения отменена.')
+            return
+        if state.get('step')=='target':
+            if not value.isdigit():
+                await m.answer('Введите числовой Telegram ID игрока или /cancelchat.')
+                return
+            target_id=int(value)
+            if target_id==m.from_user.id:
+                await m.answer('Нельзя отправить сообщение самому себе. Введите другой ID или /cancelchat.')
+                return
+            async with Session() as s:
+                target=await s.get(User,target_id)
+                sender=await s.get(User,m.from_user.id)
+                if not sender or sender.is_banned:
+                    player_message_steps.pop(m.from_user.id,None)
+                    await m.answer('Ваш аккаунт недоступен для отправки сообщений.')
+                    return
+                if not target or target.is_banned:
+                    await m.answer('Игрок с таким ID не найден или недоступен. Проверьте ID и попробуйте ещё раз.')
+                    return
+            state.update({'step':'body','target_id':target_id})
+            await m.answer(f'✅ Игрок найден. Теперь напишите сообщение для ID <code>{target_id}</code> одним сообщением (до 1000 символов). Для отмены: /cancelchat',parse_mode='HTML')
+            return
+        if state.get('step')!='body':
+            player_message_steps.pop(m.from_user.id,None)
+            return
+        if not value or value.startswith('/'):
+            await m.answer('Отправьте текст сообщения (не команду) или /cancelchat.')
+            return
+        if len(value)>1000:
+            await m.answer('Сообщение слишком длинное. Максимум — 1000 символов. Сократите текст или отправьте /cancelchat.')
+            return
+        target_id=int(state['target_id'])
+        async with Session() as s:
+            sender=await s.get(User,m.from_user.id)
+            target=await s.get(User,target_id)
+            if not sender or sender.is_banned or not target or target.is_banned:
+                player_message_steps.pop(m.from_user.id,None)
+                await m.answer('Отправитель или получатель недоступен. Начните заново командой /message.')
+                return
+            sender_name=html.escape(sender.team_name or sender.first_name or str(sender.id))
+        kb=InlineKeyboardBuilder()
+        kb.button(text='↩️ Ответить',callback_data=f'playermsg:reply:{m.from_user.id}')
+        kb.adjust(1)
+        try:
+            await m.bot.send_message(
+                target_id,
+                f'💬 <b>НОВОЕ СООБЩЕНИЕ ОТ ИГРОКА</b>\n'
+                f'👤 {sender_name}\n🆔 ID отправителя: <code>{m.from_user.id}</code>\n\n'
+                f'{html.escape(value)}',
+                parse_mode='HTML',reply_markup=kb.as_markup()
+            )
+        except Exception as e:
+            print(f'Не удалось доставить сообщение игроку {target_id}: {type(e).__name__}: {e}')
+            await m.answer('❌ Не удалось доставить сообщение. Возможно, получатель не запускал бота или заблокировал его. Проверьте ID.')
+            return
+        player_message_steps.pop(m.from_user.id,None)
+        await m.answer('✅ Сообщение доставлено игроку. Он сможет ответить вам кнопкой «Ответить».')
 
     @dp.message(F.text=='✉️ Написать админу')
     async def support_start(m:Message):
@@ -9405,7 +9509,7 @@ async def main():
             'team':team,'play':play,'matches':matches,'events':events,'support':support_start,'bug':bug_report_start,'cards':collection,
             'packs':packs,'market':market,'auctions':auctions,'leaderboard':leaderboard,'tops':tops,
             'daily':daily,'tournament':tournament,'cup':khl_cup,'competitions':competitions,'clans':clan,'battlepass':battlepass,
-            'profile':profile,'achievements':achievements,'balance':balance,'promo':promo_section,'donate':donation_main,'trades':trade_menu,'quests':quest,'help':help_cmd
+            'profile':profile,'achievements':achievements,'balance':balance,'messages':player_messages_start,'promo':promo_section,'donate':donation_main,'trades':trade_menu,'quests':quest,'help':help_cmd
         }
         handler=handlers.get(action)
         if not handler and action!='home':
