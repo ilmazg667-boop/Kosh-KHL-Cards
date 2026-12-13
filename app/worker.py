@@ -1745,8 +1745,14 @@ async def process_khl_cup_schedule(bot):
                     logger.info('KHL Cup catch-up: cup=%s overdue_matches_to_queue=%s status=%s current=%s',
                                 cup.id,len(due),cup.status,current.isoformat())
                 elif scheduled_rows and globals().get('_LAST_KHL_CUP_DIAG')==diag_minute:
-                    logger.info('KHL Cup scheduler: no due slots; cup=%s current=%s scheduled_rows=%s',
-                                cup.id,current.isoformat(),len(scheduled_rows))
+                    row_debug=[{
+                        'id':row.id,'round':row.round_no,'index':row.match_index,
+                        'status':row.status,'match_id':row.match_id,
+                        'home':row.home_user_id,'away':row.away_user_id,
+                        'scheduled_at':row.scheduled_at.isoformat() if row.scheduled_at else None
+                    } for row in scheduled_rows]
+                    logger.warning('KHL Cup scheduler: no due slots; cup=%s current=%s scheduled_rows=%s details=%s',
+                                   cup.id,current.isoformat(),len(scheduled_rows),row_debug)
                 for row in due:
                     home=await s.get(User,row.home_user_id)
                     away=await s.get(User,row.away_user_id) if row.away_user_id else None
