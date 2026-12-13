@@ -3454,175 +3454,158 @@ async def main():
     @dp.message(F.text=='⭐ Матч всех звёзд')
     async def allstar_home_msg(m): await allstar_show(m,m.from_user.id)
 
+    ALLSTAR_POSITIONS={'LW':'Левый нападающий','C':'Центральный нападающий','RW':'Правый нападающий','LD':'Левый защитник','RD':'Правый защитник','G':'Вратарь'}
+
+    async def allstar_nomination_view(c, pos='LW', page=0):
+        async with Session() as s:
+            row,d=await allstar_state(s)
+            if d.get('status')!='nomination':
+                await c.answer('Выдвижение закрыто.',show_alert=True); return
+            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id,Card.position==pos).order_by(Card.ovr.desc(),Card.player_name))).all()
+            unique=[]; seen=set()
+            for oc,card in rows:
+                if card.id not in seen: seen.add(card.id); unique.append((oc,card))
+            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'by_position':{}})
+            chosen=rec.setdefault('by_position',{})
+            kb=InlineKeyboardBuilder()
+            for code,label in ALLSTAR_POSITIONS.items():
+                mark='✅' if chosen.get(code) else '▫️'
+                kb.button(text=f'{mark} {code}',callback_data=f'allstar:nominate:{code}:0')
+            page_size=8
+            for oc,card in unique[page*page_size:(page+1)*page_size]:
+                selected=int(chosen[pos])==oc.id if chosen.get(pos) else False
+                kb.button(text=('✅ ' if selected else '▫️ ')+f'{card.player_name[:20]} · {card.position} · {card.ovr} OVR',callback_data=f'allstar:pick:{pos}:{oc.id}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{pos}:{page-1}')
+            if (page+1)*page_size<len(unique): kb.button(text='➡️',callback_data=f'allstar:nominate:{pos}:{page+1}')
+            kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit')
+            kb.adjust(3,*([1]*min(page_size,len(unique[page*page_size:(page+1)*page_size]))),2,1)
+            summary=' · '.join(f'{code}: '+('выбран' if chosen.get(code) else 'не выбран') for code in ALLSTAR_POSITIONS)
+            await c.message.answer(f'⭐ <b>ВЫДВИЖЕНИЕ КАНДИДАТОВ</b>\nПозиция: <b>{ALLSTAR_POSITIONS[pos]} ({pos})</b>\n{summary}\nВыберите по одному своему хоккеисту на каждую из шести позиций.\nПриём до: <b>{format_msk(_allstar_dt(d.get("nomination_ends_at")))} МСК</b>.',parse_mode='HTML',reply_markup=kb.as_markup())
+        await c.answer()
+
     @dp.callback_query(F.data.startswith('allstar:nominate:'))
     async def allstar_nominate(c):
-        page=max(0,int(c.data.rsplit(':',1)[1]))
-        async with Session() as s:
-            row,d=await allstar_state(s)
-            if d.get('status')!='nomination': await c.answer('Выдвижение закрыто.',show_alert=True); return
-            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
-            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'popular':[]})
-            # Deduplicate by the actual card definition (Card.id), not OwnedCard.id.
-            unique_rows=[]; seen_card_ids=set()
-            for owned,card in rows:
-                if card.id in seen_card_ids: continue
-                seen_card_ids.add(card.id); unique_rows.append((owned,card))
-            chosen=set(int(x) for x in rec.get('popular',[])); stats=await allstar_owned_stats(s,unique_rows)
-            ranked=sorted(unique_rows,key=lambda pair:(-pair[1].ovr,pair[1].player_name,pair[1].id))
-            top_card_ids={card.id for owned,card in ranked[:2]}
-            kb=InlineKeyboardBuilder()
-            for oc,card in unique_rows[page*8:page*8+8]:
-                if card.id in top_card_ids: continue
-                kb.button(text=('✅ ' if oc.id in chosen else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:pick:{oc.id}:{page}')
-            if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
-            if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
-            kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
-            await c.message.answer(f'⭐ <b>ВЫДВИЖЕНИЕ</b>\n⏰ Приём кандидатов до: <b>{format_msk(_allstar_dt(d.get("nomination_ends_at")))} МСК</b>.\nДве карточки с наивысшим OVR автоматически попадут в отдельный список администратора. Выберите ещё две для голосования игроков: {len(chosen)}/2.',parse_mode='HTML',reply_markup=kb.as_markup())
-        await c.answer()
+        parts=c.data.split(':')
+        pos=parts[2] if len(parts)>2 and parts[2] in ALLSTAR_POSITIONS else 'LW'
+        page=max(0,int(parts[3])) if len(parts)>3 else 0
+        await allstar_nomination_view(c,pos,page)
+
     @dp.callback_query(F.data.startswith('allstar:pick:'))
     async def allstar_pick(c):
-        _,_,cid,page=c.data.split(':'); cid=int(cid); page=int(page)
+        _,_,pos,oid,page=c.data.split(':'); oid=int(oid); page=int(page)
+        if pos not in ALLSTAR_POSITIONS:
+            await c.answer('Неизвестная позиция.',show_alert=True); return
         async with Session() as s:
-            row,d=await allstar_state(s)
-            oc=await s.get(OwnedCard,cid)
-            if d.get('status')!='nomination' or not oc or oc.user_id!=c.from_user.id: await c.answer('Карточка недоступна.',show_alert=True); return
-            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'popular':[]})
-            chosen=set(int(x) for x in rec.get('popular',[]))
-            selected_card=await s.get(Card,oc.card_id)
-            if cid in chosen:
-                chosen.remove(cid)
-            elif len(chosen)<2:
-                chosen_card_ids=set()
-                for selected_oid in chosen:
-                    selected_oc=await s.get(OwnedCard,selected_oid)
-                    if selected_oc: chosen_card_ids.add(selected_oc.card_id)
-                if selected_card and selected_card.id in chosen_card_ids:
-                    await c.answer('Такая карточка уже выбрана. Дубликаты одного хоккеиста запрещены.',show_alert=True); return
-                chosen.add(cid)
-            else:
-                await c.answer('Можно выбрать только две карточки.',show_alert=True); return
-            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
-            unique_rows=[]; seen_card_ids=set()
-            for owned,card in rows:
-                if card.id in seen_card_ids: continue
-                seen_card_ids.add(card.id); unique_rows.append((owned,card))
-            stats=await allstar_owned_stats(s,unique_rows)
-            ranked=sorted(unique_rows,key=lambda pair:(-pair[1].ovr,pair[1].player_name,pair[1].id))
-            top_card_ids={card.id for owned,card in ranked[:2]}
-            # Repair any stale selections that now overlap with the automatic top two.
-            valid_chosen=set()
-            for selected_oid in chosen:
-                selected_oc=await s.get(OwnedCard,selected_oid)
-                if selected_oc and selected_oc.user_id==c.from_user.id and selected_oc.card_id not in top_card_ids:
-                    valid_chosen.add(selected_oid)
-            chosen=valid_chosen
-            rec['popular']=sorted(chosen); row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-            kb=InlineKeyboardBuilder()
-            for owned,card in unique_rows[page*8:page*8+8]:
-                if card.id in top_card_ids: continue
-                kb.button(text=('✅ ' if owned.id in chosen else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:pick:{owned.id}:{page}')
-            if page: kb.button(text='⬅️',callback_data=f'allstar:nominate:{page-1}')
-            if (page+1)*8<len(unique_rows): kb.button(text='➡️',callback_data=f'allstar:nominate:{page+1}')
-            kb.button(text='✅ Сохранить выдвижение',callback_data='allstar:submit'); kb.adjust(1)
-            updated_text=f'⭐ <b>ВЫДВИЖЕНИЕ</b>\nДве карточки с наивысшим OVR автоматически попадут в отдельный список администратора. Выберите ещё две для голосования игроков: {len(chosen)}/2.'
-        try:
-            await c.message.edit_text(updated_text,parse_mode='HTML',reply_markup=kb.as_markup())
-        except Exception:
-            try: await c.message.edit_reply_markup(reply_markup=kb.as_markup())
-            except Exception: pass
+            row,d=await allstar_state(s); oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
+            if d.get('status')!='nomination' or not oc or oc.user_id!=c.from_user.id or not card or card.position!=pos:
+                await c.answer('Карточка недоступна или не соответствует позиции.',show_alert=True); return
+            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'by_position':{}})
+            chosen=rec.setdefault('by_position',{})
+            if int(chosen.get(pos) or 0)==oid: chosen.pop(pos,None)
+            else: chosen[pos]=oid
+            row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         await c.answer('Выбор обновлён.')
+        await allstar_nomination_view(c,pos,page)
 
     @dp.callback_query(F.data=='allstar:submit')
     async def allstar_submit(c):
         async with Session() as s:
             row,d=await allstar_state(s)
             if d.get('status')!='nomination': await c.answer('Выдвижение закрыто.',show_alert=True); return
-            rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.user_id==c.from_user.id).order_by(Card.ovr.desc(),Card.player_name))).all()
-            rec=d.setdefault('nominations',{}).get(str(c.from_user.id),{'popular':[]})
-            unique_rows=[]; seen_card_ids=set()
-            for owned,card in rows:
-                if card.id in seen_card_ids: continue
-                seen_card_ids.add(card.id); unique_rows.append((owned,card))
-            pop=list(dict.fromkeys(int(x) for x in rec.get('popular',[])))
-            pop_rows=[]
-            for oid in pop:
-                owned=await s.get(OwnedCard,oid)
-                card=await s.get(Card,owned.card_id) if owned else None
-                if owned and card and owned.user_id==c.from_user.id: pop_rows.append((owned,card))
-            pop_card_ids=[card.id for owned,card in pop_rows]
-            if len(unique_rows)<4 or len(pop_rows)!=2 or len(set(pop_card_ids))!=2:
-                await c.answer('Нужно минимум 4 разные карточки и ровно 2 разных личных выбора.',show_alert=True); return
-            stats=await allstar_owned_stats(s,unique_rows)
-            ranked=sorted(unique_rows,key=lambda pair:(-pair[1].ovr,pair[1].player_name,pair[1].id))
-            automatic=[]; automatic_card_ids=set(pop_card_ids)
-            for owned,card in ranked:
-                if card.id in automatic_card_ids: continue
-                automatic.append(owned.id); automatic_card_ids.add(card.id)
-                if len(automatic)==2: break
-            if len(automatic)!=2:
-                await c.answer('Не удалось подобрать две разные карточки с наивысшим OVR без повторов.',show_alert=True); return
-            rec['popular']=[owned.id for owned,card in pop_rows]
-            # The two highest-OVR cards are reserved for administrator selection;
-            # only the player's two personal nominations enter public voting.
-            rec['statistical_cards']=automatic
-            rec['cards']=rec['popular']; rec['submitted_at']=now().isoformat()
+            rec=d.setdefault('nominations',{}).setdefault(str(c.from_user.id),{'by_position':{}})
+            selected=rec.get('by_position',{})
+            if any(not selected.get(pos) for pos in ALLSTAR_POSITIONS):
+                missing=', '.join(pos for pos in ALLSTAR_POSITIONS if not selected.get(pos))
+                await c.answer(f'Выберите по одному кандидату на все позиции. Не выбраны: {missing}',show_alert=True); return
+            valid={}
+            for pos in ALLSTAR_POSITIONS:
+                oc=await s.get(OwnedCard,int(selected[pos]))
+                card=await s.get(Card,oc.card_id) if oc else None
+                if not oc or oc.user_id!=c.from_user.id or not card or card.position!=pos:
+                    await c.answer(f'Кандидат на позицию {pos} недоступен. Выберите его заново.',show_alert=True); return
+                valid[pos]=oc.id
+            rec['by_position']=valid
+            rec['popular']=list(valid.values()); rec['cards']=list(valid.values())
+            rec['submitted_at']=now().isoformat()
             row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
-        await c.message.answer('✅ Выдвижение принято: 2 карточки отправлены в народное голосование, ещё 2 — в отдельный список администратора.'); await c.answer('Готово!')
+        await c.message.answer('✅ Выдвижение принято: по одному кандидату на каждую из шести позиций.'); await c.answer('Готово!')
 
     @dp.callback_query(F.data.startswith('allstar:candidates:'))
     async def allstar_candidates(c):
-        page=max(0,int(c.data.rsplit(':',1)[1]))
+        parts=c.data.split(':'); pos=parts[2] if len(parts)>2 and parts[2] in ALLSTAR_POSITIONS else 'LW'; page=max(0,int(parts[3])) if len(parts)>3 else 0
         async with Session() as s:
             row,d=await allstar_state(s)
             if d.get('status')!='voting': await c.answer('Голосование закрыто.',show_alert=True); return
             owners={}
             for uid,rec in d.get('nominations',{}).items():
-                personal=rec.get('popular')
-                if personal is None:
-                    personal=rec.get('cards',[])
-                statistical={int(x) for x in rec.get('statistical_cards',[])}
-                for cid in personal:
-                    if int(cid) not in statistical:
-                        owners[int(cid)]=int(uid)
+                bypos=rec.get('by_position') or {}
+                if bypos:
+                    if bypos.get(pos): owners[int(bypos[pos])]=int(uid)
+                else:
+                    for oid in rec.get('popular',rec.get('cards',[])):
+                        oc=await s.get(OwnedCard,int(oid)); card=await s.get(Card,oc.card_id) if oc else None
+                        if card and card.position==pos: owners[int(oid)]=int(uid)
             items=[]
-            for cid,uid in owners.items():
-                oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
+            for oid,uid in owners.items():
+                oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
                 if oc and card: items.append((oc,card,uid))
-            items.sort(key=lambda x:(-x[1].ovr,x[1].player_name)); used=set(int(x) for x in d.get('votes',{}).get(str(c.from_user.id),[]))
+            items.sort(key=lambda x:(-x[1].ovr,x[1].player_name))
+            used=set(int(x) for x in d.get('votes',{}).get(str(c.from_user.id),[]))
+            voted_pos=set()
+            for oid in used:
+                oc=await s.get(OwnedCard,oid); card=await s.get(Card,oc.card_id) if oc else None
+                if card: voted_pos.add(card.position)
             kb=InlineKeyboardBuilder()
-            for oc,card,uid in items[page*8:page*8+8]:
-                kb.button(text=('🗳 ' if oc.id in used else '▫️ ')+f'{card.player_name[:22]} · {card.ovr} OVR',callback_data=f'allstar:detail:{oc.id}:{page}')
-            if page: kb.button(text='⬅️',callback_data=f'allstar:candidates:{page-1}')
-            if (page+1)*8<len(items): kb.button(text='➡️',callback_data=f'allstar:candidates:{page+1}')
-            kb.adjust(1)
-            await c.message.answer(f'🗳 <b>КАНДИДАТЫ</b> · Ваши голоса {len(used)}/3\n⏰ Голосование до: <b>{format_msk(_allstar_dt(d.get("voting_ends_at")))} МСК</b>',parse_mode='HTML',reply_markup=kb.as_markup())
+            for code,label in ALLSTAR_POSITIONS.items():
+                kb.button(text=f'{"✅" if code in voted_pos else "▫️"} {code}',callback_data=f'allstar:candidates:{code}:0')
+            page_size=8
+            for oc,card,uid in items[page*page_size:(page+1)*page_size]:
+                kb.button(text=('🗳 ' if oc.id in used else '▫️ ')+f'{card.player_name[:20]} · {card.position} · {card.ovr} OVR',callback_data=f'allstar:detail:{oc.id}:{pos}:{page}')
+            if page: kb.button(text='⬅️',callback_data=f'allstar:candidates:{pos}:{page-1}')
+            if (page+1)*page_size<len(items): kb.button(text='➡️',callback_data=f'allstar:candidates:{pos}:{page+1}')
+            kb.adjust(3,*([1]*min(page_size,len(items[page*page_size:(page+1)*page_size]))),2)
+            await c.message.answer(f'🗳 <b>ГОЛОСОВАНИЕ</b> · {ALLSTAR_POSITIONS[pos]} ({pos})\nВаши голоса: {len(used)}/6 · по одному на позицию\n⏰ До: <b>{format_msk(_allstar_dt(d.get("voting_ends_at")))} МСК</b>',parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
+
     @dp.callback_query(F.data.startswith('allstar:detail:'))
     async def allstar_detail(c):
-        _,_,cid,page=c.data.split(':'); cid=int(cid); page=int(page)
+        _,_,cid,pos,page=c.data.split(':'); cid=int(cid); page=int(page)
         async with Session() as s:
             row,d=await allstar_state(s); oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
-            if d.get('status')!='voting' or not card: await c.answer('Кандидат недоступен.',show_alert=True); return
-            owner=await s.get(User,oc.user_id); used=d.get('votes',{}).get(str(c.from_user.id),[])
+            if d.get('status')!='voting' or not card or card.position!=pos: await c.answer('Кандидат недоступен.',show_alert=True); return
+            owner=await s.get(User,oc.user_id); used=[int(x) for x in d.get('votes',{}).get(str(c.from_user.id),[])]
+            voted_same=False
+            for oid in used:
+                other=await s.get(OwnedCard,oid); other_card=await s.get(Card,other.card_id) if other else None
+                if other_card and other_card.position==pos and oid!=cid: voted_same=True
             count=sum(1 for vals in d.get('votes',{}).values() if cid in [int(x) for x in vals])
             stats=(await allstar_owned_stats(s,[(oc,card)]))[cid]
             nick=(owner.team_name or owner.first_name or str(owner.id)) if owner else 'Неизвестен'
             uname='@'+owner.username.lstrip('@') if owner and owner.username else (f'ID {owner.id}' if owner else '—')
-            matches_count=stats['matches']; goals_count=stats['goals']; assists_count=stats['assists']; points_count=stats['points']; ppg_value=stats['ppg']
             kb=InlineKeyboardBuilder()
-            if cid not in [int(x) for x in used] and len(used)<3: kb.button(text='🗳 Отдать голос',callback_data=f'allstar:vote:{cid}:{page}')
-            kb.button(text='⬅️ К кандидатам',callback_data=f'allstar:candidates:{page}'); kb.adjust(1)
-            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR\nПозиция: {card.position}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nМатчи: {matches_count} · Голы: {goals_count} · Передачи: {assists_count} · Очки: {points_count} · ОЗИ: {ppg_value:.2f}\nГолосов: {count}\nВаши голоса: {len(used)}/3',parse_mode='HTML',reply_markup=kb.as_markup())
+            if cid not in used and not voted_same and len(used)<6: kb.button(text='🗳 Отдать голос за позицию '+pos,callback_data=f'allstar:vote:{cid}:{pos}:{page}')
+            kb.button(text='⬅️ К кандидатам',callback_data=f'allstar:candidates:{pos}:{page}'); kb.adjust(1)
+            await c.message.answer(f'🏒 <b>{html.escape(card.player_name)}</b> · {card.ovr} OVR · {card.position}\nПозиция: {ALLSTAR_POSITIONS[pos]}\nКлуб: {html.escape(card.club)}\nВладелец: {html.escape(nick)} ({html.escape(uname)})\nМатчи: {stats["matches"]} · Голы: {stats["goals"]} · Передачи: {stats["assists"]} · Очки: {stats["points"]} · ОЗИ: {stats["ppg"]:.2f}\nГолосов: {count}\nВаши голоса: {len(used)}/6',parse_mode='HTML',reply_markup=kb.as_markup())
         await c.answer()
+
     @dp.callback_query(F.data.startswith('allstar:vote:'))
     async def allstar_vote(c):
-        _,_,cid,page=c.data.split(':'); cid=int(cid); page=int(page)
+        _,_,cid,pos,page=c.data.split(':'); cid=int(cid); page=int(page)
         async with Session() as s:
             row,d=await allstar_state(s)
             if d.get('status')!='voting': await c.answer('Голосование закрыто.',show_alert=True); return
-            nominated={int(x) for rec in d.get('nominations',{}).values() for x in rec.get('cards',[])}
+            nominated=set()
+            for rec in d.get('nominations',{}).values():
+                bypos=rec.get('by_position') or {}
+                nominated.update(int(x) for x in (bypos.values() if bypos else rec.get('cards',[])))
+            oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
             used=list(dict.fromkeys(int(x) for x in d.setdefault('votes',{}).get(str(c.from_user.id),[])))
-            if cid not in nominated or cid in used or len(used)>=3: await c.answer('Голос недоступен: проверьте лимит в 3 голоса.',show_alert=True); return
+            if cid not in nominated or not card or card.position!=pos or cid in used or len(used)>=6:
+                await c.answer('Голос недоступен.',show_alert=True); return
+            for oid in used:
+                other=await s.get(OwnedCard,oid); other_card=await s.get(Card,other.card_id) if other else None
+                if other_card and other_card.position==pos:
+                    await c.answer(f'Вы уже проголосовали за позицию {pos}.',show_alert=True); return
             used.append(cid); d['votes'][str(c.from_user.id)]=used; row.setting_value=json.dumps(d,ensure_ascii=False); await s.commit()
         await c.answer('Голос учтён!'); await allstar_show(c.message,c.from_user.id)
 
