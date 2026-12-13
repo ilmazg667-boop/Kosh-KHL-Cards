@@ -4071,10 +4071,40 @@ async def main():
         page=max(0,int(c.data.rsplit(':',1)[1]))
         async with Session() as s:
             row,d=await allstar_state(s)
-            required_stats=max(0,24-len(set(int(x) for x in d.get('popular_winners',[]))))
-            if d.get('status')!='admin_selection' or len(set(int(x) for x in d.get('statistical_picks',[])))!=required_stats:
-                await c.answer(f'Сначала доберите {required_stats} игроков по статистике.',show_alert=True); return
-            ids=list(dict.fromkeys([int(x) for x in d.get('popular_winners',[])]+[int(x) for x in d.get('statistical_picks',[])]))
+            if d.get('status')!='admin_selection':
+                await c.answer('Этап составов закрыт.',show_alert=True); return
+            # Remove stale/deleted owned-card references from vote winners, then
+            # top up the statistical selection so the division picker always has 24 real cards.
+            valid_popular=[]
+            popular_card_ids=set()
+            for oid in dict.fromkeys(int(x) for x in d.get('popular_winners',[])):
+                oc=await s.get(OwnedCard,oid)
+                card=await s.get(Card,oc.card_id) if oc else None
+                if card and card.id not in popular_card_ids:
+                    valid_popular.append(oid)
+                    popular_card_ids.add(card.id)
+            picks=[]
+            picked_card_ids=set(popular_card_ids)
+            for oid in dict.fromkeys(int(x) for x in d.get('statistical_picks',[])):
+                oc=await s.get(OwnedCard,oid)
+                card=await s.get(Card,oc.card_id) if oc else None
+                if card and card.id not in picked_card_ids:
+                    picks.append(oid)
+                    picked_card_ids.add(card.id)
+            required_stats=max(0,24-len(valid_popular))
+            if len(picks)<required_stats:
+                for oid,card,st in await _allstar_stat_list(s,{**d,'popular_winners':valid_popular}):
+                    if card.id in picked_card_ids: continue
+                    picks.append(oid)
+                    picked_card_ids.add(card.id)
+                    if len(picks)>=required_stats: break
+            if len(valid_popular)+len(picks)<24:
+                await c.answer(f'Не хватает действительных карточек: найдено {len(valid_popular)+len(picks)} из 24. Обновите список кандидатов.',show_alert=True); return
+            d['popular_winners']=valid_popular
+            d['statistical_picks']=picks[:required_stats]
+            row.setting_value=json.dumps(d,ensure_ascii=False)
+            await s.commit()
+            ids=valid_popular+d['statistical_picks']
             if len(ids)!=24: await c.answer(f'Нужно 24 разных карточки. Сейчас: {len(ids)}.',show_alert=True); return
             teams=d.setdefault('teams',{name:[] for name in DIVISIONS})
             for name in DIVISIONS: teams.setdefault(name,[])
