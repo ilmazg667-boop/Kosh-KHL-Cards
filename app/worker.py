@@ -2158,7 +2158,7 @@ async def run_worker():
                     if stale_preparing:
                         await s.commit()
                     local_now=now().astimezone(MOSCOW)
-                    cup_games_allowed=local_now.weekday()==6 and (local_now.hour,local_now.minute)>=(10,0)
+                    cup_games_allowed=(local_now.weekday()<6 or (local_now.weekday()==6 and (local_now.hour,local_now.minute)>=(10,0)))
                     queued_query=select(Match.id).where(Match.status=='queued')
                     if not cup_games_allowed:
                         queued_query=queued_query.where(Match.mode.notin_(['cup','cup_bot']))
