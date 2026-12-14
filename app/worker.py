@@ -888,7 +888,9 @@ def format_result(m,home_user,away_user,for_home=True):
             f"\n🏒 Команда: <b>{html.escape(str(team_name))}</b>"
             f"\n📊 Почему лучший: <b>{goals_by_player[top]} гола(ов) + {assists_by_player[top]} ассиста(ов) = {goals_by_player[top]+assists_by_player[top]} результативных очка</b>."
         )
-    won = own_goals_count > opp_goals_count
+    # Shootout winners have the same regulation goal totals; use the settled match score,
+    # which includes the shootout tiebreaker, to calculate the displayed rewards.
+    won = (m.home_score > m.away_score) if for_home else (m.away_score > m.home_score)
     if m.mode in ('pve','tournament'):
         coins_awarded = int(m.reward or 0) if won else int(int(m.reward or 0)*.5)
     else:
