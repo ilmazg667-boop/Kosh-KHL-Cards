@@ -5333,6 +5333,30 @@ async def main():
                 text+='\n\nЗаглядывайте завтра — вас ждёт новый случайный набор наград!'
                 await m.answer(text,parse_mode='HTML')
 
+    @dp.message(lambda m: m.text and m.text.strip().casefold() in ('рейтинг','мой рейтинг','мой рейтинг игрока'))
+    async def my_rating(m):
+        async with Session() as s:
+            try:
+                u=await active_user(s,m.from_user)
+            except ValueError as e:
+                await m.answer(str(e)); return
+            rating=int(u.rating or 0)
+            games=int(u.games or 0)
+            wins=int(u.wins or 0)
+            position=int(await s.scalar(select(func.count(User.id)).where(User.rating>rating)) or 0)+1
+            win_rate=wins*100//games if games else 0
+            await m.answer(
+                '⭐ <b>ВАШ РЕЙТИНГ</b>\\n'
+                f'🏆 Лига: <b>{html.escape(str(league_for_rating(rating)))}</b>\\n'
+                f'⭐ Текущий рейтинг сезона: <b>{rating}</b>\\n'
+                f'📈 Лучший рейтинг: <b>{int(u.lifetime_rating or 0)}</b>\\n'
+                f'🏅 Место в рейтинге: <b>#{position}</b>\\n'
+                f'🎮 Матчей сыграно: <b>{games}</b>\\n'
+                f'🏆 Побед: <b>{wins}</b>\\n'
+                f'📊 Процент побед: <b>{win_rate}%</b>',
+                parse_mode='HTML'
+            )
+
     @dp.message(F.text=='🏆 Рейтинг')
     @dp.message(Command('leaderboard'))
     async def leaderboard(m):
@@ -5344,7 +5368,7 @@ async def main():
                 lines.extend(f'{medals.get(i, f"{i}.")} <b>{u.first_name or u.id}</b> — ⭐ {u.rating} · {league_for_rating(u.rating)}' for i,u in enumerate(rows,1))
             else:
                 lines.append('Пока нет игроков в рейтинге. Сыграй первый матч!')
-            await m.answer('\n'.join(lines),parse_mode='HTML')
+            await m.answer('\\n'.join(lines),parse_mode='HTML')
 
     def tops_keyboard():
         kb=InlineKeyboardBuilder()
