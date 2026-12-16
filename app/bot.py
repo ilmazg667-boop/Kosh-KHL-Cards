@@ -5795,7 +5795,7 @@ async def main():
         try:
             await bot.send_message(admin_id,f'Рассылка завершена. Доставлено: {sent}. Не доставлено: {failed}.')
         except Exception:
-            logging.getLogger('kosh.bot').exception('Could not send admin broadcast summary to %s',admin_id)
+            print(f'Не удалось отправить отчёт о рассылке администратору {admin_id}.')
 
     @dp.callback_query(F.data.startswith('adm:'))
     async def admin_menu_callback(c:CallbackQuery):
