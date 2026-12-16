@@ -5758,6 +5758,45 @@ async def main():
             else: setting.setting_value=json.dumps(catalog,ensure_ascii=False)
         return catalog
 
+    async def run_admin_broadcast(bot,admin_id,recipients=None,message_text=None,copy_source=None):
+        """Deliver admin announcements outside the callback handler."""
+        sent=failed=0
+        if copy_source:
+            source_chat_id,source_message_id=copy_source
+            last_id=0
+            while True:
+                async with Session() as s:
+                    ids=(await s.scalars(
+                        select(User.id).where(User.id>last_id,User.is_banned.is_(False))
+                        .order_by(User.id).limit(500)
+                    )).all()
+                if not ids: break
+                for uid in ids:
+                    try:
+                        await bot.copy_message(chat_id=uid,from_chat_id=source_chat_id,message_id=source_message_id)
+                        sent+=1
+                    except Exception:
+                        failed+=1
+                    await asyncio.sleep(0.05)
+                last_id=ids[-1]
+        else:
+            for uid in recipients or []:
+                try:
+                    await bot.send_message(uid,message_text,parse_mode='HTML')
+                    sent+=1
+                except Exception:
+                    failed+=1
+                await asyncio.sleep(0.05)
+        if copy_source:
+            _broadcast_drafts.pop(admin_id,None)
+            async with Session() as s:
+                await audit(s,admin_id,'broadcast',0,f'sent={sent}; failed={failed}')
+                await s.commit()
+        try:
+            await bot.send_message(admin_id,f'Рассылка завершена. Доставлено: {sent}. Не доставлено: {failed}.')
+        except Exception:
+            logging.getLogger('kosh.bot').exception('Could not send admin broadcast summary to %s',admin_id)
+
     @dp.callback_query(F.data.startswith('adm:'))
     async def admin_menu_callback(c:CallbackQuery):
         if not admin(c.from_user.id):
@@ -5834,14 +5873,8 @@ async def main():
                         'сначала заполняются команды КХЛ, затем НХЛ. В каждом клубе не более 5 игроков.\n\n'
                         '🏒 Битва продлится 7 дней. Набирай очки за матчи и помоги своему клубу занять первое место!'
                     )
-                    sent=failed=0
-                    for uid in recipients:
-                        try:
-                            await c.bot.send_message(uid,announcement,parse_mode='HTML')
-                            sent+=1
-                        except Exception:
-                            failed+=1
-                    await c.message.answer(f'📣 Уведомление отправлено игрокам. Доставлено: {sent}, не доставлено: {failed}.')
+                    asyncio.create_task(run_admin_broadcast(c.bot,c.from_user.id,recipients=recipients,message_text=announcement))
+                    await c.message.answer(f'📣 Рассылка запущена в фоне. Получателей: {len(recipients)}. Панель уже доступна; итог придёт отдельным сообщением.')
                 elif sub=='close':
                     if data.get('status')!='registration':
                         await c.answer('Сейчас регистрация не открыта.',show_alert=True); return
@@ -5865,9 +5898,7 @@ async def main():
                     assigned=len([p for p in data['participants'].values() if p.get('club')])
                     await c.message.answer(f'🏒 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\nУчастников распределено: <b>{assigned}</b>\nСобытие продлится 7 дней. Сначала заполняются клубы КХЛ, затем НХЛ.',parse_mode='HTML')
                     announcement=('🌍 <b>БИТВА КЛУБОВ НАЧАЛАСЬ!</b>\nВы распределены по клубам. У вас ровно 7 дней, чтобы приносить очки своей команде.\nОткройте «Соревнования» → «Битва клубов», чтобы увидеть свой клуб, рейтинг и правила.')
-                    for uid in ids:
-                        try: await c.bot.send_message(uid,announcement,parse_mode='HTML')
-                        except Exception: pass
+                    asyncio.create_task(run_admin_broadcast(c.bot,c.from_user.id,recipients=ids,message_text=announcement))
                 else:
                     await c.answer('Неизвестная команда.',show_alert=True); return
 
@@ -6414,38 +6445,12 @@ async def main():
                 if not state or state.get('stage')!='ready':
                     await c.answer('Нет подготовленной рассылки.',show_alert=True); return
                 state['stage']='sending'
-                await c.answer('Рассылка запущена…')
-                sent=failed=0
-                last_id=0
-                while True:
-                    async with Session() as s:
-                        ids=(await s.scalars(
-                            select(User.id).where(
-                                User.id>last_id,User.is_banned.is_(False)
-                            ).order_by(User.id).limit(500)
-                        )).all()
-                    if not ids:
-                        break
-                    for uid in ids:
-                        try:
-                            await c.bot.copy_message(
-                                chat_id=uid,from_chat_id=state['chat_id'],
-                                message_id=state['message_id']
-                            )
-                            sent+=1
-                        except Exception as e:
-                            failed+=1
-                            print(f'Не удалось доставить рассылку игроку {uid}: {e}')
-                        await asyncio.sleep(0.05)
-                    last_id=ids[-1]
-                _broadcast_drafts.pop(c.from_user.id,None)
-                async with Session() as s:
-                    await audit(s,c.from_user.id,'broadcast',0,f'sent={sent}; failed={failed}')
-                    await s.commit()
-                await c.message.answer(
-                    f'✅ Рассылка завершена.\nДоставлено: {sent}\nНе доставлено: {failed}',
-                    reply_markup=admin_keyboard()
-                )
+                await c.answer('Рассылка запущена в фоне.')
+                asyncio.create_task(run_admin_broadcast(
+                    c.bot,c.from_user.id,
+                    copy_source=(state['chat_id'],state['message_id'])
+                ))
+                await c.message.answer('📢 Рассылка выполняется в фоне. Вы можете продолжать пользоваться админ-панелью; отчёт о доставке придёт отдельным сообщением.')
                 return
             if len(action)>2 and action[2]=='cancel':
                 _broadcast_drafts.pop(c.from_user.id,None)
