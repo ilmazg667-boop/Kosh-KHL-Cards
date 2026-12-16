@@ -16,7 +16,21 @@ logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(ascti
 logger=logging.getLogger('kosh.match_worker')
 MOSCOW=ZoneInfo('Europe/Moscow')
 # A regulation match lasts 60 simulation minutes; cap misconfigured Railway values.
-TICK=min(5.0,max(0.2,float(os.getenv('MATCH_SECOND_PER_MINUTE','1.0'))))
+TICK=min(5.0,max(0.2,float(os.getenv('MATCH_SECOND_PER_MINUTE','0.5'))))
+
+async def cup_player_nick(session, user_id):
+    """Return a display name for a KHL Cup participant."""
+    if not user_id:
+        return 'Команда бота'
+    player=await session.get(User,user_id)
+    if not player:
+        return f'Игрок {user_id}'
+    nick=(player.team_name or '').strip()
+    if not nick or nick=='Моя команда':
+        nick=(player.first_name or '').strip() or f'Игрок {user_id}'
+    username=('@'+player.username.lstrip('@')) if player.username else ''
+    return f'{nick} ({username})' if username else nick
+
 
 def _counter(value):
     """Treat legacy NULL counters as zero before incrementing them."""
@@ -967,9 +981,11 @@ async def process_match(match_id,bot):
         if should_finish:
             await finish_match(match_id,bot)
             return
-        for message in messages:
-            for chat_id in chat_ids:
-                await send(bot,chat_id,message,parse_mode='HTML')
+        # Deliver all events for this simulation minute in one Telegram message per participant.
+        if messages and chat_ids:
+            minute_message='\\n'.join(messages)
+            for chat_id in dict.fromkeys(chat_ids):
+                await send(bot,chat_id,minute_message,parse_mode='HTML')
         if done:
             break
         await asyncio.sleep(TICK)
@@ -1494,17 +1510,6 @@ async def process_khl_cup_schedule(bot):
     notifications=[]
     recovered_completed=[]
 
-    async def cup_player_nick(session, user_id):
-        if not user_id:
-            return 'Команда бота'
-        player=await session.get(User,user_id)
-        if not player:
-            return f'Игрок {user_id}'
-        nick=(player.team_name or '').strip()
-        if not nick or nick=='Моя команда':
-            nick=(player.first_name or '').strip() or f'Игрок {user_id}'
-        username=('@'+player.username.lstrip('@')) if player.username else ''
-        return f'{nick} ({username})' if username else nick
     async with Session() as s:
         if current.weekday()==6 and clock>=(19,0):
             next_monday=current.date()+timedelta(days=1)
