@@ -983,7 +983,7 @@ async def process_match(match_id,bot):
             return
         # Deliver all events for this simulation minute in one Telegram message per participant.
         if messages and chat_ids:
-            minute_message='\\n'.join(messages)
+            minute_message='\n'.join(messages)
             for chat_id in dict.fromkeys(chat_ids):
                 await send(bot,chat_id,minute_message,parse_mode='HTML')
         if done:
