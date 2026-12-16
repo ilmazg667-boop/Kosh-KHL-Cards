@@ -3093,6 +3093,8 @@ async def main():
     @dp.callback_query(F.data.startswith('auctionmenu:'))
     async def auction_menu_action(c:CallbackQuery):
         action=c.data.split(':',1)[1]
+        # Acknowledge the tap immediately; database reads and photo rendering follow.
+        await c.answer()
         async with Session() as s:
             await active_user(s,c.from_user)
             if action.startswith('start'):
@@ -3102,11 +3104,14 @@ async def main():
                 cond=(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False))
                 total=await s.scalar(select(func.count(OwnedCard.id)).where(*cond)) or 0
                 pages=max(1,(total+page_size-1)//page_size); page=min(page,pages-1)
-                cards=(await s.scalars(select(OwnedCard).where(*cond).order_by(OwnedCard.id.desc()).offset(page*page_size).limit(page_size))).all()
+                card_rows=(await s.execute(
+                    select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id)
+                    .where(*cond).order_by(OwnedCard.id.desc())
+                    .offset(page*page_size).limit(page_size)
+                )).all()
                 kb=InlineKeyboardBuilder()
-                for oc in cards:
-                    card=await s.get(Card,oc.card_id)
-                    if card: kb.button(text=f'{card.player_name} · {card.ovr} OVR · {card.position}'+(f' · в составе {oc.slot}' if oc.slot else ''),callback_data=f'auctioncard:{oc.id}')
+                for oc,card in card_rows:
+                    kb.button(text=f'{card.player_name} · {card.ovr} OVR · {card.position}'+(f' · в составе {oc.slot}' if oc.slot else ''),callback_data=f'auctioncard:{oc.id}')
                 if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'auctionmenu:start:{page-1}')
                 if page+1<pages: kb.button(text='Следующая ➡️',callback_data=f'auctionmenu:start:{page+1}')
                 kb.button(text='⬅️ Назад',callback_data='auctionmenu:home'); kb.adjust(1)
@@ -3147,15 +3152,18 @@ async def main():
                 total=await s.scalar(select(func.count(Auction.id)).where(Auction.status=='active')) or 0
                 pages=max(1,(total+page_size-1)//page_size)
                 page=min(page,pages-1)
-                rows=(await s.scalars(select(Auction).where(Auction.status=='active').order_by(Auction.ends_at,Auction.id).offset(page*page_size).limit(page_size))).all()
+                rows=(await s.execute(
+                    select(Auction,Card).join(OwnedCard,OwnedCard.id==Auction.owned_card_id)
+                    .join(Card,Card.id==OwnedCard.card_id)
+                    .where(Auction.status=='active').order_by(Auction.ends_at,Auction.id)
+                    .offset(page*page_size).limit(page_size)
+                )).all()
                 lines=[f'🔥 ТЕКУЩИЕ АУКЦИОНЫ · Страница {page+1}/{pages}','Выберите игрока, чтобы посмотреть карточку и условия аукциона:']; kb=InlineKeyboardBuilder()
                 count=0
-                for a in rows:
-                    oc=await s.get(OwnedCard,a.owned_card_id); card=await s.get(Card,oc.card_id) if oc else None
-                    if card:
-                        lines.append(f'• {card.player_name}')
-                        kb.button(text=card.player_name[:60],callback_data=f'auctionmenu:detail:{a.id}')
-                        count+=1
+                for a,card in rows:
+                    lines.append(f'• {card.player_name}')
+                    kb.button(text=card.player_name[:60],callback_data=f'auctionmenu:detail:{a.id}')
+                    count+=1
                 if not count: lines.append('\nПока нет активных аукционов.')
                 if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'auctionmenu:current:{page-1}')
                 if page+1<pages: kb.button(text='Следующая ➡️',callback_data=f'auctionmenu:current:{page+1}')
@@ -3168,22 +3176,29 @@ async def main():
                 else:
                     await c.message.answer(text_value,reply_markup=kb.as_markup())
             elif action=='end':
-                rows=(await s.scalars(select(Auction).where(Auction.owner_id==c.from_user.id,Auction.status.in_(['submitted','active'])).order_by(Auction.created_at.desc()))).all()
+                rows=(await s.execute(
+                    select(Auction,Card).join(OwnedCard,OwnedCard.id==Auction.owned_card_id)
+                    .join(Card,Card.id==OwnedCard.card_id)
+                    .where(Auction.owner_id==c.from_user.id,Auction.status.in_(['submitted','active']))
+                    .order_by(Auction.created_at.desc())
+                )).all()
                 kb=InlineKeyboardBuilder(); lines=['📌 ВАШИ АУКЦИОНЫ']
-                for a in rows:
-                    oc=await s.get(OwnedCard,a.owned_card_id); card=await s.get(Card,oc.card_id) if oc else None
-                    if card:
-                        lines.append(f'{card.player_name} · {card.ovr} OVR · {("на проверке" if a.status=="submitted" else "идёт до "+format_msk(a.ends_at,naive_is_utc=True)[0:5]+" "+format_msk(a.ends_at,naive_is_utc=True)[11:16]+" МСК")}')
+                for a,card in rows:
+                    lines.append(f'{card.player_name} · {card.ovr} OVR · {("на проверке" if a.status=="submitted" else "идёт до "+format_msk(a.ends_at,naive_is_utc=True)[0:5]+" "+format_msk(a.ends_at,naive_is_utc=True)[11:16]+" МСК")}')
                 if not rows: lines.append('У вас нет активных аукционов.')
                 lines.append('После запуска аукцион нельзя отменить — дождитесь автоматического завершения.')
                 kb.button(text='⬅️ Назад',callback_data='auctionmenu:home'); kb.adjust(1)
                 await c.message.answer('\n'.join(lines),reply_markup=kb.as_markup())
             elif action=='history':
-                rows=(await s.scalars(select(Auction).where(Auction.owner_id==c.from_user.id,Auction.status.in_(['completed','cancelled','expired'])).order_by(Auction.created_at.desc()).limit(15))).all()
+                rows=(await s.execute(
+                    select(Auction,Card).join(OwnedCard,OwnedCard.id==Auction.owned_card_id)
+                    .join(Card,Card.id==OwnedCard.card_id)
+                    .where(Auction.owner_id==c.from_user.id,Auction.status.in_(['completed','cancelled','expired']))
+                    .order_by(Auction.created_at.desc()).limit(15)
+                )).all()
                 lines=['📚 ВАША ИСТОРИЯ АУКЦИОНОВ']
-                for a in rows:
-                    oc=await s.get(OwnedCard,a.owned_card_id); card=await s.get(Card,oc.card_id) if oc else None
-                    if card: lines.append(f'{card.player_name} · {card.ovr} OVR · {a.status} · итог {a.highest_bid} 🪙')
+                for a,card in rows:
+                    lines.append(f'{card.player_name} · {card.ovr} OVR · {a.status} · итог {a.highest_bid} 🪙')
                 if len(lines)==1: lines.append('Завершённых аукционов пока нет.')
                 await c.message.answer('\n'.join(lines),reply_markup=auction_menu_keyboard())
             elif action=='home':
