@@ -1,3 +1,4 @@
+import os
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import event
@@ -6,8 +7,13 @@ from .config import DATABASE_URL
 connect_args = {'check_same_thread': False} if DATABASE_URL.startswith('sqlite') else {}
 engine_options = {'echo': False, 'pool_pre_ping': True, 'connect_args': connect_args}
 if not DATABASE_URL.startswith('sqlite'):
-    # Keep interactive Telegram callbacks from queuing behind a tiny default pool.
-    engine_options.update(pool_size=10, max_overflow=20, pool_timeout=10, pool_recycle=1800)
+    # Bound total connections per process; Railway may run the bot and worker separately.
+    engine_options.update(
+        pool_size=max(1, int(os.getenv('DB_POOL_SIZE', '5'))),
+        max_overflow=max(0, int(os.getenv('DB_MAX_OVERFLOW', '5'))),
+        pool_timeout=max(5, int(os.getenv('DB_POOL_TIMEOUT', '20'))),
+        pool_recycle=1800,
+    )
 engine = create_async_engine(DATABASE_URL, **engine_options)
 if DATABASE_URL.startswith('sqlite'):
     @event.listens_for(engine.sync_engine, 'connect')
