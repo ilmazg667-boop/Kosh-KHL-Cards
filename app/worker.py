@@ -192,6 +192,9 @@ async def prepare_match(match_id,bot=None):
             home_display=f"{home_nick} (@{home_user.username.lstrip('@')})" if home_user and home_user.username else home_nick
             away_display=f"{away_nick} (@{away_user.username.lstrip('@')})" if away_user and away_user.username else away_nick
 
+        # Release the DB connection before Telegram downloads, image rendering and sends.
+        await s.commit()
+
         lineups=[
             (home,home_chem,m.home_power,home_display,'🔴 ПЕРВАЯ КОМАНДА'),
             (away,away_chem,m.away_power,away_display,'🔵 ВТОРАЯ КОМАНДА')
@@ -906,59 +909,69 @@ async def process_match(match_id,bot):
     logger.info('Processing match #%s', match_id)
     await prepare_match(match_id,bot)
     while True:
+        messages=[]
+        chat_ids=[]
+        done=False
+        wait_for_preparation=False
+        should_finish=False
         async with Session() as s:
             m=await s.scalar(select(Match).where(Match.id==match_id).with_for_update().execution_options(populate_existing=True))
-            if not m or m.status not in ('preparing','running','completed'): return
-            if m.status=='preparing':
-                await asyncio.sleep(0.5)
-                continue
-            if m.status=='completed':
-                await finish_match(match_id,bot)
+            if not m or m.status not in ('preparing','running','completed'):
                 return
-            next_min=min(65 if any(e.get('minute')==65 for e in m.events) else 60,m.minute+1)
-            available=[e for e in m.events if e['minute']<=next_min]
-            previous_index=m.event_index
-            to_send=[e for e in available[previous_index:] if e.get('type')!='shot']
-            m.minute=next_min; m.event_index=len(available); m.updated_at=now()
-            done=m.minute>= (65 if any(e.get('minute')==65 for e in m.events) else 60)
-            # Hold the row lock through Telegram delivery; commit below.
-            chat_ids=[m.home_user_id]+([m.away_user_id] if m.away_user_id else [])
-            home_name=m.home_name or 'Команда 1'
-            if m.mode in ('cup','cup_bot'):
-                home_user=await s.get(User,m.home_user_id)
-                home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
-                home_name=f'{home_nick} (@{home_user.username.lstrip("@")})' if home_user and home_user.username else home_nick
-            away_name=m.away_name or 'Команда 2'
-            if m.mode in ('cup','cup_bot'):
-                away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
-                away_nick=(away_user.team_name or away_user.first_name or ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}')) if away_user else 'Команда бота'
-                away_name=f'{away_nick} (@{away_user.username.lstrip("@")})' if away_user and away_user.username else away_nick
-            # Calculate the live scoreboard from all events already reached.
-            prior_events=available[:previous_index]
-            live_home=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='home')
-            live_away=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='away')
-            messages=[]
-            for event in to_send:
-                minute=event.get('minute',next_min)
-                if event.get('type')=='goal':
-                    if event.get('side')=='home':
-                        live_home+=1
+            if m.status=='preparing':
+                wait_for_preparation=True
+            elif m.status=='completed':
+                should_finish=True
+            else:
+                next_min=min(65 if any(e.get('minute')==65 for e in (m.events or [])) else 60,m.minute+1)
+                available=[e for e in (m.events or []) if e['minute']<=next_min]
+                previous_index=m.event_index
+                to_send=[e for e in available[previous_index:] if e.get('type')!='shot']
+                m.minute=next_min
+                m.event_index=len(available)
+                m.updated_at=now()
+                done=m.minute>=(65 if any(e.get('minute')==65 for e in (m.events or [])) else 60)
+                chat_ids=[m.home_user_id]+([m.away_user_id] if m.away_user_id else [])
+                home_name=m.home_name or 'Команда 1'
+                away_name=m.away_name or 'Команда 2'
+                if m.mode in ('cup','cup_bot'):
+                    home_user=await s.get(User,m.home_user_id)
+                    home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
+                    home_name=f'{home_nick} (@{home_user.username.lstrip("@")})' if home_user and home_user.username else home_nick
+                    away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
+                    away_nick=(away_user.team_name or away_user.first_name or ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}')) if away_user else 'Команда бота'
+                    away_name=f'{away_nick} (@{away_user.username.lstrip("@")})' if away_user and away_user.username else away_nick
+                prior_events=available[:previous_index]
+                live_home=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='home')
+                live_away=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='away')
+                for event in to_send:
+                    minute=event.get('minute',next_min)
+                    if event.get('type')=='goal':
+                        if event.get('side')=='home':
+                            live_home+=1
+                        else:
+                            live_away+=1
+                    if event.get('type')=='shootout_shot':
+                        series=f"\\n🎯 Буллиты: {event.get('shootout_home',0)} — {event.get('shootout_away',0)}"
+                        messages.append(f"⏱ {minute}' {event.get('text','')}\\n🏒 {home_name} {live_home}:{live_away} {away_name}{series}")
+                    elif event.get('type')=='final':
+                        messages.append(f"⏱ {minute}' {event.get('text','')}\\n🏒 {home_name} {m.home_score}:{m.away_score} {away_name}")
                     else:
-                        live_away+=1
-                if event.get('type')=='shootout_shot':
-                    series=f"\n🎯 Буллиты: {event.get('shootout_home',0)} — {event.get('shootout_away',0)}"
-                    messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {live_home}:{live_away} {away_name}{series}")
-                elif event.get('type')=='final':
-                    messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {m.home_score}:{m.away_score} {away_name}")
-                else:
-                    messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {live_home}:{live_away} {away_name}")
-            for message in messages:
-                for chat_id in chat_ids:
-                    await send(bot,chat_id,message,parse_mode='HTML')
-            # Release the row lock only after all notifications for this minute
-            # have been delivered, preserving event order across worker replicas.
-            await s.commit()
-        if done: break
+                        messages.append(f"⏱ {minute}' {event.get('text','')}\\n🏒 {home_name} {live_home}:{live_away} {away_name}")
+                # Commit the event cursor before network I/O so DB connections and
+                # row locks are not held while Telegram responds.
+                await s.commit()
+        if wait_for_preparation:
+            await asyncio.sleep(0.5)
+            continue
+        if should_finish:
+            await finish_match(match_id,bot)
+            return
+        for message in messages:
+            for chat_id in chat_ids:
+                await send(bot,chat_id,message,parse_mode='HTML')
+        if done:
+            break
         await asyncio.sleep(TICK)
     await finish_match(match_id,bot)
     logger.info('Finished processing match #%s', match_id)
