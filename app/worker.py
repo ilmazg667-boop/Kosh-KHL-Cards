@@ -16,7 +16,7 @@ logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(ascti
 logger=logging.getLogger('kosh.match_worker')
 MOSCOW=ZoneInfo('Europe/Moscow')
 # A regulation match lasts 60 simulation minutes; cap misconfigured Railway values.
-TICK=min(5.0,max(0.2,float(os.getenv('MATCH_SECOND_PER_MINUTE','0.5'))))
+TICK=min(5.0,max(1.0,float(os.getenv('MATCH_SECOND_PER_MINUTE','1.5'))))
 
 async def cup_player_nick(session, user_id):
     """Return a display name for a KHL Cup participant."""
@@ -937,28 +937,34 @@ async def process_match(match_id,bot):
             elif m.status=='completed':
                 should_finish=True
             else:
-                next_min=min(65 if any(e.get('minute')==65 for e in (m.events or [])) else 60,m.minute+1)
-                available=[e for e in (m.events or []) if e['minute']<=next_min]
+                match_events=m.events or []
+                end_minute=65 if any(e.get('minute')==65 for e in match_events) else 60
+                next_min=min(end_minute,m.minute+1)
+                available=[e for e in match_events if e.get('minute',next_min)<=next_min]
                 previous_index=m.event_index
-                to_send=[e for e in available[previous_index:] if e.get('type')!='shot']
-                m.minute=next_min
-                m.event_index=len(available)
+                event=available[previous_index] if previous_index<len(available) else None
+                # Drain events in chronological order, one Telegram event per tick.
+                # Keep the simulation minute fixed until every event from that minute is delivered.
+                if event is not None:
+                    m.event_index=previous_index+1
+                else:
+                    m.minute=next_min
                 m.updated_at=now()
-                done=m.minute>=(65 if any(e.get('minute')==65 for e in (m.events or [])) else 60)
+                done=m.minute>=end_minute and m.event_index>=len(match_events)
                 chat_ids=[m.home_user_id]+([m.away_user_id] if m.away_user_id else [])
                 home_name=m.home_name or 'Команда 1'
                 away_name=m.away_name or 'Команда 2'
-                if m.mode in ('cup','cup_bot'):
-                    home_user=await s.get(User,m.home_user_id)
-                    home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
-                    home_name=f'{home_nick} (@{home_user.username.lstrip("@")})' if home_user and home_user.username else home_nick
-                    away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
-                    away_nick=(away_user.team_name or away_user.first_name or ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}')) if away_user else 'Команда бота'
-                    away_name=f'{away_nick} (@{away_user.username.lstrip("@")})' if away_user and away_user.username else away_nick
-                prior_events=available[:previous_index]
-                live_home=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='home')
-                live_away=sum(1 for e in prior_events if e.get('type')=='goal' and e.get('side')=='away')
-                for event in to_send:
+                if event is not None and event.get('type')!='shot':
+                    if m.mode in ('cup','cup_bot'):
+                        home_user=await s.get(User,m.home_user_id)
+                        home_nick=(home_user.team_name or home_user.first_name or f'Игрок {m.home_user_id}') if home_user else f'Игрок {m.home_user_id}'
+                        home_name=f'{home_nick} (@{home_user.username.lstrip("@")})' if home_user and home_user.username else home_nick
+                        away_user=await s.get(User,m.away_user_id) if m.away_user_id else None
+                        away_nick=(away_user.team_name or away_user.first_name or ('Команда бота' if not m.away_user_id else f'Игрок {m.away_user_id}')) if away_user else 'Команда бота'
+                        away_name=f'{away_nick} (@{away_user.username.lstrip("@")})' if away_user and away_user.username else away_nick
+                    delivered_events=available[:previous_index]
+                    live_home=sum(1 for e in delivered_events if e.get('type')=='goal' and e.get('side')=='home')
+                    live_away=sum(1 for e in delivered_events if e.get('type')=='goal' and e.get('side')=='away')
                     minute=event.get('minute',next_min)
                     if event.get('type')=='goal':
                         if event.get('side')=='home':
@@ -966,26 +972,24 @@ async def process_match(match_id,bot):
                         else:
                             live_away+=1
                     if event.get('type')=='shootout_shot':
-                        series=f"\n🎯 Буллиты: {event.get('shootout_home',0)} — {event.get('shootout_away',0)}"
-                        messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {live_home}:{live_away} {away_name}{series}")
+                        series=f"\\n🎯 Буллиты: {event.get('shootout_home',0)} — {event.get('shootout_away',0)}"
+                        messages.append(f"⏱ {minute}' {event.get('text','')}\\n🏒 {home_name} {live_home}:{live_away} {away_name}{series}")
                     elif event.get('type')=='final':
-                        messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {m.home_score}:{m.away_score} {away_name}")
+                        messages.append(f"⏱ {minute}' {event.get('text','')}\\n🏒 {home_name} {m.home_score}:{m.away_score} {away_name}")
                     else:
-                        messages.append(f"⏱ {minute}' {event.get('text','')}\n🏒 {home_name} {live_home}:{live_away} {away_name}")
-                # Commit the event cursor before network I/O so DB connections and
-                # row locks are not held while Telegram responds.
-                await s.commit()
+                        messages.append(f"⏱ {minute}' {event.get('text','')}\\n🏒 {home_name} {live_home}:{live_away} {away_name}")
+                # Commit the event cursor before network I/O so DB connections and row locks
+                # are never held while Telegram responds.                await s.commit()
         if wait_for_preparation:
             await asyncio.sleep(0.5)
             continue
         if should_finish:
             await finish_match(match_id,bot)
             return
-        # Deliver all events for this simulation minute in one Telegram message per participant.
+        # Send each event as its own message; the next tick provides a readable pause.
         if messages and chat_ids:
-            minute_message='\n'.join(messages)
             for chat_id in dict.fromkeys(chat_ids):
-                await send(bot,chat_id,minute_message,parse_mode='HTML')
+                await send(bot,chat_id,messages[0],parse_mode='HTML')
         if done:
             break
         await asyncio.sleep(TICK)
