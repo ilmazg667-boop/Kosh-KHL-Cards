@@ -2882,7 +2882,7 @@ async def main():
         me=a if uid==o.sender_id else b; other=b if uid==o.sender_id else a
         p='sender' if uid==o.sender_id else 'receiver'; q='receiver' if p=='sender' else 'sender'
         n=lambda u: (u.first_name or ('@'+u.username if u.username else f'Игрок {u.id}')) if u else 'Игрок'
-        left=max(0,int(((o.expires_at.replace(tzinfo=o.expires_at.tzinfo or UTC) if o.expires_at else now())-now().astimezone(UTC)).total_seconds()))
+        left=max(0,int(((o.expires_at.replace(tzinfo=o.expires_at.tzinfo or timezone.utc) if o.expires_at else now())-now().astimezone(timezone.utc)).total_seconds()))
         lines=[f'🔁 ОБМЕН #{o.id}',f'👤 Вы: {n(me)}',f'🤝 Партнёр: {n(other)}',f'⏳ Осталось: {left//60}:{left%60:02d}']
         for label,ids in ((n(me),o.give_card_ids if p=='sender' else o.receive_card_ids),(n(other),o.receive_card_ids if p=='sender' else o.give_card_ids)):
             lines.append(f'🃏 Карточки {label}:')
