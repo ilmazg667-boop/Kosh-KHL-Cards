@@ -778,33 +778,59 @@ async def finish_match(match_id,bot):
                             by_id={entry.user_id:entry for entry in cup_entries}
                             max_points={uid:int(entry.points or 0)+2*remaining.get(uid,0)
                                         for uid,entry in by_id.items()}
+                            # Classify every entrant first, so guaranteed and eliminated
+                            # teams are never shown as contenders for the remaining slots.
+                            possible_ahead_by_id={}
+                            status_by_id={}
+                            for entry in cup_entries:
+                                uid=entry.user_id
+                                current_points=int(entry.points or 0)
+                                ceiling=max_points[uid]
+                                teams_ahead_now=sum(
+                                    1 for other in cup_entries
+                                    if other.user_id!=uid and int(other.points or 0)>ceiling
+                                )
+                                possible_ahead=sum(
+                                    1 for other in cup_entries
+                                    if other.user_id!=uid and max_points[other.user_id]>=current_points
+                                )
+                                possible_ahead_by_id[uid]=possible_ahead
+                                if teams_ahead_now>=playoff_size:
+                                    status_by_id[uid]='eliminated'
+                                elif possible_ahead<playoff_size:
+                                    status_by_id[uid]='qualified'
+                                else:
+                                    status_by_id[uid]='contending'
                             math_lines=['','📊 <b>МАТЕМАТИЧЕСКИЕ ШАНСЫ НА ПЛЕЙ-ОФФ</b>']
                             for entry in cup_entries:
                                 uid=entry.user_id
                                 player_label=html.escape(await cup_player_nick(public_session,uid))
                                 current_points=int(entry.points or 0)
                                 ceiling=max_points[uid]
-                                teams_ahead_now=sum(1 for other in cup_entries
-                                                    if other.user_id!=uid and int(other.points or 0)>ceiling)
-                                possible_ahead=sum(1 for other in cup_entries
-                                                   if other.user_id!=uid and max_points[other.user_id]>=current_points)
-                                if teams_ahead_now>=playoff_size:
+                                status=status_by_id[uid]
+                                if status=='eliminated':
+                                    teams_ahead_now=sum(
+                                        1 for other in cup_entries
+                                        if other.user_id!=uid and int(other.points or 0)>ceiling
+                                    )
                                     math_lines.append(
                                         f'❌ <b>{player_label}</b> — математически потерял шансы на плей-офф '
                                         f'(максимум {ceiling} очков; {teams_ahead_now} команд уже имеют больше).'
                                     )
-                                elif possible_ahead<playoff_size:
+                                elif status=='qualified':
                                     math_lines.append(
                                         f'✅ <b>{player_label}</b> — гарантировал выход в плей-офф.'
                                     )
                                 else:
-                                    can_pass=[html.escape((await cup_player_nick(public_session,other.user_id)))
-                                              for other in cup_entries if other.user_id!=uid
-                                              and max_points[other.user_id]>=current_points]
+                                    can_pass=[
+                                        html.escape(await cup_player_nick(public_session,other.user_id))
+                                        for other in cup_entries
+                                        if other.user_id!=uid and status_by_id[other.user_id]=='contending'
+                                    ]
                                     condition=(f'Для выхода нужно набрать как можно больше очков '
                                                f'(максимум {ceiling}) и завершить выше большинства конкурентов.')
                                     if can_pass:
-                                        condition+=' За место в топ-{0} ещё борются: {1}.'.format(
+                                        condition+=' За оставшиеся места в топ-{0} ещё борются: {1}.'.format(
                                             playoff_size,', '.join(can_pass[:8]))
                                     math_lines.append(
                                         f'🟡 <b>{player_label}</b> — сохраняет шансы. {condition}'
