@@ -822,18 +822,55 @@ async def finish_match(match_id,bot):
                                         f'✅ <b>{player_label}</b> — гарантировал выход в плей-офф.'
                                     )
                                 else:
-                                    can_pass=[
-                                        html.escape(await cup_player_nick(public_session,other.user_id))
-                                        for other in cup_entries
-                                        if other.user_id!=uid and status_by_id[other.user_id]=='contending'
+                                    own_remaining=[
+                                        row for row in league_rows
+                                        if uid in (row.home_user_id,row.away_user_id)
                                     ]
-                                    condition=(f'Для выхода нужно набрать как можно больше очков '
-                                               f'(максимум {ceiling}) и завершить выше большинства конкурентов.')
-                                    if can_pass:
-                                        condition+=' За оставшиеся места в топ-{0} ещё борются: {1}.'.format(
-                                            playoff_size,', '.join(can_pass[:8]))
+                                    today_remaining=[]
+                                    for own_row in own_remaining:
+                                        if not own_row.scheduled_at:
+                                            continue
+                                        own_time=own_row.scheduled_at
+                                        if own_time.tzinfo is None:
+                                            own_time=own_time.replace(tzinfo=MOSCOW)
+                                        else:
+                                            own_time=own_time.astimezone(MOSCOW)
+                                        if own_time.date()==current.date():
+                                            today_remaining.append(own_row)
+                                    # Teams already above this player's maximum are unavoidable;
+                                    # among the rest, enough must finish below that maximum.
+                                    locked_ahead=sum(
+                                        1 for other in cup_entries
+                                        if other.user_id!=uid and int(other.points or 0)>ceiling
+                                    )
+                                    rivals=[
+                                        other for other in cup_entries
+                                        if other.user_id!=uid
+                                        and int(other.points or 0)<=ceiling
+                                        and max_points[other.user_id]>=ceiling
+                                    ]
+                                    slots_left=max(0,playoff_size-locked_ahead)
+                                    must_drop=max(0,len(rivals)-max(0,slots_left-1))
+                                    if today_remaining:
+                                        own_condition=f'сегодня выиграть {len(today_remaining)} матч(а/ей)'
+                                        if len(own_remaining)>len(today_remaining):
+                                            own_condition+=f' и выиграть ещё {len(own_remaining)-len(today_remaining)} оставшихся'
+                                    elif own_remaining:
+                                        own_condition=f'выиграть все {len(own_remaining)} оставшихся матч(а/ей)'
+                                    else:
+                                        own_condition='сохранить текущие очки'
+                                    condition=f'Условие: {own_condition} (до {ceiling} очков).'
+                                    if must_drop:
+                                        rival_names=[
+                                            html.escape(await cup_player_nick(public_session,other.user_id))
+                                            for other in rivals
+                                        ]
+                                        condition+=(
+                                            f' Ещё минимум {must_drop} из {len(rivals)} команд '
+                                            f'({", ".join(rival_names[:8])}) должны набрать меньше {ceiling} очков.'
+                                        )
                                     math_lines.append(
-                                        f'🟡 <b>{player_label}</b> — сохраняет шансы. {condition}'
+                                        f'🟡 <b>{player_label}</b> — {condition}'
                                     )
                             public_text='\n'.join(result_lines+math_lines)
                             delivery_ok=True
