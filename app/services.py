@@ -335,6 +335,8 @@ async def confirm_trade(session,offer_id,user_id):
     offer=await session.scalar(select(TradeOffer).where(TradeOffer.id==offer_id).with_for_update())
     if not offer or offer.status!='negotiating' or user_id not in (offer.sender_id,offer.receiver_id): raise ValueError('Обмен сейчас недоступен.')
     if offer.expires_at and offer.expires_at.replace(tzinfo=offer.expires_at.tzinfo or UTC)<=now(): raise ValueError('Время на обмен истекло.')
+    has_assets=bool(offer.give_card_ids or offer.receive_card_ids or offer.sender_coins or offer.receiver_coins or offer.sender_gems or offer.receiver_gems)
+    if not has_assets: raise ValueError('Пустой обмен невозможен. Добавьте карточку, монеты или алмазы.')
     if user_id==offer.sender_id: offer.sender_confirmed=True
     else: offer.receiver_confirmed=True
     if not (offer.sender_confirmed and offer.receiver_confirmed):
