@@ -10,7 +10,7 @@ from .db import Session, init_db
 from .models import Match, MatchQueue, BattlePassProgress, User, OwnedCard, Card, AdminQuest, AdminQuestProgress, ClanMember, Clan, TournamentEntry, ClanTournamentEntry, DailyTournament, WeeklyClanTournament, WeeklyClanTournamentEntry, Auction, EconomyLedger, PackConfig, AppSetting, EventProgress, ReferralInvite, AuditLog, KhlCup, KhlCupEntry, KhlCupMatch
 from .game import simulate, team_power, chemistry, chemistry_level, chemistry_bonus_percent, record_chemistry_progress, record_chemistry_match, league_for_rating, PACKS, rarity_pick, adjust_pack_odds
 from .allstar import process_allstar
-from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, pack_card_exclusion, unique_player_cards
+from .services import now, ensure_season, season_key, BP_MAX_XP, bp_level_from_xp, bp_xp_required, ensure_bp_xp_curve, ensure_daily_tournament, progress_after_match, settle_auction, expire_trade_offers, repair_stale_trade_card_locks, pack_card_exclusion, unique_player_cards
 
 logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(asctime)s %(levelname)s [match-worker] %(message)s')
 logger=logging.getLogger('kosh.match_worker')
@@ -2176,6 +2176,9 @@ async def run_worker():
                     await expire_challenges(s,bot)
                     await expire_match_searches(s,bot)
                     expired_trades=await expire_trade_offers(s)
+                    repaired_trade_locks=await repair_stale_trade_card_locks(s)
+                    if repaired_trade_locks:
+                        logger.warning('Repaired %s stale trade card locks',repaired_trade_locks)
                     for oid,sender_id,receiver_id,old_status,sender_mid,receiver_mid in expired_trades:
                         reason='Приглашение не принято за 10 минут.' if old_status=='pending' else 'Время на согласование обмена (15 минут) истекло.'
                         for chat_id,message_id in ((sender_id,sender_mid),(receiver_id,receiver_mid)):
