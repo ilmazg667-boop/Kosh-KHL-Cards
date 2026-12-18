@@ -16,7 +16,7 @@ logging.basicConfig(level=os.getenv('LOG_LEVEL','INFO').upper(), format='%(ascti
 logger=logging.getLogger('kosh.match_worker')
 MOSCOW=ZoneInfo('Europe/Moscow')
 # A regulation match lasts 60 simulation minutes; cap misconfigured Railway values.
-TICK=min(5.0,max(1.0,float(os.getenv('MATCH_SECOND_PER_MINUTE','1.5'))))
+TICK=min(5.0,max(0.2,float(os.getenv('MATCH_SECOND_PER_MINUTE','0.5'))))
 
 async def cup_player_nick(session, user_id):
     """Return a display name for a KHL Cup participant."""
