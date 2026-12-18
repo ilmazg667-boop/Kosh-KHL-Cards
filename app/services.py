@@ -440,6 +440,31 @@ async def settle_auction(session,a):
         if oc and owner and oc.user_id==owner.id: oc.locked=False
     auction.status='completed'; await session.commit(); return True
 
+async def repair_stale_trade_card_locks(session):
+    """Release cards left locked by offers that are no longer active."""
+    offers=(await session.scalars(select(TradeOffer).where(
+        TradeOffer.status.in_(['cancelled','expired','declined'])
+    ))).all()
+    changed=0
+    for offer in offers:
+        sides=((offer.give_card_ids or [],offer.sender_id),(offer.receive_card_ids or [],offer.receiver_id))
+        for card_ids,owner_id in sides:
+            for cid in card_ids:
+                oc=await session.get(OwnedCard,cid)
+                if not oc or oc.user_id!=owner_id or not oc.locked:
+                    continue
+                active_auction=await session.scalar(select(Auction.id).where(
+                    Auction.owned_card_id==cid,Auction.status.in_(['submitted','active'])
+                ).limit(1))
+                if active_auction:
+                    continue
+                oc.locked=False
+                changed+=1
+    if changed:
+        await session.commit()
+    return changed
+
+
 async def expire_trade_offers(session):
     offers=(await session.scalars(select(TradeOffer).where(TradeOffer.status.in_(['pending','negotiating']),TradeOffer.expires_at.is_not(None),TradeOffer.expires_at<=now()).with_for_update())).all()
     expired=[]
