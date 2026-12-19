@@ -4383,6 +4383,7 @@ async def main():
             if cup and cup.status in ('running','playoffs'):
                 kb.button(text='📋 Регулярка',callback_data='khlview:regular')
                 kb.button(text='🏆 Плей-офф',callback_data='khlview:playoff')
+                kb.button(text='📊 Выходы в плей-офф',callback_data='khlview:conditions')
             kb.button(text='⬅️ Главное меню',callback_data='player:home')
             kb.adjust(1)
         await m.answer('\n'.join(lines),parse_mode='HTML',reply_markup=kb.as_markup())
@@ -4390,7 +4391,7 @@ async def main():
     @dp.callback_query(F.data.startswith('khlview:'))
     async def khl_cup_view(c:CallbackQuery):
         view=c.data.split(':',1)[1]
-        if view not in ('regular','playoff'):
+        if view not in ('regular','playoff','conditions'):
             await c.answer('Раздел не найден.',show_alert=True); return
         current=now().astimezone(MOSCOW)
         monday=current.date()-timedelta(days=current.weekday())
@@ -4418,53 +4419,57 @@ async def main():
                         name=(u.team_name or u.first_name or f'Игрок {e.user_id}') if u else f'Игрок {e.user_id}'
                         if u and u.username: name+=f' (@{u.username.lstrip("@")})'
                         lines.append(f'{place}. {html.escape(name)} — {e.points} очк. · {e.games} матч. · {e.wins} побед · {e.goals} голов')
-                    # Show live playoff qualification scenarios directly in the Regular Season tab.
-                    league_rows=(await s.scalars(select(KhlCupMatch).where(
-                        KhlCupMatch.cup_id==cup.id,
-                        KhlCupMatch.stage=='league',
-                        KhlCupMatch.status!='completed'
-                    ))).all()
-                    remaining={entry.user_id:0 for entry in entries}
-                    for pending in league_rows:
-                        if pending.home_user_id in remaining:
-                            remaining[pending.home_user_id]+=1
-                        if pending.away_user_id in remaining:
-                            remaining[pending.away_user_id]+=1
-                    ceiling={entry.user_id:int(entry.points or 0)+2*remaining[entry.user_id] for entry in entries}
-                    lines.extend(['','📊 <b>УСЛОВИЯ ВЫХОДА В ПЛЕЙ-ОФФ</b>',
-                                  f'В плей-офф проходят первые {int(cup.playoff_size or 8)} игроков.'])
-                    for entry in entries:
-                        uid=entry.user_id
-                        player=await s.get(User,uid)
-                        player_name=(player.team_name or player.first_name or f'Игрок {uid}') if player else f'Игрок {uid}'
-                        label=html.escape(player_name)
-                        current_points=int(entry.points or 0)
-                        max_points=ceiling[uid]
-                        ahead_now=sum(1 for other in entries if other.user_id!=uid and int(other.points or 0)>max_points)
-                        possible_ahead=sum(1 for other in entries if other.user_id!=uid and ceiling[other.user_id]>=current_points)
-                        if ahead_now>=int(cup.playoff_size or 8):
-                            lines.append(f'❌ <b>{label}</b> — не выходит в плей-офф: математически потерял шансы (максимум {max_points} очков).')
-                            continue
-                        if possible_ahead<int(cup.playoff_size or 8):
-                            lines.append(f'✅ <b>{label}</b> — уже гарантировал выход в плей-офф.')
-                            continue
-                        own_games=[game for game in league_rows if uid in (game.home_user_id,game.away_user_id)]
-                        if not own_games:
-                            lines.append(f'🟡 <b>{label}</b> — пока сохраняет шансы; следите за результатами конкурентов.')
-                            continue
-                        key_rivals=[]
-                        for game in own_games:
-                            opponent_id=game.away_user_id if game.home_user_id==uid else game.home_user_id
-                            opponent=next((candidate for candidate in entries if candidate.user_id==opponent_id),None)
-                            if opponent and int(opponent.points or 0)>=current_points and ceiling[opponent_id]>=current_points:
-                                opponent_user=await s.get(User,opponent_id)
-                                opponent_name=(opponent_user.team_name or opponent_user.first_name or f'Игрок {opponent_id}') if opponent_user else f'Игрок {opponent_id}'
-                                if opponent_name not in key_rivals:
-                                    key_rivals.append(opponent_name)
-                        condition=f'нужно выиграть оставшиеся {len(own_games)} матч(а/ей) (максимум {max_points} очков)'
-                        if key_rivals:
-                            condition+='; особенно важны победы над: '+', '.join(html.escape(n) for n in key_rivals)
-                        lines.append(f'🟡 <b>{label}</b> — ещё может выйти: {condition}.')
+
+            elif view=='conditions':
+                lines=['📊 <b>КУБОК КХЛ · УСЛОВИЯ ВЫХОДА В ПЛЕЙ-ОФФ</b>','',
+                       f'В плей-офф проходят первые {int(cup.playoff_size or 8)} игроков.']
+                league_rows=(await s.scalars(select(KhlCupMatch).where(
+                    KhlCupMatch.cup_id==cup.id,
+                    KhlCupMatch.stage=='league',
+                    KhlCupMatch.status!='completed'
+                ))).all()
+                remaining={entry.user_id:0 for entry in entries}
+                for pending in league_rows:
+                    if pending.home_user_id in remaining:
+                        remaining[pending.home_user_id]+=1
+                    if pending.away_user_id in remaining:
+                        remaining[pending.away_user_id]+=1
+                ceiling={entry.user_id:int(entry.points or 0)+2*remaining[entry.user_id] for entry in entries}
+                for entry in entries:
+                    uid=entry.user_id
+                    player=await s.get(User,uid)
+                    player_name=(player.team_name or player.first_name or f'Игрок {uid}') if player else f'Игрок {uid}'
+                    username=f' (@{player.username.lstrip("@")})' if player and player.username else ''
+                    label=html.escape(player_name+username)
+                    current_points=int(entry.points or 0)
+                    max_points=ceiling[uid]
+                    playoff_size=int(cup.playoff_size or 8)
+                    ahead_now=sum(1 for other in entries if other.user_id!=uid and int(other.points or 0)>max_points)
+                    possible_ahead=sum(1 for other in entries if other.user_id!=uid and ceiling[other.user_id]>=current_points)
+                    if ahead_now>=playoff_size:
+                        lines.append(f'❌ <b>{label}</b> — не выходит в плей-офф: математически потерял шансы (максимум {max_points} очков).')
+                        continue
+                    if possible_ahead<playoff_size:
+                        lines.append(f'✅ <b>{label}</b> — уже гарантировал выход в плей-офф.')
+                        continue
+                    own_games=[game for game in league_rows if uid in (game.home_user_id,game.away_user_id)]
+                    if not own_games:
+                        lines.append(f'🟡 <b>{label}</b> — сохраняет шансы; следите за результатами конкурентов.')
+                        continue
+                    rival_names=[]
+                    for game in own_games:
+                        opponent_id=game.away_user_id if game.home_user_id==uid else game.home_user_id
+                        opponent=next((candidate for candidate in entries if candidate.user_id==opponent_id),None)
+                        if opponent and int(opponent.points or 0)>=current_points and ceiling[opponent_id]>=current_points:
+                            opponent_user=await s.get(User,opponent_id)
+                            if opponent_user:
+                                opponent_name=opponent_user.team_name or opponent_user.first_name or f'Игрок {opponent_id}'
+                                opponent_tag=f' (@{opponent_user.username.lstrip("@")})' if opponent_user.username else ''
+                                rival_names.append(html.escape(opponent_name+opponent_tag))
+                    condition=f'нужно выиграть оставшиеся {len(own_games)} матч(а/ей) (максимум {max_points} очков)'
+                    if rival_names:
+                        condition+='; важные матчи против: '+', '.join(dict.fromkeys(rival_names))
+                    lines.append(f'🟡 <b>{label}</b> — ещё может выйти: {condition}.')
             else:
                 lines=['🏆 <b>КУБОК КХЛ · ПЛЕЙ-ОФФ</b>','Серии до 4 побед, максимум 7 матчей.','']
                 lines.append('<b>СЕРИИ И РЕЗУЛЬТАТЫ</b>')
