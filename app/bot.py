@@ -4440,9 +4440,8 @@ async def main():
                     player=await s.get(User,uid)
                     raw_team=(player.team_name or '').strip() if player else ''
                     raw_first=(player.first_name or '').strip() if player else ''
-                    player_name=raw_team if raw_team and raw_team not in ('.','-','—') else raw_first
-                    if not player_name or player_name in ('.','-','—'):
-                        player_name=f'Игрок {uid}'
+                    # Точка и дефис могут быть настоящими никами игрока — не подменяем их.
+                    player_name=raw_team or raw_first or f'Игрок {uid}'
                     username=f' (@{player.username.lstrip("@")})' if player and player.username else ''
                     label=html.escape(player_name+username)
                     current_points=int(entry.points or 0)
