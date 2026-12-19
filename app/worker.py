@@ -801,6 +801,18 @@ async def finish_match(match_id,bot):
                                     status_by_id[uid]='qualified'
                                 else:
                                     status_by_id[uid]='contending'
+                            # Send a short personal alert when qualification becomes mathematically certain.
+                            for entry in cup_entries:
+                                if status_by_id.get(entry.user_id)!='qualified':
+                                    continue
+                                qualification_key=f'khl_cup_qualified_notice:{cup_match.cup_id}:{entry.user_id}'
+                                qualification_marker=await public_session.get(AppSetting,qualification_key)
+                                if not qualification_marker:
+                                    qualification_text=('✅ <b>ВЫ ВЫШЛИ В ПЛЕЙ-ОФФ КУБКА КХЛ!</b>\n'
+                                        f'🏒 Вы гарантировали место в топ-{playoff_size}.\n'
+                                        'Расписание раунда и соперник придут отдельным сообщением.')
+                                    if await send(bot,entry.user_id,qualification_text,parse_mode='HTML'):
+                                        public_session.add(AppSetting(setting_key=qualification_key,setting_value='sent'))
                             math_lines=['','📊 <b>МАТЕМАТИЧЕСКИЕ ШАНСЫ НА ПЛЕЙ-ОФФ</b>']
                             for entry in cup_entries:
                                 uid=entry.user_id
@@ -1510,12 +1522,14 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
             is_bot_match=False,stage=stage,scheduled_at=scheduled_at
         ))
         notifications.append((bye,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\nВы проходите раунд автоматически. Следующий раунд будет назначен после завершения всех серий текущего раунда.'))
-    start_now=not scheduled_at or scheduled_at<=now()
     for series_no,(first_id,second_id) in enumerate(pairings,1):
         home=await session.get(User,first_id)
         away=await session.get(User,second_id)
         home_name=(f"{(home.team_name or home.first_name or f'Игрок {first_id}')} (@{home.username.lstrip('@')})" if home and home.username else ((home.team_name or home.first_name or f'Игрок {first_id}') if home else f'Игрок {first_id}'))
         away_name=(f"{(away.team_name or away.first_name or f'Игрок {second_id}')} (@{away.username.lstrip('@')})" if away and away.username else ((away.team_name or away.first_name or f'Игрок {second_id}') if away else f'Игрок {second_id}'))
+        game_time=scheduled_at+timedelta(minutes=(series_no-1)*10) if scheduled_at else None
+        game_schedule_label=(game_time.strftime('%d.%m.%Y в %H:%M МСК') if game_time else schedule_label)
+        start_now=not game_time or game_time<=now()
         match=None
         if start_now:
             match=Match(mode='cup',status='queued',home_user_id=first_id,away_user_id=second_id,
