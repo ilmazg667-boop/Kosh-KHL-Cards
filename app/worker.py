@@ -1538,10 +1538,10 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
             await session.flush()
         session.add(KhlCupMatch(cup_id=cup.id,round_no=round_no,match_index=series_no*10+1,
             match_id=match.id if match else None,home_user_id=first_id,away_user_id=second_id,
-            status='queued' if match else 'scheduled',is_bot_match=False,stage=stage,scheduled_at=scheduled_at))
+            status='queued' if match else 'scheduled',is_bot_match=False,stage=stage,scheduled_at=game_time))
         notifications.extend([
-            (first_id,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\n📅 Расписание вашей серии:\n{home_name} — {away_name}\n🕒 Первый матч: <b>{schedule_label}</b>\nСерия до 4 побед (максимум 7 матчей).'),
-            (second_id,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\n📅 Расписание вашей серии:\n{home_name} — {away_name}\n🕒 Первый матч: <b>{schedule_label}</b>\nСерия до 4 побед (максимум 7 матчей).')
+            (first_id,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\n📅 Расписание вашей серии:\n{home_name} — {away_name}\n🕒 Первый матч: <b>{game_schedule_label}</b>\nСерия до 4 побед (максимум 7 матчей).'),
+            (second_id,f'🏆 <b>ПЛЕЙ-ОФФ · РАУНД {display_round}</b>\n📅 Расписание вашей серии:\n{home_name} — {away_name}\n🕒 Первый матч: <b>{game_schedule_label}</b>\nСерия до 4 побед (максимум 7 матчей).')
         ])
     await session.flush()
     return notifications
