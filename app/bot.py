@@ -4438,12 +4438,23 @@ async def main():
                 for entry in entries:
                     uid=entry.user_id
                     player=await s.get(User,uid)
-                    player_name=(player.team_name or player.first_name or f'Игрок {uid}') if player else f'Игрок {uid}'
+                    raw_team=(player.team_name or '').strip() if player else ''
+                    raw_first=(player.first_name or '').strip() if player else ''
+                    player_name=raw_team if raw_team and raw_team not in ('.','-','—') else raw_first
+                    if not player_name or player_name in ('.','-','—'):
+                        player_name=f'Игрок {uid}'
                     username=f' (@{player.username.lstrip("@")})' if player and player.username else ''
                     label=html.escape(player_name+username)
                     current_points=int(entry.points or 0)
                     max_points=ceiling[uid]
                     playoff_size=int(cup.playoff_size or 8)
+                    if cup.status=='playoffs' or not league_rows:
+                        place=next((i for i,candidate in enumerate(entries,1) if candidate.user_id==uid),len(entries)+1)
+                        if place<=playoff_size:
+                            lines.append(f'✅ <b>{label}</b> — вышел в плей-офф (место {place}, {current_points} очков).')
+                        else:
+                            lines.append(f'❌ <b>{label}</b> — не вышел в плей-офф (место {place}, {current_points} очков).')
+                        continue
                     ahead_now=sum(1 for other in entries if other.user_id!=uid and int(other.points or 0)>max_points)
                     possible_ahead=sum(1 for other in entries if other.user_id!=uid and ceiling[other.user_id]>=current_points)
                     if ahead_now>=playoff_size:
