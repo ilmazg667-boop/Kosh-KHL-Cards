@@ -7093,6 +7093,13 @@ async def main():
                 if not a or a.status!='submitted' or not card:
                     await c.answer('Заявка уже недоступна.',show_alert=True); return
             admin_auction_steps[c.from_user.id]={'auction_id':aid,'step':'start'}
+            async with Session() as state_session:
+                state_key=f'admin_auction_state:{c.from_user.id}'
+                saved=await state_session.get(AppSetting,state_key)
+                payload=json.dumps(admin_auction_steps[c.from_user.id],ensure_ascii=False)
+                if saved is None: state_session.add(AppSetting(setting_key=state_key,setting_value=payload))
+                else: saved.setting_value=payload
+                await state_session.commit()
             await c.message.answer(f'Запускаем аукцион: {card.player_name} · {card.ovr} OVR.\nШаг 1 из 5. Введите начальную цену в монетах.')
         elif action[1]=='auction_cancel':
             await c.message.answer('Отмена аукционов отключена. Запущенный аукцион автоматически завершится по таймеру.',reply_markup=admin_back_keyboard())
@@ -9165,6 +9172,15 @@ async def main():
     async def admin_auction_wizard(m:Message):
         if not admin(m.from_user.id): admin_auction_steps.pop(m.from_user.id,None); return
         state=admin_auction_steps.get(m.from_user.id)
+        if state is None:
+            async with Session() as state_session:
+                saved=await state_session.get(AppSetting,f'admin_auction_state:{m.from_user.id}')
+                try: state=json.loads(saved.setting_value) if saved else None
+                except (TypeError,ValueError): state=None
+            if state: admin_auction_steps[m.from_user.id]=state
+        if not state:
+            await m.answer('Состояние запуска аукциона не найдено. Откройте заявку заново в админ-панели → Аукционы.')
+            return
         prompts={'step':'Шаг 2 из 5. Введите шаг повышения ставки.','hours':'Шаг 3 из 5. Укажите срок: 2ч, 90м или 1ч30м (максимум 720 часов).','minprice':'Шаг 4 из 5. Введите минимальную цену продажи.','maxbid':'Шаг 5 из 5. Введите максимальную ставку (лимит).'}
         raw_value=(m.text or '').strip()
         try: value=int(raw_value)
@@ -9184,6 +9200,13 @@ async def main():
             state['duration_minutes']=duration_minutes; state['step']='minprice'; await m.answer(prompts['minprice'])
         elif state['step']=='minprice':
             state['min_price']=value; state['step']='maxbid'; await m.answer(prompts['maxbid'])
+        if state.get('step') not in ('maxbid',):
+            async with Session() as state_session:
+                saved=await state_session.get(AppSetting,f'admin_auction_state:{m.from_user.id}')
+                payload=json.dumps(state,ensure_ascii=False)
+                if saved is None: state_session.add(AppSetting(setting_key=f'admin_auction_state:{m.from_user.id}',setting_value=payload))
+                else: saved.setting_value=payload
+                await state_session.commit()
         elif state['step']=='maxbid':
             if value<state['start'] or value<state['min_price']:
                 await m.answer('Максимальная ставка не может быть ниже начальной или минимальной цены. Введите ещё раз.'); return
@@ -9204,6 +9227,10 @@ async def main():
                 card=await notify_session.get(Card,owned.card_id) if owned else None
                 if auction and card:
                     await notify_auction_players(m.bot,owner_id,auction.id,card.player_name,card.ovr,auction.start_price,auction.ends_at)
+            async with Session() as state_session:
+                saved=await state_session.get(AppSetting,f'admin_auction_state:{m.from_user.id}')
+                if saved: await state_session.delete(saved)
+                await state_session.commit()
             await m.answer('✅ Аукцион запущен. Игрокам отправлены уведомления (владелец исключён).',reply_markup=admin_back_keyboard())
 
     @dp.message(Command('auction_queue'))
