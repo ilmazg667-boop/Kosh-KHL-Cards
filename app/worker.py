@@ -1527,7 +1527,8 @@ async def _create_khl_cup_round(session, cup, participants, bot, stage='playoff'
         away=await session.get(User,second_id)
         home_name=(f"{(home.team_name or home.first_name or f'Игрок {first_id}')} (@{home.username.lstrip('@')})" if home and home.username else ((home.team_name or home.first_name or f'Игрок {first_id}') if home else f'Игрок {first_id}'))
         away_name=(f"{(away.team_name or away.first_name or f'Игрок {second_id}')} (@{away.username.lstrip('@')})" if away and away.username else ((away.team_name or away.first_name or f'Игрок {second_id}') if away else f'Игрок {second_id}'))
-        game_time=scheduled_at+timedelta(minutes=(series_no-1)*10) if scheduled_at else None
+        # Start every series in the round together; the 10-minute interval applies only between games within each series.
+        game_time=scheduled_at
         game_schedule_label=(game_time.strftime('%d.%m.%Y в %H:%M МСК') if game_time else schedule_label)
         start_now=not game_time or game_time<=now()
         match=None
