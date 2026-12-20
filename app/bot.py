@@ -8548,6 +8548,89 @@ async def main():
         except Exception: pass
         await m.answer('Баланс KOSH COINS изменён.')
 
+    @dp.message(Command('weakestteam'))
+    async def admin_weakest_team(m):
+        if not admin(m.from_user.id):
+            return
+        try:
+            parts=(m.text or '').split()
+            if len(parts)!=2:
+                raise ValueError()
+            uid=int(parts[1])
+        except (ValueError,TypeError):
+            await m.answer('Формат: /weakestteam ID_ИГРОКА')
+            return
+        async with Session() as s:
+            user=await s.get(User,uid)
+            if not user:
+                await m.answer('Игрок с таким ID не найден.')
+                return
+            owned=(await s.scalars(
+                select(OwnedCard).where(OwnedCard.user_id==uid).with_for_update()
+            )).all()
+            cards={}
+            for oc in owned:
+                card=await s.get(Card,oc.card_id)
+                if card:
+                    cards[oc.id]=card
+            chosen={}
+            for pos in POSITIONS:
+                fixed=next((oc for oc in owned if oc.slot==pos and oc.locked),None)
+                if fixed:
+                    chosen[pos]=fixed
+                    continue
+                candidates=[
+                    oc for oc in owned
+                    if not oc.locked and cards.get(oc.id)
+                    and cards[oc.id].position==pos
+                ]
+                if not candidates:
+                    await m.answer(
+                        f'Нельзя собрать полный слабейший состав: у игрока {uid} '
+                        f'нет доступной карточки на позицию {pos}. Состав не изменён.'
+                    )
+                    return
+                chosen[pos]=min(
+                    candidates,
+                    key=lambda oc:(int(cards[oc.id].ovr or 0),int(oc.id))
+                )
+            targets={oc.id:pos for pos,oc in chosen.items()}
+            changed=False
+            for oc in owned:
+                target=targets.get(oc.id,'')
+                if oc.slot!=target:
+                    if oc.locked:
+                        await m.answer('Не удалось изменить состав: найдена заблокированная карточка. Состав не изменён.')
+                        return
+                    if oc.slot:
+                        oc.slot=''
+                        changed=True
+            if changed:
+                await s.flush()
+            for oc in owned:
+                target=targets.get(oc.id,'')
+                if oc.slot!=target:
+                    oc.slot=target
+                    changed=True
+            await audit(s,m.from_user.id,'weakestteam',uid,'; '.join(
+                f'{pos}: {cards[oc.id].player_name} ({cards[oc.id].ovr} OVR)'
+                for pos,oc in chosen.items()
+            ))
+            await s.commit()
+            lines=[
+                f'• {html.escape(cards[oc.id].player_name)} — {pos}, {cards[oc.id].ovr} OVR'
+                for pos,oc in chosen.items()
+            ]
+        report=(
+            f'🛡 <b>Администратор установил слабейший состав</b>\n'
+            f'Игрок: <code>{uid}</code>\n\n'+'\n'.join(lines)
+        )
+        await m.answer(f'✅ Слабейший состав установлен игроку {uid}.')
+        try:
+            await m.bot.send_message(uid,report,parse_mode='HTML')
+        except Exception:
+            pass
+
     @dp.message(Command('givecard'))
     async def givecard(m):
         if not admin(m.from_user.id): return
