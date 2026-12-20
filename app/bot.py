@@ -8565,69 +8565,38 @@ async def main():
             if not user:
                 await m.answer('Игрок с таким ID не найден.')
                 return
-            owned=(await s.scalars(
-                select(OwnedCard).where(OwnedCard.user_id==uid).with_for_update()
-            )).all()
-            cards={}
-            for oc in owned:
-                card=await s.get(Card,oc.card_id)
-                if card:
-                    cards[oc.id]=card
-            chosen={}
+            issued=[]
             for pos in POSITIONS:
-                fixed=next((oc for oc in owned if oc.slot==pos and oc.locked),None)
-                if fixed:
-                    chosen[pos]=fixed
-                    continue
-                candidates=[
-                    oc for oc in owned
-                    if not oc.locked and cards.get(oc.id)
-                    and cards[oc.id].position==pos
-                ]
-                if not candidates:
+                card=await s.scalar(
+                    select(Card).where(Card.position==pos,Card.active.is_(True))
+                    .order_by(Card.ovr.asc(),Card.id.asc()).limit(1)
+                )
+                if not card:
                     await m.answer(
-                        f'Нельзя собрать полный слабейший состав: у игрока {uid} '
-                        f'нет доступной карточки на позицию {pos}. Состав не изменён.'
+                        f'Не найдена карточка для позиции {pos}. '
+                        'Ни одна карточка не выдана.'
                     )
                     return
-                chosen[pos]=min(
-                    candidates,
-                    key=lambda oc:(int(cards[oc.id].ovr or 0),int(oc.id))
-                )
-            targets={oc.id:pos for pos,oc in chosen.items()}
-            changed=False
-            for oc in owned:
-                target=targets.get(oc.id,'')
-                if oc.slot!=target:
-                    if oc.locked:
-                        await m.answer('Не удалось изменить состав: найдена заблокированная карточка. Состав не изменён.')
-                        return
-                    if oc.slot:
-                        oc.slot=''
-                        changed=True
-            if changed:
-                await s.flush()
-            for oc in owned:
-                target=targets.get(oc.id,'')
-                if oc.slot!=target:
-                    oc.slot=target
-                    changed=True
-            await audit(s,m.from_user.id,'weakestteam',uid,'; '.join(
-                f'{pos}: {cards[oc.id].player_name} ({cards[oc.id].ovr} OVR)'
-                for pos,oc in chosen.items()
-            ))
+                issued.append(card)
+            for card in issued:
+                s.add(OwnedCard(user_id=uid,card_id=card.id,slot=''))
+            await audit(
+                s,m.from_user.id,'weakestteam',uid,
+                '; '.join(f'{card.player_name} ({card.position}, {card.ovr} OVR)' for card in issued)
+            )
             await s.commit()
             lines=[
-                f'• {html.escape(cards[oc.id].player_name)} — {pos}, {cards[oc.id].ovr} OVR'
-                for pos,oc in chosen.items()
+                f'• {html.escape(card.player_name)} — {card.position}, {card.ovr} OVR'
+                for card in issued
             ]
-        report=(
-            f'🛡 <b>Администратор установил слабейший состав</b>\n'
-            f'Игрок: <code>{uid}</code>\n\n'+'\n'.join(lines)
-        )
-        await m.answer(f'✅ Слабейший состав установлен игроку {uid}.')
+        await m.answer(f'✅ Выдал игроку {uid} слабейший состав из 6 карточек.')
         try:
-            await m.bot.send_message(uid,report,parse_mode='HTML')
+            await m.bot.send_message(
+                uid,
+                '🎁 <b>Вам выдан слабейший состав!</b>\n\n'+'\n'.join(lines)+
+                '\n\nКарточки добавлены в вашу коллекцию. Соберите из них команду.',
+                parse_mode='HTML'
+            )
         except Exception:
             pass
 
