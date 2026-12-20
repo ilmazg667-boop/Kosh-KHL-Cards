@@ -7826,6 +7826,11 @@ async def main():
         if not admin(m.from_user.id): return
         admin_steps.pop(m.from_user.id,None)
         admin_auction_steps.pop(m.from_user.id,None)
+        async with Session() as session:
+            saved=await session.get(AppSetting,f'admin_auction_state:{m.from_user.id}')
+            if saved is not None:
+                await session.delete(saved)
+                await session.commit()
         await m.answer('❎ Пошаговый ввод отменён.',reply_markup=admin_keyboard())
 
     @dp.callback_query(F.data.startswith('banloot:'))
@@ -9168,9 +9173,9 @@ async def main():
                 f'Матчи: {matches}\nАктивные лоты: {listings}'
             )
 
-    @dp.message(lambda m: m.from_user.id in admin_auction_steps)
+    @dp.message(lambda m: bool(m.from_user and admin(m.from_user.id)))
     async def admin_auction_wizard(m:Message):
-        if not admin(m.from_user.id): admin_auction_steps.pop(m.from_user.id,None); return
+        if not admin(m.from_user.id): return
         state=admin_auction_steps.get(m.from_user.id)
         if state is None:
             async with Session() as state_session:
@@ -9178,8 +9183,9 @@ async def main():
                 try: state=json.loads(saved.setting_value) if saved else None
                 except (TypeError,ValueError): state=None
             if state: admin_auction_steps[m.from_user.id]=state
+        # This handler is also the persistent-state fallback after a restart;
+        # unrelated admin messages must continue through their own handlers.
         if not state:
-            await m.answer('Состояние запуска аукциона не найдено. Откройте заявку заново в админ-панели → Аукционы.')
             return
         prompts={'step':'Шаг 2 из 5. Введите шаг повышения ставки.','hours':'Шаг 3 из 5. Укажите срок: 2ч, 90м или 1ч30м (максимум 720 часов).','minprice':'Шаг 4 из 5. Введите минимальную цену продажи.','maxbid':'Шаг 5 из 5. Введите максимальную ставку (лимит).'}
         raw_value=(m.text or '').strip()
