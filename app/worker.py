@@ -1363,15 +1363,22 @@ async def process_ban_loot_giveaway(bot):
                        details=f'participants={len(recipient_ids)};cards={moved_cards};coins={coins};gems={gems}'))
         await s.commit()
     for user in recipients:
-        card_count=card_wins.get(user.id,0)
+        won_cards=card_wins.get(user.id,[])
         currency=currency_wins.get(user.id,[])
-        if card_count or currency:
+        if won_cards or currency:
             parts=[]
-            if card_count:
-                parts.append(f'🃏 Карточек: {card_count}')
+            if won_cards:
+                parts.append(f'🃏 <b>Карточки ({len(won_cards)}):</b>')
+                for card in won_cards:
+                    player=html.escape(str(card.get('player_name') or 'Карточка'))
+                    club=html.escape(str(card.get('club') or '—'))
+                    position=html.escape(str(card.get('position') or '—'))
+                    rarity=html.escape(str(card.get('rarity') or '—'))
+                    ovr=html.escape(str(card.get('ovr') if card.get('ovr') is not None else '—'))
+                    parts.append(f'• <b>{player}</b> — {club} · {position} · OVR {ovr} · {rarity}')
             if currency:
-                parts.append('Валюта: '+', '.join(currency))
-            await send(bot,user.id,'🎉 <b>Вы выиграли в раздаче имущества!</b>\n'+'\n'.join(parts)+'\nНаграды уже добавлены в ваш аккаунт.',parse_mode='HTML')
+                parts.append('<b>Валюта:</b> '+', '.join(currency))
+            await send(bot,user.id,'🎉 <b>Вы выиграли в раздаче имущества!</b>\n'+'\n'.join(parts)+'\n\nНаграды уже добавлены в ваш аккаунт.',parse_mode='HTML')
         else:
             await send(bot,user.id,'🎲 Раздача завершена. В этот раз вам ничего не выпало — удачи в следующий раз!')
     logger.info('Banned-loot giveaway completed: banned_user=%s participants=%s cards=%s coins=%s gems=%s',banned_id,len(recipients),moved_cards,coins,gems)
