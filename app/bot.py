@@ -8764,6 +8764,13 @@ async def main():
     async def weakestteam_admin_input(m:Message):
         if not m.from_user or not admin(m.from_user.id) or not m.text:
             return
+        # This broad text handler is registered before the auction wizard and
+        # otherwise consumes every admin message. Forward active auction input.
+        async with Session() as check_session:
+            auction_state=await check_session.get(AppSetting,f'admin_auction_state:{m.from_user.id}')
+        if auction_state is not None:
+            await admin_auction_wizard(m)
+            return
         key=f'weakestteam_state:{m.from_user.id}'
         async with Session() as s:
             state=await s.get(AppSetting,key)
