@@ -2875,18 +2875,27 @@ async def main():
         kb.button(text='🔒 Подтвердить обмен',callback_data=f'trade:confirm:{oid}')
         kb.button(text='❌ Отменить обмен',callback_data=f'trade:cancel:{oid}'); kb.adjust(1); return kb.as_markup()
     async def trade_text(s,o,uid):
-        a=await s.get(User,o.sender_id); b=await s.get(User,o.receiver_id)
+        users=(await s.scalars(select(User).where(User.id.in_([o.sender_id,o.receiver_id])))).all()
+        user_by_id={u.id:u for u in users}
+        a=user_by_id.get(o.sender_id); b=user_by_id.get(o.receiver_id)
         me=a if uid==o.sender_id else b; other=b if uid==o.sender_id else a
         p='sender' if uid==o.sender_id else 'receiver'; q='receiver' if p=='sender' else 'sender'
         n=lambda u: (u.first_name or ('@'+u.username if u.username else f'Игрок {u.id}')) if u else 'Игрок'
         left=max(0,int(((o.expires_at.replace(tzinfo=o.expires_at.tzinfo or timezone.utc) if o.expires_at else now())-now().astimezone(timezone.utc)).total_seconds()))
+        give_ids=list(o.give_card_ids or []); receive_ids=list(o.receive_card_ids or [])
+        ids=give_ids+receive_ids
+        cards_by_owned={}
+        if ids:
+            rows=(await s.execute(select(OwnedCard.id,Card.player_name,Card.ovr,Card.position)
+                .join(Card,Card.id==OwnedCard.card_id).where(OwnedCard.id.in_(ids)))).all()
+            cards_by_owned={row.id:row for row in rows}
         lines=[f'🔁 ОБМЕН #{o.id}',f'👤 Вы: {n(me)}',f'🤝 Партнёр: {n(other)}',f'⏳ Осталось: {left//60}:{left%60:02d}']
-        for label,ids in ((n(me),o.give_card_ids if p=='sender' else o.receive_card_ids),(n(other),o.receive_card_ids if p=='sender' else o.give_card_ids)):
+        for label,card_ids in ((n(me),give_ids if p=='sender' else receive_ids),(n(other),receive_ids if p=='sender' else give_ids)):
             lines.append(f'🃏 Карточки {label}:')
-            for cid in ids:
-                oc=await s.get(OwnedCard,cid); card=await s.get(Card,oc.card_id) if oc else None
+            for cid in card_ids:
+                card=cards_by_owned.get(cid)
                 if card: lines.append(f' • {card.player_name} · {card.ovr} OVR · {card.position}')
-            if not ids: lines.append(' • —')
+            if not card_ids: lines.append(' • —')
         lines.extend([f'🪙 {n(me)}: {getattr(o,p+"_coins")} монет · {getattr(o,p+"_gems")} 💎',f'🪙 {n(other)}: {getattr(o,q+"_coins")} монет · {getattr(o,q+"_gems")} 💎',
           f'🔐 Подтверждение {n(me)}: {"✅" if getattr(o,p+"_confirmed") else "⌛"}',f'🔐 Подтверждение {n(other)}: {"✅" if getattr(o,q+"_confirmed") else "⌛"}'])
         return '\n'.join(lines)
@@ -2901,13 +2910,13 @@ async def main():
         if pos: cond.append(Card.position==pos)
         if rarity: cond.append(Card.rarity==rarity)
         total=await s.scalar(select(func.count(OwnedCard.id)).join(Card,Card.id==OwnedCard.card_id).where(*cond)) or 0
-        rows=(await s.scalars(select(OwnedCard).join(Card,Card.id==OwnedCard.card_id).where(*cond).order_by(OwnedCard.id.desc()).offset(page*12).limit(12))).all()
+        rows=(await s.execute(select(OwnedCard.id,Card.player_name,Card.position,Card.ovr,Card.rarity)
+            .join(Card,Card.id==OwnedCard.card_id).where(*cond)
+            .order_by(OwnedCard.id.desc()).offset(page*12).limit(12))).all()
         kb=InlineKeyboardBuilder(); lines=[f'🃏 ВЫБОР КАРТОЧКИ · стр. {page+1} · всего {total}',f'Фильтры: {league or "все лиги"} · {pos or "все позиции"} · {rarity_label(rarity) if rarity else "все редкости"}']
-        for oc in rows:
-            card=await s.get(Card,oc.card_id)
-            if card:
-                lines.append(f'{card.player_name} · {card.position} · {card.ovr} OVR · {rarity_label(card.rarity)}')
-                kb.button(text=f'➕ {card.player_name} · {card.ovr}',callback_data=f'trade:pick:{o.id}:{oc.id}')
+        for oc_id,player_name,position,ovr,rarity_value in rows:
+            lines.append(f'{player_name} · {position} · {ovr} OVR · {rarity_label(rarity_value)}')
+            kb.button(text=f'➕ {player_name} · {ovr}',callback_data=f'trade:pick:{o.id}:{oc_id}')
         kb.button(text='🔎 Фильтр',callback_data=f'trade:filters:{o.id}')
         if page: kb.button(text='⬅️ Назад',callback_data=f'trade:cards:{o.id}:{page-1}:{league or "-"}:{pos or "-"}:{rarity or "-"}')
         if (page+1)*12<total: kb.button(text='Вперёд ➡️',callback_data=f'trade:cards:{o.id}:{page+1}:{league or "-"}:{pos or "-"}:{rarity or "-"}')
@@ -2968,9 +2977,12 @@ async def main():
             elif action in ('incoming','outgoing'):
                 incoming=action=='incoming'; col=TradeOffer.receiver_id if incoming else TradeOffer.sender_id
                 rows=(await s.scalars(select(TradeOffer).where(col==c.from_user.id).order_by(TradeOffer.id.desc()).limit(20))).all()
+                player_ids={o.sender_id if incoming else o.receiver_id for o in rows}
+                users=(await s.scalars(select(User).where(User.id.in_(player_ids)))).all() if player_ids else []
+                users_by_id={u.id:u for u in users}
                 lines=['📨 ВХОДЯЩИЕ ОТ ИГРОКОВ' if incoming else '📤 ИСХОДЯЩИЕ К ИГРОКАМ']; kb=InlineKeyboardBuilder()
                 for o in rows:
-                    pid=o.sender_id if incoming else o.receiver_id; u=await s.get(User,pid); nick=(u.first_name or '@'+u.username if u else f'Игрок {pid}')
+                    pid=o.sender_id if incoming else o.receiver_id; u=users_by_id.get(pid); nick=(u.first_name or ('@'+u.username if u.username else f'Игрок {pid}')) if u else f'Игрок {pid}'
                     lines.append(f'\n👤 {nick} · '+('⏳ ожидает' if o.status=='pending' else '🔁 идёт обмен' if o.status=='negotiating' else '✅ завершён' if o.status=='accepted' else 'закрыт'))
                     if o.status=='pending' and incoming:
                         kb.button(text=f'✅ Принять · {nick}',callback_data=f'tradeyes:{o.id}'); kb.button(text=f'❌ Отклонить · {nick}',callback_data=f'tradeno:{o.id}')
