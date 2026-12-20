@@ -8663,9 +8663,12 @@ async def main():
         async with Session() as s:
             key=f'weakestteam_state:{m.from_user.id}'
             state=await s.get(AppSetting,key)
-            if state:
-                await s.delete(state)
-                await s.commit()
+            if state is None:
+                state=AppSetting(setting_key=key,setting_value=json.dumps({'step':'user_id'}))
+                s.add(state)
+            else:
+                state.setting_value=json.dumps({'step':'user_id'})
+            await s.commit()
         await m.answer('Введите Telegram ID игрока, которому нужно выдать состав:')
 
     @dp.message(F.text & ~F.text.startswith('/'))
