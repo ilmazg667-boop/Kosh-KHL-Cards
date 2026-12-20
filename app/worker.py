@@ -125,6 +125,31 @@ async def send(bot, chat_id, text, parse_mode=None, reply_markup=None):
         logger.exception('Telegram send failed (plain-text retry): chat_id=%s text=%r', chat_id, fallback[:160])
         return False
 
+async def expire_bans(bot):
+    """Unban players when their timed ban expires and notify them once."""
+    async with Session() as s:
+        expired=(await s.scalars(
+            select(User).where(
+                User.is_banned.is_(True),
+                User.ban_until.is_not(None),
+                User.ban_until<=now()
+            ).with_for_update(skip_locked=True)
+        )).all()
+        changed=0
+        for user in expired:
+            notice=('🔓 <b>Срок вашей блокировки истёк!</b>\n\n'
+                    'Ваш аккаунт автоматически разблокирован. '
+                    'Теперь вы снова можете пользоваться ботом и играть. Удачи на льду! 🏒')
+            if await send(bot,user.id,notice,parse_mode='HTML'):
+                user.is_banned=False
+                user.ban_reason=''
+                user.ban_until=None
+                changed+=1
+        if changed:
+            await s.commit()
+        return changed
+
+
 async def prepare_match(match_id,bot=None):
     logger.info('Preparing match #%s', match_id)
     async with Session() as s:
@@ -2233,6 +2258,9 @@ async def run_worker():
                             if winner_id: await send(bot,winner_id,f'🏁 Аукцион #{a.id} завершён без продажи.\nПричина: {reason}.\nСтавка {bid} 🪙 возвращена.\n💰 Ваш баланс: {winner_balance} 🪙')
                 # Pair waiting players before optional event/tournament maintenance,
                 # so match-found notifications are not delayed by slower background jobs.
+                expired_bans=await expire_bans(bot)
+                if expired_bans:
+                    logger.info('Expired timed bans and notified %s players',expired_bans)
                 await matchmaking(bot)
                 await process_allstar(bot)
                 await process_khl_cup_schedule(bot)
