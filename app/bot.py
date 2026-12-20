@@ -3161,7 +3161,7 @@ async def main():
                 if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'auctionmenu:start:{page-1}')
                 if page+1<pages: kb.button(text='Следующая ➡️',callback_data=f'auctionmenu:start:{page+1}')
                 kb.button(text='⬅️ Назад',callback_data='auctionmenu:home'); kb.adjust(1)
-                await c.message.answer(f'Шаг 1 из 2. Выберите карточку · страница {page+1}/{pages}. Если карточка стоит в составе, позиция освободится автоматически.' if cards else 'У вас пока нет карточек для аукциона. Откройте пак или получите карточку, затем вернитесь сюда.',reply_markup=kb.as_markup() if cards else auction_menu_keyboard())
+                await c.message.answer(f'Шаг 1 из 2. Выберите карточку · страница {page+1}/{pages}. Если карточка стоит в составе, позиция освободится автоматически.' if card_rows else 'У вас пока нет карточек для аукциона. Откройте пак или получите карточку, затем вернитесь сюда.',reply_markup=kb.as_markup() if card_rows else auction_menu_keyboard())
             elif action.startswith('detail:'):
                 try: aid=int(action.split(':',1)[1])
                 except ValueError: await c.answer('Аукцион не найден.',show_alert=True); return
