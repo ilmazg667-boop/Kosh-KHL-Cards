@@ -8648,8 +8648,8 @@ async def main():
         try:
             await bot.send_message(
                 uid,
-                f'🎁 <b>Вам выдан {mode_label} состав!</b>\\n\\n'+'\\n'.join(lines)+
-                '\\n\\nКарточки добавлены в вашу коллекцию. Соберите из них команду.',
+                f'🎁 <b>Вам выдан {mode_label} состав!</b>\n\n'+'\n'.join(lines)+
+                '\n\nКарточки добавлены в вашу коллекцию. Соберите из них команду.',
                 parse_mode='HTML'
             )
         except Exception:
