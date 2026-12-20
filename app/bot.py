@@ -8456,6 +8456,9 @@ async def main():
             u=await s.scalar(select(User).where(User.id==m.from_user.id).with_for_update())
             if not u:
                 await m.answer('Сначала запустите бота командой /start.'); return
+            if u.is_banned:
+                await m.answer('Аккаунт заблокирован. Активация промокодов недоступна.')
+                return
             promo=await s.scalar(select(PromoCode).where(PromoCode.code==code).with_for_update())
             owner_setting=await s.get(AppSetting,f'secret_koshelev_owner:{code}')
             if owner_setting and owner_setting.setting_value!=str(u.id):
