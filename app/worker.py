@@ -2005,8 +2005,8 @@ async def resolve_khl_cup_match(match_id,bot):
                 away_nick=(away.team_name or away.first_name or f'Игрок {a_id}') if away else f'Игрок {a_id}'
                 home_name=f'{home_nick} (@{home.username.lstrip("@")})' if home and home.username else home_nick
                 away_name=f'{away_nick} (@{away.username.lstrip("@")})' if away and away.username else away_nick
-                # Later games in a best-of-seven series start as soon as the previous game is finalized.
-                round_start=now().astimezone(MOSCOW)-timedelta(seconds=1)
+                # Keep a 10-minute break between games in the same best-of-seven series.
+                round_start=now().astimezone(MOSCOW)+timedelta(minutes=10)
                 s.add(KhlCupMatch(cup_id=cup.id,round_no=cup_match.round_no,
                     match_index=series_no*10+next_game,match_id=None,
                     home_user_id=home_id,away_user_id=away_id,status='scheduled',
