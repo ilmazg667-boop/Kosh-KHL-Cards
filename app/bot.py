@@ -2682,29 +2682,66 @@ async def main():
     async def market(m):
         await m.answer('🏪 РЫНОК КАРТОЧЕК\nВыберите действие:',reply_markup=market_keyboard())
 
+    async def render_market_sell(message,s,uid,page=0,league=None,pos=None,rarity=None):
+        cond=[OwnedCard.user_id==uid,OwnedCard.slot=='',OwnedCard.locked.is_(False)]
+        if league: cond.append(Card.league==league)
+        if pos: cond.append(Card.position==pos)
+        if rarity: cond.append(Card.rarity==rarity)
+        total=await s.scalar(select(func.count(OwnedCard.id)).join(Card,Card.id==OwnedCard.card_id).where(*cond)) or 0
+        page_size=8; pages=max(1,(total+page_size-1)//page_size); page=min(max(0,page),pages-1)
+        rows=(await s.execute(select(OwnedCard.id,Card.player_name,Card.ovr,Card.position)
+            .join(Card,Card.id==OwnedCard.card_id).where(*cond)
+            .order_by(OwnedCard.id.desc()).offset(page*page_size).limit(page_size))).all()
+        kb=InlineKeyboardBuilder()
+        for oid,name,ovr,position in rows:
+            kb.button(text=f'{name} · {ovr} OVR · {position}',callback_data=f'marketcard:{oid}')
+        if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'market:sell:{page-1}:{league or "-"}:{pos or "-"}:{rarity or "-"}')
+        if (page+1)*page_size<total: kb.button(text='Следующая ➡️',callback_data=f'market:sell:{page+1}:{league or "-"}:{pos or "-"}:{rarity or "-"}')
+        kb.button(text='🔎 Фильтр',callback_data=f'market:sellfilters:{league or "-"}:{pos or "-"}:{rarity or "-"}')
+        kb.button(text='⬅️ Назад',callback_data='market:home'); kb.adjust(1)
+        filters=f'{league or "все лиги"} · {pos or "все позиции"} · {rarity_label(rarity) if rarity else "все редкости"}'
+        title=f'Выберите карточку для выставления · {page+1}/{pages}\nФильтры: {filters}\n'
+        await message.edit_text(title+('\n'.join(f'{name} · {ovr} OVR · {position}' for _,name,ovr,position in rows) if rows else 'Нет свободных карточек по этим фильтрам.'),reply_markup=kb.as_markup())
+
     @dp.callback_query(F.data.startswith('market:'))
     async def market_menu_action(c:CallbackQuery):
         action=c.data.split(':',1)[1]
         async with Session() as s:
             try: await active_user(s,c.from_user)
             except ValueError as e: await c.answer(str(e),show_alert=True); return
-            if action.startswith('sell'):
-                try: page=max(0,int(action.split(':',1)[1])) if ':' in action else 0
+            if action=='sell' or action.startswith('sell:'):
+                parts=action.split(':')
+                try: page=max(0,int(parts[1])) if len(parts)>1 else 0
                 except ValueError: page=0
-                page_size=8
-                cond=(OwnedCard.user_id==c.from_user.id,OwnedCard.slot=='',OwnedCard.locked.is_(False))
-                total=await s.scalar(select(func.count(OwnedCard.id)).where(*cond)) or 0
-                pages=max(1,(total+page_size-1)//page_size); page=min(page,pages-1)
-                cards=(await s.scalars(select(OwnedCard).where(*cond).order_by(OwnedCard.id.desc()).offset(page*page_size).limit(page_size))).all()
-                kb=InlineKeyboardBuilder(); count=0
-                for oc in cards:
-                    card=await s.get(Card,oc.card_id)
-                    if card:
-                        kb.button(text=f'{card.player_name} · {card.ovr} OVR · {card.position}',callback_data=f'marketcard:{oc.id}'); count+=1
-                if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'market:sell:{page-1}')
-                if page+1<pages: kb.button(text='Следующая ➡️',callback_data=f'market:sell:{page+1}')
-                kb.button(text='⬅️ Назад',callback_data='market:home'); kb.adjust(1)
-                await c.message.answer(f'Выберите свободную карточку для выставления на рынок · страница {page+1}/{pages}:' if count else 'Нет свободных карточек. Сначала снимите карточку с позиции в меню «Моя команда».',reply_markup=kb.as_markup())
+                vals=[None if x=='-' else x for x in parts[2:5]]
+                vals=(vals+[None,None,None])[:3]
+                await render_market_sell(c.message,s,c.from_user.id,page,*vals)
+            elif action.startswith('sellfilters:'):
+                vals=[None if x=='-' else x for x in action.split(':')[1:4]]
+                vals=(vals+[None,None,None])[:3]
+                kb=InlineKeyboardBuilder()
+                for kind,label in [('league','🏒 Лиги'),('position','📍 Позиции'),('rarity','🏷️ Редкости')]:
+                    kb.button(text=label,callback_data=f'market:sellfilter:{kind}:{vals[0] or "-"}:{vals[1] or "-"}:{vals[2] or "-"}')
+                kb.button(text='♻️ Сбросить фильтры',callback_data='market:sell:0:-:-:-')
+                kb.button(text='⬅️ К карточкам',callback_data=f'market:sell:0:{vals[0] or "-"}:{vals[1] or "-"}:{vals[2] or "-"}'); kb.adjust(1)
+                await c.message.edit_text('🔎 ФИЛЬТР КАРТОЧЕК ДЛЯ РЫНКА',reply_markup=kb.as_markup())
+            elif action.startswith('sellfilter:'):
+                parts=action.split(':'); kind=parts[1]
+                vals=[None if x=='-' else x for x in parts[2:5]]
+                vals=(vals+[None,None,None])[:3]
+                col={'league':Card.league,'position':Card.position,'rarity':Card.rarity}.get(kind)
+                if col is None: await c.answer('Фильтр не найден.',show_alert=True); return
+                cond=[OwnedCard.user_id==c.from_user.id,OwnedCard.slot=='',OwnedCard.locked.is_(False)]
+                query=select(col).join(OwnedCard,OwnedCard.card_id==Card.id).where(*cond,col.is_not(None))
+                if kind!='league': query=query.where(col!='')
+                options=list((await s.scalars(query.distinct().order_by(col))).all())
+                kb=InlineKeyboardBuilder()
+                for value in options:
+                    f={'league':vals[0],'position':vals[1],'rarity':vals[2]}; f[kind]=value
+                    kb.button(text=rarity_label(value) if kind=='rarity' else str(value),
+                        callback_data=f'market:sell:0:{f["league"] or "-"}:{f["position"] or "-"}:{f["rarity"] or "-"}')
+                kb.button(text='⬅️ К фильтрам',callback_data=f'market:sellfilters:{vals[0] or "-"}:{vals[1] or "-"}:{vals[2] or "-"}'); kb.adjust(1)
+                await c.message.edit_text('Выберите значение фильтра:',reply_markup=kb.as_markup())
             elif action.startswith('current'):
                 try: page=max(0,int(action.split(':',1)[1])) if ':' in action else 0
                 except ValueError: page=0
