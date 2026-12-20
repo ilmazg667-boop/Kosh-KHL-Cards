@@ -8597,40 +8597,45 @@ async def main():
         except Exception: pass
         await m.answer('Баланс KOSH COINS изменён.')
 
-    @dp.message(Command('weakestteam'))
-    async def admin_weakest_team(m):
-        if not admin(m.from_user.id):
-            return
-        try:
-            parts=(m.text or '').split()
-            if len(parts)!=2:
-                raise ValueError()
-            uid=int(parts[1])
-        except (ValueError,TypeError):
-            await m.answer('Формат: /weakestteam ID_ИГРОКА')
-            return
+    def weakestteam_menu_keyboard():
+        kb=InlineKeyboardBuilder()
+        kb.button(text='⬇️ Самый слабый',callback_data='weakestteam:weak')
+        kb.button(text='🎯 Настроенный рейтинг',callback_data='weakestteam:rating')
+        kb.button(text='⬆️ Самый сильный',callback_data='weakestteam:strong')
+        kb.adjust(1)
+        return kb.as_markup()
+
+    async def weakestteam_issue(bot, admin_id, uid, mode, target_rating=None, reply_message=None):
         async with Session() as s:
             user=await s.get(User,uid)
             if not user:
-                await m.answer('Игрок с таким ID не найден.')
-                return
+                if reply_message:
+                    await reply_message.answer('Игрок с таким ID не найден. Запустите /weakestteam ещё раз.')
+                return False
             issued=[]
             for pos in POSITIONS:
-                card=await s.scalar(
-                    select(Card).where(Card.position==pos,Card.active.is_(True))
-                    .order_by(Card.ovr.asc(),Card.id.asc()).limit(1)
-                )
-                if not card:
-                    await m.answer(
-                        f'Не найдена карточка для позиции {pos}. '
-                        'Ни одна карточка не выдана.'
+                query=select(Card).where(Card.position==pos,Card.active.is_(True))
+                if mode=='weak':
+                    query=query.order_by(Card.ovr.asc(),Card.id.asc())
+                elif mode=='strong':
+                    query=query.order_by(Card.ovr.desc(),Card.id.asc())
+                else:
+                    query=query.order_by(
+                        (Card.ovr-target_rating)*(Card.ovr-target_rating),Card.id.asc()
                     )
-                    return
+                card=await s.scalar(query.limit(1))
+                if not card:
+                    if reply_message:
+                        await reply_message.answer(
+                            f'Не найдена активная карточка для позиции {pos}. Ничего не выдано.'
+                        )
+                    return False
                 issued.append(card)
             for card in issued:
                 s.add(OwnedCard(user_id=uid,card_id=card.id,slot=''))
+            mode_label={'weak':'слабейший','strong':'сильнейший','rating':f'с рейтингом около {target_rating}'}[mode]
             await audit(
-                s,m.from_user.id,'weakestteam',uid,
+                s,admin_id,'weakestteam_'+mode,uid,
                 '; '.join(f'{card.player_name} ({card.position}, {card.ovr} OVR)' for card in issued)
             )
             await s.commit()
@@ -8638,17 +8643,109 @@ async def main():
                 f'• {html.escape(card.player_name)} — {card.position}, {card.ovr} OVR'
                 for card in issued
             ]
-        await m.answer(f'✅ Выдал игроку {uid} слабейший состав из 6 карточек.')
+        if reply_message:
+            await reply_message.answer(f'✅ Выдал игроку {uid} {mode_label} состав из 6 карточек.')
         try:
-            await m.bot.send_message(
+            await bot.send_message(
                 uid,
-                '🎁 <b>Вам выдан слабейший состав!</b>\n\n'+'\n'.join(lines)+
-                '\n\nКарточки добавлены в вашу коллекцию. Соберите из них команду.',
+                f'🎁 <b>Вам выдан {mode_label} состав!</b>\\n\\n'+'\\n'.join(lines)+
+                '\\n\\nКарточки добавлены в вашу коллекцию. Соберите из них команду.',
                 parse_mode='HTML'
             )
         except Exception:
             pass
+        return True
 
+    @dp.message(Command('weakestteam'))
+    async def admin_weakest_team(m):
+        if not admin(m.from_user.id):
+            return
+        async with Session() as s:
+            key=f'weakestteam_state:{m.from_user.id}'
+            state=await s.get(AppSetting,key)
+            if state:
+                await s.delete(state)
+                await s.commit()
+        await m.answer('Введите Telegram ID игрока, которому нужно выдать состав:')
+
+    @dp.message(F.text & ~F.text.startswith('/'))
+    async def weakestteam_admin_input(m:Message):
+        if not m.from_user or not admin(m.from_user.id) or not m.text:
+            return
+        key=f'weakestteam_state:{m.from_user.id}'
+        async with Session() as s:
+            state=await s.get(AppSetting,key)
+            if not state:
+                return
+            try:
+                payload=json.loads(state.setting_value or '{}')
+            except (TypeError,ValueError):
+                payload={}
+            step=payload.get('step')
+            if step=='user_id':
+                try:
+                    uid=int(m.text.strip())
+                except ValueError:
+                    await m.answer('Нужен числовой Telegram ID. Введите ID ещё раз:')
+                    return
+                if not await s.get(User,uid):
+                    await m.answer('Игрок с таким ID не найден. Введите другой ID:')
+                    return
+                payload={'step':'mode','user_id':uid}
+                state.setting_value=json.dumps(payload)
+                await s.commit()
+                await m.answer('Выберите, какой состав выдать игроку:',reply_markup=weakestteam_menu_keyboard())
+                return
+            if step=='rating':
+                try:
+                    target_rating=int(m.text.strip())
+                except ValueError:
+                    await m.answer('Введите целый рейтинг от 50 до 100:')
+                    return
+                if not 50<=target_rating<=100:
+                    await m.answer('Рейтинг должен быть от 50 до 100. Введите значение ещё раз:')
+                    return
+                uid=int(payload['user_id'])
+                await s.delete(state)
+                await s.commit()
+            else:
+                return
+        await weakestteam_issue(m.bot,m.from_user.id,uid,'rating',target_rating,m)
+
+    @dp.callback_query(F.data.startswith('weakestteam:'))
+    async def weakestteam_admin_choice(c:CallbackQuery):
+        if not admin(c.from_user.id):
+            await c.answer('⛔ Нет доступа.',show_alert=True)
+            return
+        action=c.data.split(':',1)[1]
+        key=f'weakestteam_state:{c.from_user.id}'
+        async with Session() as s:
+            state=await s.get(AppSetting,key)
+            if not state:
+                await c.answer('Сначала запустите /weakestteam.',show_alert=True)
+                return
+            try:
+                payload=json.loads(state.setting_value or '{}')
+            except (TypeError,ValueError):
+                payload={}
+            if payload.get('step')!='mode' or not payload.get('user_id'):
+                await c.answer('Сначала введите ID игрока.',show_alert=True)
+                return
+            uid=int(payload['user_id'])
+            if action=='rating':
+                payload['step']='rating'
+                state.setting_value=json.dumps(payload)
+                await s.commit()
+                await c.message.answer('Введите желаемый рейтинг состава (от 50 до 100 OVR):')
+                await c.answer()
+                return
+            if action not in ('weak','strong'):
+                await c.answer('Неизвестный вариант.',show_alert=True)
+                return
+            await s.delete(state)
+            await s.commit()
+        await c.answer()
+        await weakestteam_issue(c.bot,c.from_user.id,uid,action,reply_message=c.message)
     @dp.message(Command('givecard'))
     async def givecard(m):
         if not admin(m.from_user.id): return
