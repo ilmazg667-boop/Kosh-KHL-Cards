@@ -1664,6 +1664,34 @@ async def process_khl_cup_schedule(bot):
                 else:
                     cup.status='completed'; cup.finished_at=current
                     notifications.extend((e.user_id,'🏁 Кубок КХЛ завершён: для плей-офф не хватило участников.') for e in entries)
+        if cup and cup.status=='playoffs':
+            # One-time repair for the already-created playoff round: preserve all
+            # played/live games and only stagger first games that have not started.
+            playoff_round=int(cup.round_no or 0)
+            repair_key=f'khl_cup_playoff_slots_v1:{cup.id}:{playoff_round}'
+            repair_marker=await s.get(AppSetting,repair_key)
+            if not repair_marker:
+                first_games=(await s.scalars(select(KhlCupMatch).where(
+                    KhlCupMatch.cup_id==cup.id,
+                    KhlCupMatch.stage=='playoff',
+                    KhlCupMatch.round_no==playoff_round,
+                    KhlCupMatch.match_index%10==1,
+                    KhlCupMatch.status=='scheduled',
+                    KhlCupMatch.match_id.is_(None)
+                ).order_by(KhlCupMatch.match_index).with_for_update())).all()
+                # Start the remaining untouched series one by one, ten minutes apart.
+                # Completed series, live matches, and their scores are never modified.
+                next_slot=current+timedelta(minutes=1)
+                for slot_number,row in enumerate(first_games):
+                    row.scheduled_at=next_slot+timedelta(minutes=slot_number*10)
+                    for uid in (row.home_user_id,row.away_user_id):
+                        if uid:
+                            notifications.append((uid,
+                                f'🏆 Расписание плей-офф обновлено: первый матч вашей серии назначен на '
+                                f'{row.scheduled_at.astimezone(MOSCOW):%H:%M} МСК. Уже сыгранные матчи и счёт сохранены.'))
+                s.add(AppSetting(setting_key=repair_key,setting_value='done'))
+                logger.info('KHL Cup playoff schedule repair: cup=%s round=%s untouched_series=%s',
+                            cup.id,playoff_round,len(first_games))
         if cup and cup.status in ('registration','closed','running','playoffs','completed'):
             # Align untouched league slots with the updated 12:10 / 17:10 Moscow schedule.
             # Only untouched scheduled rows are shifted; started/completed games stay intact.
