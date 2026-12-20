@@ -3136,6 +3136,78 @@ async def main():
     async def auctions(m):
         await m.answer('🔨 АУКЦИОНЫ\nВыберите действие. Для выставления карточки она выбирается из вашей коллекции — вводить ID не нужно.',reply_markup=auction_menu_keyboard())
 
+    auction_filters = {}
+    auction_filter_options = {}
+
+    def auction_filter_keyboard(user_id):
+        f=auction_filters.get(user_id,{})
+        kb=InlineKeyboardBuilder()
+        for field,label in [('league','🏆 Лига'),('position','📍 Позиция'),('rarity','💎 Редкость'),('club','🏒 Клуб'),('country','🌍 Страна'),('season','📅 Сезон')]:
+            current=f.get(field)
+            kb.button(text=f'{label}: {current}' if current else label,callback_data=f'auctionfilter:open:{field}')
+        kb.button(text='⭐ Сортировка: рейтинг ↑' if f.get('sort')=='ovr_asc' else '⭐ Сортировка: рейтинг ↓' if f.get('sort')=='ovr_desc' else '⭐ Сортировка: рейтинг',callback_data='auctionfilter:sort:ovr')
+        kb.button(text='🔤 Сортировка: А–Я' if f.get('sort')=='name_asc' else '🔤 Сортировка: Я–А' if f.get('sort')=='name_desc' else '🔤 Сортировка: алфавит',callback_data='auctionfilter:sort:name')
+        kb.button(text='↕️ Сбросить фильтры',callback_data='auctionfilter:reset')
+        kb.button(text='⬅️ К карточкам',callback_data='auctionmenu:start:0')
+        kb.adjust(1)
+        return kb.as_markup()
+
+    @dp.callback_query(F.data.startswith('auctionfilter:'))
+    async def auction_filter_action(c:CallbackQuery):
+        parts=c.data.split(':')
+        uid=c.from_user.id
+        f=auction_filters.setdefault(uid,{})
+        if parts[1]=='reset':
+            auction_filters[uid]={}
+            await c.answer('Фильтры сброшены.')
+            await c.message.answer('Фильтры карточек сброшены.',reply_markup=auction_filter_keyboard(uid))
+            return
+        if parts[1]=='sort':
+            key='ovr' if parts[2]=='ovr' else 'name'
+            if key=='ovr': f['sort']='ovr_desc' if f.get('sort')!='ovr_desc' else 'ovr_asc'
+            else: f['sort']='name_asc' if f.get('sort')!='name_asc' else 'name_desc'
+            await c.answer()
+            await c.message.answer('Сортировка изменена.',reply_markup=auction_filter_keyboard(uid))
+            return
+        if parts[1]=='open' and len(parts)>2:
+            field=parts[2]
+            allowed={'league':Card.league,'position':Card.position,'rarity':Card.rarity,'club':Card.club,'country':Card.country,'season':Card.season}
+            column=allowed.get(field)
+            if column is None:
+                await c.answer('Неизвестный фильтр.',show_alert=True); return
+            async with Session() as s:
+                values=(await s.execute(select(column).join(OwnedCard,OwnedCard.card_id==Card.id).where(OwnedCard.user_id==uid,OwnedCard.locked.is_(False),column.is_not(None),column!='').distinct().order_by(column))).scalars().all()
+            values=[str(v) for v in values]
+            auction_filter_options[(uid,field)]=values
+            kb=InlineKeyboardBuilder()
+            for idx,value in enumerate(values):
+                kb.button(text=value[:55],callback_data=f'auctionfilter:set:{field}:{idx}')
+            kb.button(text='Убрать этот фильтр',callback_data=f'auctionfilter:clear:{field}')
+            kb.button(text='⬅️ Назад к фильтрам',callback_data='auctionfilter:panel')
+            kb.adjust(1)
+            await c.answer()
+            await c.message.answer(f'Выберите значение фильтра «{field}»: ' if values else 'Нет доступных значений для этого фильтра.',reply_markup=kb.as_markup())
+            return
+        if parts[1]=='set' and len(parts)>3:
+            field=parts[2]
+            values=auction_filter_options.get((uid,field),[])
+            try: value=values[int(parts[3])]
+            except (ValueError,IndexError): await c.answer('Значение фильтра устарело. Откройте фильтр заново.',show_alert=True); return
+            f[field]=value
+            await c.answer('Фильтр применён.')
+            await c.message.answer(f'Установлен фильтр: {value}',reply_markup=auction_filter_keyboard(uid))
+            return
+        if parts[1]=='clear' and len(parts)>2:
+            f.pop(parts[2],None)
+            await c.answer('Фильтр убран.')
+            await c.message.answer('Фильтр убран.',reply_markup=auction_filter_keyboard(uid))
+            return
+        if parts[1]=='panel':
+            await c.answer()
+            await c.message.answer('⚙️ Фильтры карточек',reply_markup=auction_filter_keyboard(uid))
+            return
+        await c.answer()
+
     @dp.callback_query(F.data.startswith('auctionmenu:'))
     async def auction_menu_action(c:CallbackQuery):
         action=c.data.split(':',1)[1]
@@ -3144,24 +3216,29 @@ async def main():
         async with Session() as s:
             await active_user(s,c.from_user)
             if action.startswith('start'):
-                try: page=max(0,int(action.split(':',1)[1])) if ':' in action else 0
+                try: page=max(0,int(action.split(':')[1])) if len(action.split(':'))>1 else 0
                 except ValueError: page=0
                 page_size=8
-                cond=(OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False))
-                total=await s.scalar(select(func.count(OwnedCard.id)).where(*cond)) or 0
+                f=auction_filters.setdefault(c.from_user.id,{})
+                cond=[OwnedCard.user_id==c.from_user.id,OwnedCard.locked.is_(False)]
+                for field,column in [('league',Card.league),('position',Card.position),('rarity',Card.rarity),('club',Card.club),('country',Card.country),('season',Card.season)]:
+                    if f.get(field): cond.append(column==f[field])
+                sort=f.get('sort','newest')
+                order_by={'ovr_asc':(Card.ovr.asc(),Card.player_name.asc()),'ovr_desc':(Card.ovr.desc(),Card.player_name.asc()),'name_asc':(Card.player_name.asc(),Card.ovr.desc()),'name_desc':(Card.player_name.desc(),Card.ovr.desc())}.get(sort,(OwnedCard.id.desc(),))
+                total=await s.scalar(select(func.count(OwnedCard.id)).join(Card,Card.id==OwnedCard.card_id).where(*cond)) or 0
                 pages=max(1,(total+page_size-1)//page_size); page=min(page,pages-1)
-                card_rows=(await s.execute(
-                    select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id)
-                    .where(*cond).order_by(OwnedCard.id.desc())
-                    .offset(page*page_size).limit(page_size)
-                )).all()
+                card_rows=(await s.execute(select(OwnedCard,Card).join(Card,Card.id==OwnedCard.card_id).where(*cond).order_by(*order_by).offset(page*page_size).limit(page_size))).all()
                 kb=InlineKeyboardBuilder()
                 for oc,card in card_rows:
                     kb.button(text=f'{card.player_name} · {card.ovr} OVR · {card.position}'+(f' · в составе {oc.slot}' if oc.slot else ''),callback_data=f'auctioncard:{oc.id}')
                 if page>0: kb.button(text='⬅️ Предыдущая',callback_data=f'auctionmenu:start:{page-1}')
                 if page+1<pages: kb.button(text='Следующая ➡️',callback_data=f'auctionmenu:start:{page+1}')
+                kb.button(text='⚙️ Фильтры и сортировка',callback_data='auctionfilter:panel')
                 kb.button(text='⬅️ Назад',callback_data='auctionmenu:home'); kb.adjust(1)
-                await c.message.answer(f'Шаг 1 из 2. Выберите карточку · страница {page+1}/{pages}. Если карточка стоит в составе, позиция освободится автоматически.' if card_rows else 'У вас пока нет карточек для аукциона. Откройте пак или получите карточку, затем вернитесь сюда.',reply_markup=kb.as_markup() if card_rows else auction_menu_keyboard())
+                active=[f'{k}: {v}' for k,v in f.items() if k!='sort']
+                sort_label={'ovr_asc':'рейтинг ↑','ovr_desc':'рейтинг ↓','name_asc':'А–Я','name_desc':'Я–А'}.get(sort,'сначала новые')
+                summary=('\\nФильтры: '+', '.join(active) if active else '')+'\\nСортировка: '+sort_label
+                await c.message.answer((f'Шаг 1 из 2. Выберите карточку · страница {page+1}/{pages}.'+summary+'\\nЕсли карточка стоит в составе, позиция освободится автоматически.') if card_rows else 'По выбранным условиям карточек нет. Измените фильтры или сбросьте их.',reply_markup=kb.as_markup())
             elif action.startswith('detail:'):
                 try: aid=int(action.split(':',1)[1])
                 except ValueError: await c.answer('Аукцион не найден.',show_alert=True); return
