@@ -228,12 +228,13 @@ def pve_keyboard():
 
 async def active_user(session,tg):
     u,_=await get_or_create_user(session,tg)
-    if u.is_banned and u.ban_until is not None:
-        until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until.tzinfo is None else u.ban_until
-        if until <= now():
-            u.is_banned=False; u.ban_reason=''; u.ban_until=None
-            await session.commit()
     if u.is_banned:
+        if u.ban_until is not None:
+            until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until.tzinfo is None else u.ban_until
+            # The worker sends the expiry notice and clears the ban. Do not
+            # clear it here, or an interaction could suppress that notice.
+            if until <= now():
+                return u
         reason=f' Причина: {html.escape(u.ban_reason)}.' if u.ban_reason else ''
         expiry=f' До: {format_msk(u.ban_until)} МСК.' if u.ban_until else ' Бан бессрочный.'
         raise ValueError('Ваш аккаунт заблокирован.'+reason+expiry)
@@ -661,9 +662,7 @@ async def main():
             await s.commit()
             if u.is_banned:
                 until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until and u.ban_until.tzinfo is None else u.ban_until
-                if until and until <= now():
-                    u.is_banned=False; u.ban_reason=''; u.ban_until=None; await s.commit()
-                else:
+                if not (until and until <= now()):
                     reason=f'\nПричина: {html.escape(u.ban_reason)}' if u.ban_reason else ''
                     expiry=f'\nДо: {format_msk(u.ban_until)} МСК' if u.ban_until else '\nБлокировка бессрочная'
                     await m.answer('🚫 Ваш аккаунт заблокирован.'+reason+expiry); return
@@ -1864,9 +1863,7 @@ async def main():
                 await target.answer('Аккаунт недоступен.'); return
             if u.is_banned:
                 until=u.ban_until.replace(tzinfo=timezone.utc) if u.ban_until and u.ban_until.tzinfo is None else u.ban_until
-                if until and until <= now():
-                    u.is_banned=False; u.ban_reason=''; u.ban_until=None; await s.commit()
-                else:
+                if not (until and until <= now()):
                     await target.answer('Аккаунт заблокирован.'); return
             conditions=[OwnedCard.user_id==uid]
             if league: conditions.append(Card.league==league)
