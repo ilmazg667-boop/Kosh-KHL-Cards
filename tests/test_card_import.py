@@ -137,3 +137,30 @@ class CardImportTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(session.added), 1)
             self.assertEqual(session.added[0].image_url, second["image_url"])
             self.assertEqual(session.commits, 1)
+
+    async def test_rejects_generic_defense_position_without_side(self):
+        row = card_row()
+        row["position"] = "D"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cards.csv"
+            write_csv(path, [row])
+            session = FakeSession([])
+            with self.assertRaisesRegex(ValueError, "Invalid card row"):
+                await import_cards(session, path)
+            self.assertEqual(session.added, [])
+            self.assertEqual(session.commits, 0)
+
+    async def test_rejects_ovr_outside_supported_range(self):
+        for invalid_ovr in ("49", "101"):
+            with self.subTest(ovr=invalid_ovr):
+                row = card_row()
+                row["ovr"] = invalid_ovr
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "cards.csv"
+                    write_csv(path, [row])
+                    session = FakeSession([])
+                    with self.assertRaisesRegex(ValueError, "Invalid card row"):
+                        await import_cards(session, path)
+                    self.assertEqual(session.added, [])
+                    self.assertEqual(session.commits, 0)
+
