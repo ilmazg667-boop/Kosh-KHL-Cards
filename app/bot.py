@@ -10,7 +10,7 @@ from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardB
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy import select, desc, func, or_, delete, text
 from sqlalchemy.exc import IntegrityError
-from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE
+from .config import BOT_TOKEN, ADMIN_IDS, BATTLEPASS_PREMIUM_PRICE, RUN_MATCH_WORKER
 from .db import Session, init_db, Base
 from .models import (User, Card, OwnedCard, Match, MatchQueue, MarketListing, Auction, AuctionBid, ReferralInvite, ChemistryProgress,
     TradeOffer, Clan, ClanMember, AppSetting, DailyTournament, TournamentEntry, TournamentPrizeConfig, ClanTournamentEntry, WeeklyClanTournament, WeeklyClanTournamentEntry, KhlCup, KhlCupEntry, KhlCupMatch, BattlePassProgress,
@@ -10189,7 +10189,7 @@ async def main():
     worker_task=None
     # Match processing runs in the dedicated app.worker service. Do not start a
     # second copy inside the Telegram polling process unless explicitly enabled.
-    if os.getenv('RUN_MATCH_WORKER','1').strip().lower() not in ('0','false','no','off'):
+    if RUN_MATCH_WORKER:
         async def embedded_match_worker():
             while True:
                 try:
