@@ -70,7 +70,7 @@ Add these repository Actions secrets:
 
 Verify the VPS host-key fingerprint through the provider console before saving VPS_KNOWN_HOSTS. Do not blindly trust an unverified key.
 
-After the first manual deployment and a successful database restore, pushes to main trigger .github/workflows/deploy-vps.yml. The workflow fetches the latest main and runs docker compose up -d --build --remove-orphans.
+The workflow is manual (`workflow_dispatch`) so merging this preparation PR cannot accidentally run a deployment before the server and secrets exist. After the first manual deployment and a successful database restore, you can add a `push` trigger for `main` if automatic deploys on every GitHub push are wanted. The workflow fetches the latest `main` and runs `docker compose up -d --build --remove-orphans`.
 
 The workflow does not delete Docker volumes. Never add docker compose down -v to the deployment process.
 
