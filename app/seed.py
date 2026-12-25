@@ -21,7 +21,7 @@ def read_csv_cards(path):
             rows.append(Card(player_name=name, player_key=player_key, position=pos, ovr=ovr,
                 rarity=rarity, country=r.get('country','—').strip() or '—', club=club,
                 league=league, season=r.get('season','').strip(),
-                image_url=r.get('image_url','').strip(), source=r.get('source','import').strip() or 'import',
+                image_url=r.get('image_url','').strip(), source=r.get('source','demo').strip() or 'demo',
                 active=r.get('active','true').strip().lower() not in ('0','false','no','off')))
     return rows
 
