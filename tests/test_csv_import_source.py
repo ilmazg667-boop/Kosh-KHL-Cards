@@ -40,6 +40,17 @@ class CsvImportSourceTests(unittest.TestCase):
         self.assertEqual(card.source, "legacy116")
         self.assertEqual(card.season, "balance-draft")
 
+    def test_missing_player_key_gets_deterministic_generated_key(self):
+        first = self.read_one({"player_key": ""})
+        second = self.read_one({"player_key": ""})
+        self.assertTrue(first.player_key.startswith("import:"))
+        self.assertEqual(first.player_key, second.player_key)
+
+    def test_generated_key_changes_for_a_distinct_edition(self):
+        first = self.read_one({"player_key": ""})
+        second = self.read_one({"player_key": "", "season": "2027/28"})
+        self.assertNotEqual(first.player_key, second.player_key)
+
 
 if __name__ == "__main__":
     unittest.main()
