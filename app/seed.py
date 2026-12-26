@@ -1,26 +1,46 @@
 import csv
+import hashlib
 from pathlib import Path
 from sqlalchemy import select, update
 from .models import Card
 from .game import POSITIONS, RARITY_RANGES, rarity_for_ovr
+
+def _generated_player_key(name, position, club, league, season):
+    """Build a stable fallback key when a source row has no provider/player ID."""
+    parts = (
+        ' '.join(str(name or '').casefold().replace('ё', 'е').split()),
+        str(position or '').strip().upper(),
+        ' '.join(str(club or '').casefold().replace('ё', 'е').split()),
+        ' '.join(str(league or '').casefold().replace('ё', 'е').split()),
+        ' '.join(str(season or '').casefold().split()),
+    )
+    digest = hashlib.sha256('|'.join(parts).encode('utf-8')).hexdigest()[:20]
+    return f'import:{digest}'
+
 
 def read_csv_cards(path):
     rows=[]
     with open(path, newline='', encoding='utf-8-sig') as f:
         for r in csv.DictReader(f):
             name=r['player_name'].strip(); pos=r['position'].strip().upper(); ovr=int(r['ovr'])
-            player_key=r.get('player_key','').strip(); rarity=rarity_for_ovr(ovr, player_key)
-            if not name or pos not in POSITIONS or rarity not in RARITY_RANGES or not 50 <= ovr <= 100:
+            if not name or pos not in POSITIONS or not 50 <= ovr <= 100:
                 raise ValueError(f'Invalid card row: {r}')
             club=r.get('club','—').strip() or '—'
             league=r.get('league','—').strip() or '—'
+            season=r.get('season','').strip()
             retired = league in ('Завершили карьеру','Завершил карьеру') or club == 'Завершил карьеру'
             if retired:
                 club='—'
                 league='Завершил карьеру'
+            player_key=r.get('player_key','').strip()
+            if not player_key:
+                player_key = _generated_player_key(name, pos, club, league, season)
+            rarity=rarity_for_ovr(ovr, player_key)
+            if rarity not in RARITY_RANGES:
+                raise ValueError(f'Invalid card row: {r}')
             rows.append(Card(player_name=name, player_key=player_key, position=pos, ovr=ovr,
                 rarity=rarity, country=r.get('country','—').strip() or '—', club=club,
-                league=league, season=r.get('season','').strip(),
+                league=league, season=season,
                 image_url=r.get('image_url','').strip(), source=r.get('source','demo').strip() or 'demo',
                 active=r.get('active','true').strip().lower() not in ('0','false','no','off')))
     return rows
