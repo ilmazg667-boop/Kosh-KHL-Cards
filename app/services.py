@@ -730,10 +730,15 @@ async def import_cards(session,path):
     updated=0
     for card in cards:
         name_identity, player_identity = _card_import_identities(card)
-        existing_card=(
-            known_player_keys.get(player_identity) or known_unkeyed_names.get(name_identity)
-            if player_identity else known_names.get(name_identity)
-        )
+        if player_identity:
+            existing_card = known_player_keys.get(player_identity)
+            # A generated fallback key has no external identity authority.
+            # Match the exact edition by name as well, so adding a missing ID
+            # to an old CSV row does not create a duplicate owned catalogue card.
+            if existing_card is None and (card.player_key or '').startswith('import:'):
+                existing_card = known_names.get(name_identity)
+        else:
+            existing_card = known_names.get(name_identity)
         if existing_card:
             incoming_image=(card.image_url or '').strip()
             if incoming_image and not (existing_card.image_url or '').strip():
