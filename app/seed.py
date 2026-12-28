@@ -12,7 +12,7 @@ def _stable_player_key(name):
     This is name-based so club/league/season editions retain the same identity.
     Homonyms must receive an explicit player_key in the source CSV.
     """
-    normalized = re.sub(r'\\s+', ' ', (name or '').strip().casefold().replace('ё', 'е'))
+    normalized = re.sub(r'\s+', ' ', (name or '').strip().casefold().replace('ё', 'е'))
     if not normalized:
         raise ValueError('player_name is required to generate a stable player_key')
     digest = hashlib.sha256(normalized.encode('utf-8')).hexdigest()[:24]
