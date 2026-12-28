@@ -81,3 +81,15 @@ def test_explicit_player_key_and_source_are_preserved(tmp_path):
 
     assert card.player_key == "player-123"
     assert card.source == "verified-source"
+
+
+def test_fallback_player_key_normalizes_repeated_whitespace(tmp_path):
+    from app.seed import _stable_player_key
+
+    assert _stable_player_key("Иванов  Иван") == _stable_player_key(" Иванов\tИван ")
+
+
+def test_fallback_player_key_normalizes_yo_and_case():
+    from app.seed import _stable_player_key
+
+    assert _stable_player_key("СЕМЁНОВ") == _stable_player_key("семенов")
