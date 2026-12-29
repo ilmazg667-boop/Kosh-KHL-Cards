@@ -1,15 +1,34 @@
 import csv
+import hashlib
+import unicodedata
 from pathlib import Path
 from sqlalchemy import select, update
 from .models import Card
 from .game import POSITIONS, RARITY_RANGES, rarity_for_ovr
+
+def _generated_player_key(player_name, country):
+    """Create a stable fallback identity when a CSV row has no explicit key.
+
+    Ambiguous same-name players should still receive an explicit player_key in
+    the source catalogue; the fallback intentionally does not guess identity.
+    """
+    def normalize(value):
+        value = unicodedata.normalize('NFKC', str(value or '')).casefold().replace('ё', 'е')
+        return ' '.join(value.split())
+
+    identity = '|'.join((normalize(player_name), normalize(country)))
+    digest = hashlib.sha256(identity.encode('utf-8')).hexdigest()[:24]
+    return f'generated:{digest}'
+
 
 def read_csv_cards(path):
     rows=[]
     with open(path, newline='', encoding='utf-8-sig') as f:
         for r in csv.DictReader(f):
             name=r['player_name'].strip(); pos=r['position'].strip().upper(); ovr=int(r['ovr'])
-            player_key=r.get('player_key','').strip(); rarity=rarity_for_ovr(ovr, player_key)
+            country=r.get('country','—').strip() or '—'
+            player_key=r.get('player_key','').strip() or _generated_player_key(name, country)
+            rarity=rarity_for_ovr(ovr, player_key)
             if not name or pos not in POSITIONS or rarity not in RARITY_RANGES or not 50 <= ovr <= 100:
                 raise ValueError(f'Invalid card row: {r}')
             club=r.get('club','—').strip() or '—'
@@ -19,9 +38,9 @@ def read_csv_cards(path):
                 club='—'
                 league='Завершил карьеру'
             rows.append(Card(player_name=name, player_key=player_key, position=pos, ovr=ovr,
-                rarity=rarity, country=r.get('country','—').strip() or '—', club=club,
+                rarity=rarity, country=country, club=club,
                 league=league, season=r.get('season','').strip(),
-                image_url=r.get('image_url','').strip(), source=r.get('source','import').strip() or 'import',
+                image_url=r.get('image_url','').strip(), source=r.get('source','').strip() or 'demo',
                 active=r.get('active','true').strip().lower() not in ('0','false','no','off')))
     return rows
 
