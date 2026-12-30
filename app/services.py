@@ -730,10 +730,16 @@ async def import_cards(session,path):
     updated=0
     for card in cards:
         name_identity, player_identity = _card_import_identities(card)
-        existing_card=(
-            known_player_keys.get(player_identity) or known_unkeyed_names.get(name_identity)
-            if player_identity else known_names.get(name_identity)
-        )
+        if player_identity:
+            existing_card = known_player_keys.get(player_identity)
+            # Backward compatibility: older catalogue rows may have an explicit
+            # provider key while an equivalent incoming row has just received a
+            # generated fallback key. Match that generated row by its complete
+            # edition identity, but never collapse two different explicit keys.
+            if existing_card is None and (card.player_key or '').startswith('generated:'):
+                existing_card = known_names.get(name_identity)
+        else:
+            existing_card = known_names.get(name_identity)
         if existing_card:
             incoming_image=(card.image_url or '').strip()
             if incoming_image and not (existing_card.image_url or '').strip():
