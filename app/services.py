@@ -384,7 +384,10 @@ async def place_bid(session,user,auction_id,amount):
     # leader. Then lock affected wallets in a stable ID order to reduce deadlocks.
     a=await session.scalar(select(Auction).where(Auction.id==auction_id).with_for_update().execution_options(populate_existing=True))
     end=a.ends_at if a and a.ends_at else now()
-    if end.tzinfo is None: end=end.replace(tzinfo=UTC)
+    # SQLAlchemy/SQLite may return timezone-aware DateTime columns as naive.
+    # Auction.ends_at is created with now() in MOSCOW, so restore that timezone
+    # before comparing; treating it as UTC makes every SQLite test appear 3h early.
+    if end.tzinfo is None: end=end.replace(tzinfo=MOSCOW)
     if not a or a.status!='active' or end<=now(): raise ValueError('Аукцион не активен.')
     if a.owner_id==user.id: raise ValueError('Владелец не может ставить на собственную карточку.')
     minimum=a.start_price if a.highest_bid==0 else a.highest_bid+a.bid_step
