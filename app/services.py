@@ -420,7 +420,10 @@ async def settle_auction(session,a):
     auction=await session.scalar(select(Auction).where(Auction.id==a.id).with_for_update().execution_options(populate_existing=True))
     if not auction or auction.status!='active': return False
     end=auction.ends_at
-    if end.tzinfo is None: end=end.replace(tzinfo=UTC)
+    # SQLite drops timezone metadata from DateTime columns. Auction deadlines
+    # are created with now() in Europe/Moscow, so restore that timezone rather
+    # than UTC before comparing the persisted local wall time.
+    if end.tzinfo is None: end=end.replace(tzinfo=MOSCOW)
     if end>now(): return False
     oc=await session.scalar(select(OwnedCard).where(OwnedCard.id==auction.owned_card_id).with_for_update().execution_options(populate_existing=True))
     user_ids=sorted({auction.owner_id,auction.winner_id} if auction.winner_id else {auction.owner_id})
