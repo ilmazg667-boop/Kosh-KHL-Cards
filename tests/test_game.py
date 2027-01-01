@@ -36,7 +36,7 @@ class GameLogicTests(unittest.TestCase):
         self.assertEqual(RARITIES[0], 'Обычный')
         self.assertEqual(RARITIES[-1], 'Икона')
 
-    def test_rarity_is_derived_from_ovr_with_explicit_catalogue_override(self):
+    def test_rarity_is_derived_from_ovr_without_player_specific_override(self):
         from app.game import rarity_for_ovr
 
         boundaries = [
@@ -50,7 +50,8 @@ class GameLogicTests(unittest.TestCase):
             with self.subTest(ovr=ovr):
                 self.assertEqual(rarity_for_ovr(ovr), rarity)
 
-        self.assertEqual(rarity_for_ovr(96, 'legacy116:054'), 'Легендарный')
+        # Provisional player keys do not silently override the shared OVR rarity table.
+        self.assertEqual(rarity_for_ovr(96, 'legacy116:054'), 'Хроматический')
         with self.assertRaises(ValueError):
             rarity_for_ovr(49)
         with self.assertRaises(ValueError):
