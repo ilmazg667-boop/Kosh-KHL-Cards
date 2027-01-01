@@ -27,6 +27,7 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
         from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
         from app.db import Base
         from app import models  # noqa: F401 - register metadata
+        from app.services import now
         self.engine = create_async_engine('sqlite+aiosqlite:///:memory:')
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -42,8 +43,10 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
             s.add(card); await s.flush()
             owned=models.OwnedCard(user_id=101,card_id=card.id,locked=True)
             s.add(owned); await s.flush()
+            # Auction service deadlines use Europe/Moscow wall time via services.now().
+            # Keep the fixture on the same clock rather than models.utcnow() (UTC).
             auction=models.Auction(owner_id=101,owned_card_id=owned.id,start_price=50,min_price=50,
-                bid_step=10,max_bid=1000,ends_at=models.utcnow()+timedelta(hours=1),
+                bid_step=10,max_bid=1000,ends_at=now()+timedelta(hours=1),
                 status='active')
             s.add(auction); await s.flush()
             self.auction_id=auction.id
@@ -76,8 +79,8 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
             await place_bid(s,a,self.auction_id,80)
             await place_bid(s,b,self.auction_id,90)
             a=await s.get(User,201); b=await s.get(User,202)
-            self.assertEqual(a.coins,150)  # 80 returned
-            self.assertEqual(b.coins,10)   # 90 in escrow
+            self.assertEqual(a.coins,150)
+            self.assertEqual(b.coins,10)
 
     async def test_other_bidder_cannot_use_previous_bidder_escrow(self):
         from app.services import place_bid
@@ -88,7 +91,7 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, 'Недостаточно монет'):
                 await place_bid(s,b,self.auction_id,150)
             a=await s.get(User,201); b=await s.get(User,202)
-            self.assertEqual(a.coins,70)  # previous leader's escrow remains held
+            self.assertEqual(a.coins,70)
             self.assertEqual(b.coins,100)
 
     async def test_reserve_failure_refunds_winner_and_unlocks_card(self):
@@ -104,7 +107,7 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await settle_auction(s,auction))
             winner=await s.get(User,202); owner=await s.get(User,101)
             card=await s.get(OwnedCard,self.owned_id)
-            self.assertEqual(winner.coins,100)  # 90 refunded
+            self.assertEqual(winner.coins,100)
             self.assertEqual(owner.coins,0)
             self.assertEqual(card.user_id,101)
             self.assertFalse(card.locked)
@@ -122,7 +125,7 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await settle_auction(s,auction))
             owner=await s.get(User,101); winner=await s.get(User,202)
             card=await s.get(OwnedCard,self.owned_id)
-            self.assertEqual(owner.coins,81)  # 90% payout, floor
+            self.assertEqual(owner.coins,81)
             self.assertEqual(winner.coins,10)
             self.assertEqual(card.user_id,202)
             self.assertFalse(card.locked)
