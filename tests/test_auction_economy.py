@@ -133,5 +133,33 @@ class AuctionEconomyTests(unittest.IsolatedAsyncioTestCase):
             ledger=(await s.scalars(select(EconomyLedger).where(EconomyLedger.reference_id==self.auction_id))).all()
             self.assertEqual(sum(row.amount for row in ledger),0)
 
+
+    async def test_no_bid_settlement_unlocks_card_without_wallet_changes(self):
+        from app.services import settle_auction, now
+        from app.models import User, Auction, OwnedCard, EconomyLedger
+        from sqlalchemy import select
+        async with self.Session() as s:
+            auction=await s.get(Auction,self.auction_id)
+            auction.ends_at=now()-timedelta(seconds=1)
+            await s.commit()
+
+            self.assertTrue(await settle_auction(s,auction))
+            self.assertFalse(await settle_auction(s,auction))
+
+            owner=await s.get(User,101)
+            bidder_a=await s.get(User,201)
+            bidder_b=await s.get(User,202)
+            card=await s.get(OwnedCard,self.owned_id)
+            ledger=(await s.scalars(
+                select(EconomyLedger).where(EconomyLedger.reference_id==self.auction_id)
+            )).all()
+
+            self.assertEqual(owner.coins,0)
+            self.assertEqual(bidder_a.coins,150)
+            self.assertEqual(bidder_b.coins,100)
+            self.assertEqual(card.user_id,owner.id)
+            self.assertFalse(card.locked)
+            self.assertEqual(ledger,[])
+
 if __name__=='__main__':
     unittest.main()
